@@ -103,10 +103,9 @@ namespace G1.Identity.ContractTests
             await using var host = await SelectorHost.CreateAsync(@"Testing", time, cancellationToken);
             var first = await TokenFixture.CreateAsync(host.App.Services, time, cancellationToken);
             var applicationId = await first.Tokens.GetApplicationIdAsync(first.Token, cancellationToken);
-            var secondToken = await TokenFixture.CreateTokenAsync(first.Tokens, applicationId!, time, cancellationToken);
-            var secondTokenId = await first.Tokens.GetIdAsync(secondToken, cancellationToken);
-            var firstUri = RequestUriPrefix + first.TokenId;
-            var secondUri = RequestUriPrefix + secondTokenId;
+            var second = await TokenFixture.CreateTokenAsync(first.Tokens, applicationId!, time, cancellationToken);
+            var firstUri = RequestUriPrefix + first.ReferenceId;
+            var secondUri = RequestUriPrefix + second.ReferenceId;
 
             var firstCookie = await host.BindAsync(firstUri, cancellationToken);
             var secondCookie = await host.BindAsync(secondUri, cancellationToken);
@@ -158,7 +157,7 @@ namespace G1.Identity.ContractTests
             var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
             await using var fixture = await TokenFixture.CreateAsync(time, cancellationToken);
 
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
             Assert.True(await fixture.Validator.IsValidAsync(requestUri, ClientId, cancellationToken));
             Assert.False(await fixture.Validator.IsValidAsync(requestUri, @"other-client", cancellationToken));
             Assert.False(await fixture.Validator.IsValidAsync(
@@ -202,7 +201,7 @@ namespace G1.Identity.ContractTests
             var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
             await using var host = await SelectorHost.CreateAsync(environment, time, cancellationToken);
             var fixture = await TokenFixture.CreateAsync(host.App.Services, time, cancellationToken);
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
             var flowCookie = await host.BindAsync(requestUri, cancellationToken);
 
             using var get = new HttpRequestMessage(
@@ -274,7 +273,7 @@ namespace G1.Identity.ContractTests
             var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
             await using var host = await SelectorHost.CreateAsync(@"Testing", time, cancellationToken);
             var fixture = await TokenFixture.CreateAsync(host.App.Services, time, cancellationToken);
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
 
             // Sin vinculación con el navegador: la sola referencia opaca no basta.
             using var unbound = new HttpRequestMessage(
@@ -339,7 +338,7 @@ namespace G1.Identity.ContractTests
                 cancellationToken,
                 registerPersonaValidator: false);
             var fixture = await TokenFixture.CreateAsync(host.App.Services, time, cancellationToken);
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
             var flowCookie = await host.BindAsync(requestUri, cancellationToken);
 
             using var get = new HttpRequestMessage(
@@ -379,7 +378,7 @@ namespace G1.Identity.ContractTests
             var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
             await using var host = await SelectorHost.CreateAsync(@"Testing", time, cancellationToken);
             var fixture = await TokenFixture.CreateAsync(host.App.Services, time, cancellationToken);
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
             var flowCookie = await host.BindAsync(requestUri, cancellationToken);
 
             using var post = new HttpRequestMessage(HttpMethod.Post, Constants.Paths.Selector)
@@ -500,13 +499,15 @@ namespace G1.Identity.ContractTests
                 IOpenIddictTokenManager tokens,
                 IAuthorizationContextValidator validator,
                 string tokenId,
-                object token)
+                object token,
+                string referenceId)
             {
                 Applications = applications;
                 Tokens = tokens;
                 Validator = validator;
                 TokenId = tokenId;
                 Token = token;
+                ReferenceId = referenceId;
             }
 
             internal IOpenIddictApplicationManager Applications { get; }
@@ -518,6 +519,8 @@ namespace G1.Identity.ContractTests
             internal string TokenId { get; }
 
             internal object Token { get; }
+
+            internal string ReferenceId { get; }
 
             internal static async Task<TokenFixture> CreateAsync(
                 TimeProvider time,
@@ -556,26 +559,29 @@ namespace G1.Identity.ContractTests
                     cancellationToken);
                 var applicationId = await applications.GetIdAsync(application, cancellationToken);
 
-                var token = await CreateTokenAsync(tokens, applicationId!, time, cancellationToken);
-                var tokenId = await tokens.GetIdAsync(token, cancellationToken);
+                var created = await CreateTokenAsync(tokens, applicationId!, time, cancellationToken);
+                var tokenId = await tokens.GetIdAsync(created.Token, cancellationToken);
+                Assert.NotNull(await tokens.FindByReferenceIdAsync(created.ReferenceId, cancellationToken));
 
                 var fixture = new TokenFixture(
                     applications,
                     tokens,
                     scoped.GetRequiredService<IAuthorizationContextValidator>(),
                     tokenId!,
-                    token);
+                    created.Token,
+                    created.ReferenceId);
                 fixture._scope = scope;
                 return fixture;
             }
 
-            internal static ValueTask<object> CreateTokenAsync(
+            internal static async ValueTask<(object Token, string ReferenceId)> CreateTokenAsync(
                 IOpenIddictTokenManager tokens,
                 string applicationId,
                 TimeProvider time,
                 CancellationToken cancellationToken)
             {
-                return tokens.CreateAsync(
+                var referenceId = Guid.NewGuid().ToString("N");
+                var token = await tokens.CreateAsync(
                     new OpenIddictTokenDescriptor
                     {
                         ApplicationId = applicationId,
@@ -584,10 +590,12 @@ namespace G1.Identity.ContractTests
                             new[] { new Claim(OpenIddictConstants.Claims.Subject, @"usuario-prueba") },
                             @"OpenIddict")),
                         Status = OpenIddictConstants.Statuses.Valid,
+                        ReferenceId = referenceId,
                         Subject = @"usuario-prueba",
                         Type = OpenIddictConstants.TokenTypeIdentifiers.Private.RequestToken,
                     },
                     cancellationToken);
+                return (token, referenceId);
             }
 
             public async ValueTask DisposeAsync()

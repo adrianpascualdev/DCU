@@ -141,7 +141,7 @@ namespace G1.Identity.ContractTests
             Assert.Equal(
                 ["access_token", "id_token"],
                 principal.FindFirst("email_verified")!.GetDestinations());
-            Assert.Equal(["access_token"], principal.FindFirst(Constants.Claims.SessionId)!.GetDestinations());
+            Assert.Equal(["access_token", "id_token"], principal.FindFirst(Constants.Claims.SessionId)!.GetDestinations());
             Assert.Equal(["access_token"], principal.FindFirst("phone_number_verified")!.GetDestinations());
         }
 

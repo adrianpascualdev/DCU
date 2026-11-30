@@ -63,7 +63,10 @@ namespace G1.Identity.Mock.Auth
             identity.SetClaim(OpenIddictConstants.Claims.EmailVerified, persona.EmailVerified.ToString().ToLowerInvariant());
             identity.SetClaim(OpenIddictConstants.Claims.PhoneNumberVerified, persona.PhoneVerified.ToString().ToLowerInvariant());
             identity.SetClaim(Constants.Claims.SessionId, sessionId);
-            identity.SetClaim(OpenIddictConstants.Claims.JwtId, Guid.NewGuid().ToString("N"));
+            identity.AddClaim(new Claim(
+                OpenIddictConstants.Claims.AuthenticationTime,
+                DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(),
+                ClaimValueTypes.Integer64));
             identity.SetClaims(OpenIddictConstants.Claims.Role, roles.ToImmutableArray());
             identity.SetClaims(Constants.Claims.Permissions, permissions.ToImmutableArray());
             identity.SetClaims(OpenIddictConstants.Claims.AuthenticationMethodReference, authenticationMethods.ToImmutableArray());
@@ -73,10 +76,14 @@ namespace G1.Identity.Mock.Auth
             {
                 OpenIddictConstants.Claims.Nonce
                     => [OpenIddictConstants.Destinations.IdentityToken],
+                OpenIddictConstants.Claims.AuthenticationTime
+                    => [OpenIddictConstants.Destinations.IdentityToken],
                 OpenIddictConstants.Claims.Name or OpenIddictConstants.Claims.Email or OpenIddictConstants.Claims.EmailVerified
                     => [OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken],
-                Constants.Claims.SessionId or OpenIddictConstants.Claims.Role or Constants.Claims.Permissions
-                    or OpenIddictConstants.Claims.PhoneNumberVerified or OpenIddictConstants.Claims.JwtId
+                Constants.Claims.SessionId
+                    => [OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken],
+                OpenIddictConstants.Claims.Role or Constants.Claims.Permissions
+                    or OpenIddictConstants.Claims.PhoneNumberVerified
                     => [OpenIddictConstants.Destinations.AccessToken],
                 OpenIddictConstants.Claims.AuthenticationMethodReference
                     => [OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken],

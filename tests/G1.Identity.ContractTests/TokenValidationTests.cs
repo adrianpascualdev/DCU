@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -89,9 +90,11 @@ namespace G1.Identity.ContractTests
             var idToken = tokens.RootElement.GetProperty("id_token").GetString();
             Assert.False(string.IsNullOrWhiteSpace(accessToken));
             Assert.False(string.IsNullOrWhiteSpace(idToken));
-            Assert.False(tokens.RootElement.TryGetProperty("refresh_token", out _));
+            Assert.True(tokens.RootElement.TryGetProperty("refresh_token", out var refreshToken));
+            Assert.False(string.IsNullOrWhiteSpace(refreshToken.GetString()));
             Assert.Equal("Bearer", tokens.RootElement.GetProperty("token_type").GetString());
             Assert.Contains("identity.api", tokens.RootElement.GetProperty("scope").GetString(), StringComparison.Ordinal);
+            Assert.Contains("offline_access", tokens.RootElement.GetProperty("scope").GetString(), StringComparison.Ordinal);
 
             var configuredIssuer = host.Configuration["Identity:Issuer"];
             Assert.False(string.IsNullOrWhiteSpace(configuredIssuer));
@@ -179,7 +182,7 @@ namespace G1.Identity.ContractTests
             return System.Net.WebUtility.HtmlDecode(html[start..singleQuoteEnd]);
         }
 
-        private sealed class OidcHost : IAsyncDisposable
+        internal sealed class OidcHost : IAsyncDisposable
         {
             private readonly WebApplication _app;
             private readonly CancellationToken _cancellationToken;
@@ -200,7 +203,13 @@ namespace G1.Identity.ContractTests
 
             internal IConfiguration Configuration { get; }
 
-            internal static async Task<OidcHost> CreateAsync(CancellationToken cancellationToken)
+            internal IServiceProvider Services => _app.Services;
+
+            internal static async Task<OidcHost> CreateAsync(
+                CancellationToken cancellationToken,
+                TimeProvider? timeProvider = null,
+                Action<IServiceCollection>? configureServices = null,
+                IReadOnlyDictionary<string, string?>? configuration = null)
             {
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
                 {
@@ -209,8 +218,19 @@ namespace G1.Identity.ContractTests
                     EnvironmentName = "Testing",
                 });
                 builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.mock.json"), optional: false);
+                if (configuration is not null)
+                {
+                    builder.Configuration.AddInMemoryCollection(configuration);
+                }
                 builder.WebHost.UseUrls("https://127.0.0.1:0");
                 builder.Configure();
+                if (timeProvider is not null)
+                {
+                    builder.Services.RemoveAll<TimeProvider>();
+                    builder.Services.AddSingleton(timeProvider);
+                }
+
+                configureServices?.Invoke(builder.Services);
                 builder.Services
                     .AddAuthentication()
                     .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme)

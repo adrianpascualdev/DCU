@@ -1,4 +1,5 @@
 using G1.Identity.Mock;
+using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Settings;
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
@@ -36,7 +37,12 @@ namespace Microsoft.Extensions.DependencyInjection
                     .AllowAuthorizationCodeFlow()
                     .AllowRefreshTokenFlow()
                     .RequireProofKeyForCodeExchange()
-                    .EnableAuthorizationRequestCaching()
+                     .EnableAuthorizationRequestCaching()
+                    .AddEventHandler(
+                        OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ProcessSignInContext>()
+                            .UseScopedHandler<RefreshTokenSessionHandler>()
+                            .SetOrder(OpenIddictServerHandlers.GenerateIdentityToken.Descriptor.Order + 500)
+                            .Build())
                     .Configure(options =>
                         options.CodeChallengeMethods.Clear())
                     .Configure(options =>

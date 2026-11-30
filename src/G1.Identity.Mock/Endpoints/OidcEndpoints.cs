@@ -123,15 +123,20 @@ namespace G1.Identity.Mock.Endpoints
             }
 
             var request = context.GetOpenIddictServerRequest();
-            if (request?.IsRefreshTokenGrantType() is true)
+            if (request is null)
             {
-                // Refresh tokens stay disabled until they can be linked and rotated atomically with ISessionService.
                 return ForbidOpenIddict();
             }
 
-            authentication.Principal.SetScopes(
-                authentication.Principal.GetScopes()
-                    .Where(scope => !string.Equals(scope, OpenIddictConstants.Scopes.OfflineAccess, StringComparison.Ordinal)));
+            if (request.IsRefreshTokenGrantType())
+            {
+                var previousTokenId = authentication.Principal.GetTokenId();
+                if (string.IsNullOrWhiteSpace(previousTokenId)
+                    || !sessions.IsRefreshTokenActive(sessionId, previousTokenId))
+                {
+                    return ForbidOpenIddict();
+                }
+            }
 
             return TypedResults.SignIn(
                 authentication.Principal,
@@ -147,15 +152,13 @@ namespace G1.Identity.Mock.Endpoints
             }
 
             var principal = authentication.Principal;
-            var identity = new ClaimsIdentity(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
-            CopyClaim(principal, identity, OpenIddictConstants.Claims.Subject);
-            CopyClaim(principal, identity, OpenIddictConstants.Claims.Name);
-            CopyClaim(principal, identity, OpenIddictConstants.Claims.Email);
-            CopyClaim(principal, identity, OpenIddictConstants.Claims.EmailVerified);
+            var response = new Dictionary<string, string>(StringComparer.Ordinal);
+            AddClaim(principal, response, OpenIddictConstants.Claims.Subject);
+            AddClaim(principal, response, OpenIddictConstants.Claims.Name);
+            AddClaim(principal, response, OpenIddictConstants.Claims.Email);
+            AddClaim(principal, response, OpenIddictConstants.Claims.EmailVerified);
 
-            return TypedResults.SignIn(
-                new ClaimsPrincipal(identity),
-                authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+            return TypedResults.Json(response);
         }
 
         private static IResult RevokeAsync()
@@ -168,12 +171,12 @@ namespace G1.Identity.Mock.Endpoints
             return TypedResults.Forbid(authenticationSchemes: [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
         }
 
-        private static void CopyClaim(ClaimsPrincipal source, ClaimsIdentity destination, string type)
+        private static void AddClaim(ClaimsPrincipal source, IDictionary<string, string> destination, string type)
         {
             var claim = source.FindFirst(type);
             if (claim is not null)
             {
-                destination.AddClaim(claim);
+                destination[type] = claim.Value;
             }
         }
     }
