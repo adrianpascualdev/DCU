@@ -118,6 +118,8 @@ namespace G1.Identity.ContractTests
             Assert.NotNull(access.Claims.SingleOrDefault(claim => claim.Type == "jti"));
             Assert.Contains(access.Claims, claim => claim.Type == "role" && claim.Value == "club_admin");
             Assert.Contains(access.Claims, claim => claim.Type == "permissions" && claim.Value == "identity.admin");
+            Assert.Equal("true", access.Claims.Single(claim => claim.Type == "phone_verified").Value);
+            Assert.DoesNotContain(access.Claims, claim => claim.Type == "phone_number_verified");
             Assert.Equal(MockClients.ClientId, Assert.Single(identity.Audiences));
             Assert.Equal(nonce, identity.Claims.Single(claim => claim.Type == "nonce").Value);
             Assert.NotNull(identity.Claims.SingleOrDefault(claim => claim.Type == "auth_time"));
@@ -130,9 +132,11 @@ namespace G1.Identity.ContractTests
             using var userInfo = JsonDocument.Parse(await userInfoResponse.Content.ReadAsStringAsync(cancellationToken));
             Assert.Equal("usr_admin_club", userInfo.RootElement.GetProperty("sub").GetString());
             Assert.Equal("true", userInfo.RootElement.GetProperty("email_verified").GetString());
+            Assert.False(userInfo.RootElement.TryGetProperty("phone_verified", out _));
+            Assert.False(userInfo.RootElement.TryGetProperty("phone_number_verified", out _));
         }
 
-        private static async Task<JsonWebToken> ValidateTokenAsync(
+        internal static async Task<JsonWebToken> ValidateTokenAsync(
             string token,
             string issuer,
             string audience,
@@ -156,7 +160,7 @@ namespace G1.Identity.ContractTests
             return Assert.IsType<JsonWebToken>(result.SecurityToken);
         }
 
-        private static string CreateS256Challenge(string verifier)
+        internal static string CreateS256Challenge(string verifier)
         {
             return WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         }
@@ -204,6 +208,19 @@ namespace G1.Identity.ContractTests
             internal IConfiguration Configuration { get; }
 
             internal IServiceProvider Services => _app.Services;
+
+            internal HttpClient CreateClient()
+            {
+                var handler = new HttpClientHandler
+                {
+                    AllowAutoRedirect = false,
+                    CookieContainer = new CookieContainer(),
+                };
+                return new HttpClient(handler)
+                {
+                    BaseAddress = new Uri(_app.Urls.Single()),
+                };
+            }
 
             internal static async Task<OidcHost> CreateAsync(
                 CancellationToken cancellationToken,

@@ -61,7 +61,7 @@ namespace G1.Identity.Mock.Auth
             identity.SetClaim(OpenIddictConstants.Claims.Name, persona.DisplayName);
             identity.SetClaim(OpenIddictConstants.Claims.Email, persona.Email);
             identity.SetClaim(OpenIddictConstants.Claims.EmailVerified, persona.EmailVerified.ToString().ToLowerInvariant());
-            identity.SetClaim(OpenIddictConstants.Claims.PhoneNumberVerified, persona.PhoneVerified.ToString().ToLowerInvariant());
+            identity.SetClaim("phone_verified", persona.PhoneVerified.ToString().ToLowerInvariant());
             identity.SetClaim(Constants.Claims.SessionId, sessionId);
             identity.AddClaim(new Claim(
                 OpenIddictConstants.Claims.AuthenticationTime,
@@ -82,8 +82,7 @@ namespace G1.Identity.Mock.Auth
                     => [OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken],
                 Constants.Claims.SessionId
                     => [OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken],
-                OpenIddictConstants.Claims.Role or Constants.Claims.Permissions
-                    or OpenIddictConstants.Claims.PhoneNumberVerified
+                OpenIddictConstants.Claims.Role or Constants.Claims.Permissions or "phone_verified"
                     => [OpenIddictConstants.Destinations.AccessToken],
                 OpenIddictConstants.Claims.AuthenticationMethodReference
                     => [OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken],

@@ -31,8 +31,6 @@ namespace G1.Identity.Mock.Endpoints
                 .WithTags("OIDC");
             app.MapMethods("/connect/userinfo", [HttpMethods.Get, HttpMethods.Post], (Delegate)UserInfoAsync)
                 .WithTags("OIDC");
-            app.MapPost("/connect/revoke", RevokeAsync)
-                .WithTags("OIDC");
         }
 
         private static async Task<IResult> AuthorizeAsync(
@@ -159,11 +157,6 @@ namespace G1.Identity.Mock.Endpoints
             AddClaim(principal, response, OpenIddictConstants.Claims.EmailVerified);
 
             return TypedResults.Json(response);
-        }
-
-        private static IResult RevokeAsync()
-        {
-            return TypedResults.Forbid(authenticationSchemes: [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
         }
 
         private static IResult ForbidOpenIddict()

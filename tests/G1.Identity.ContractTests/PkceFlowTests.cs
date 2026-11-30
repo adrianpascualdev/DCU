@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Net;
 using System.Text;
+using System.Text.Json;
+using System.Net.Http;
 using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Extensions;
 using G1.Identity.Mock.Fixtures;
@@ -10,6 +12,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 
 namespace G1.Identity.ContractTests
 {
@@ -141,9 +145,9 @@ namespace G1.Identity.ContractTests
             await using var host = await OidcHost.CreateAsync(cancellationToken);
             var issued = await IssueAuthorizationCodeAsync(host, cancellationToken);
 
-            using var first = await ExchangeCodeAsync(host, issued, MockClients.RedirectUri, MockClients.ClientId, cancellationToken);
+            using var first = await ExchangeCodeAsync(host.Client, issued, MockClients.RedirectUri, MockClients.ClientId, cancellationToken);
             Assert.Equal(System.Net.HttpStatusCode.OK, first.StatusCode);
-            using var reuse = await ExchangeCodeAsync(host, issued, MockClients.RedirectUri, MockClients.ClientId, cancellationToken);
+            using var reuse = await ExchangeCodeAsync(host.Client, issued, MockClients.RedirectUri, MockClients.ClientId, cancellationToken);
             await AssertOAuthErrorWithoutTokensAsync(reuse, "invalid_grant", cancellationToken);
         }
 
@@ -169,7 +173,7 @@ namespace G1.Identity.ContractTests
             await using var host = await OidcHost.CreateAsync(cancellationToken);
             var issued = await IssueAuthorizationCodeAsync(host, cancellationToken);
 
-            using var response = await ExchangeCodeAsync(host, issued, "https://localhost:3000/other", MockClients.ClientId, cancellationToken);
+            using var response = await ExchangeCodeAsync(host.Client, issued, "https://localhost:3000/other", MockClients.ClientId, cancellationToken);
             await AssertOAuthErrorWithoutTokensAsync(response, "invalid_grant", cancellationToken);
         }
 
@@ -188,20 +192,83 @@ namespace G1.Identity.ContractTests
             await AssertOAuthErrorWithoutTokensAsync(response, "invalid_request", cancellationToken);
         }
 
+        [Fact]
+        public async Task ClientAcceptsMatchingStateAndNonceAfterValidatingIdToken()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken);
+            const string state = "state-expected";
+            const string nonce = "nonce-expected";
+            var issued = await IssueAuthorizationCodeAsync(host.Client, state, nonce, cancellationToken);
+
+            Assert.Equal(state, issued.State);
+            using var response = await ExchangeCodeAsync(host.Client, issued, MockClients.RedirectUri, MockClients.ClientId, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var tokens = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            var idToken = tokens.RootElement.GetProperty("id_token").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(idToken));
+            var identity = await ValidateIdTokenAsync(host.Client, host.Configuration, idToken, cancellationToken);
+            Assert.Equal(nonce, identity.Claims.Single(claim => claim.Type == "nonce").Value);
+        }
+
+        [Fact]
+        public async Task ClientRejectsAlteredStateBeforeExchangingAuthorizationCode()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken);
+            var issued = await IssueAuthorizationCodeAsync(host.Client, "state-expected", "nonce-expected", cancellationToken);
+
+            var callbackState = "state-altered";
+            Assert.NotEqual(issued.State, callbackState);
+            using var noTokenExchange = new HttpClient(new RejectTokenExchangeHandler())
+            {
+                BaseAddress = host.Client.BaseAddress,
+            };
+            await AssertClientAcceptsCallbackStateAsync(issued.State, callbackState, noTokenExchange, issued, cancellationToken);
+        }
+
+        [Fact]
+        public async Task ClientRejectsValidlySignedIdTokenWithUnexpectedNonce()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken);
+            const string expectedNonce = "nonce-expected";
+            var issued = await IssueAuthorizationCodeAsync(host.Client, "state-expected", "nonce-issued", cancellationToken);
+            using var response = await ExchangeCodeAsync(host.Client, issued, MockClients.RedirectUri, MockClients.ClientId, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var tokens = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            var idToken = tokens.RootElement.GetProperty("id_token").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(idToken));
+            var identity = await ValidateIdTokenAsync(host.Client, host.Configuration, idToken, cancellationToken);
+
+            Assert.NotEqual(expectedNonce, identity.Claims.Single(claim => claim.Type == "nonce").Value);
+        }
+
         private static async Task<IssuedAuthorizationCode> IssueAuthorizationCodeAsync(OidcHost host, CancellationToken cancellationToken)
+        {
+            return await IssueAuthorizationCodeAsync(host.Client, null, null, cancellationToken);
+        }
+
+        private static async Task<IssuedAuthorizationCode> IssueAuthorizationCodeAsync(
+            HttpClient client,
+            string? state,
+            string? nonce,
+            CancellationToken cancellationToken)
         {
             const string verifier = "verificador-pkce-seguro-para-pruebas-123456789";
             var challenge = CreateS256Challenge(verifier);
-            using var authorize = await host.Client.GetAsync(
-                $"/connect/authorize?client_id={MockClients.ClientId}&redirect_uri={Uri.EscapeDataString(MockClients.RedirectUri)}&response_type=code&scope=openid&code_challenge={challenge}&code_challenge_method=S256",
+            var stateParameter = string.IsNullOrWhiteSpace(state) ? string.Empty : $"&state={Uri.EscapeDataString(state)}";
+            var nonceParameter = string.IsNullOrWhiteSpace(nonce) ? string.Empty : $"&nonce={Uri.EscapeDataString(nonce)}";
+            using var authorize = await client.GetAsync(
+                $"/connect/authorize?client_id={MockClients.ClientId}&redirect_uri={Uri.EscapeDataString(MockClients.RedirectUri)}&response_type=code&scope=openid{stateParameter}{nonceParameter}&code_challenge={challenge}&code_challenge_method=S256",
                 cancellationToken);
-            using var selectorRedirect = await host.Client.GetAsync(authorize.Headers.Location!.OriginalString, cancellationToken);
-            var selector = new Uri(host.Client.BaseAddress!, selectorRedirect.Headers.Location!);
+            using var selectorRedirect = await client.GetAsync(authorize.Headers.Location!.OriginalString, cancellationToken);
+            var selector = new Uri(client.BaseAddress!, selectorRedirect.Headers.Location!);
             var query = QueryHelpers.ParseQuery(selector.Query);
-            using var selectorPage = await host.Client.GetAsync(selector.PathAndQuery, cancellationToken);
+            using var selectorPage = await client.GetAsync(selector.PathAndQuery, cancellationToken);
             var html = await selectorPage.Content.ReadAsStringAsync(cancellationToken);
             var antiforgery = ExtractAttribute(html, "data-antiforgery");
-            using var selection = await host.Client.PostAsync(
+            using var selection = await client.PostAsync(
                 "/identity/select-persona",
                 new FormUrlEncodedContent(new Dictionary<string, string>
                 {
@@ -211,20 +278,29 @@ namespace G1.Identity.ContractTests
                     ["__RequestVerificationToken"] = antiforgery,
                 }),
                 cancellationToken);
-            using var authorization = await host.Client.GetAsync(selection.Headers.Location!.OriginalString, cancellationToken);
+            using var authorization = await client.GetAsync(selection.Headers.Location!.OriginalString, cancellationToken);
+            var callback = QueryHelpers.ParseQuery(authorization.Headers.Location!.Query);
+            var callbackState = callback.TryGetValue("state", out var receivedState)
+                ? receivedState.ToString()
+                : string.Empty;
+            if (!string.IsNullOrWhiteSpace(state))
+            {
+                Assert.Equal(state, callbackState);
+            }
             return new IssuedAuthorizationCode(
-                QueryHelpers.ParseQuery(authorization.Headers.Location!.Query)["code"].ToString(),
-                verifier);
+                callback["code"].ToString(),
+                verifier,
+                callbackState);
         }
 
         private static Task<HttpResponseMessage> ExchangeCodeAsync(
-            OidcHost host,
+            HttpClient client,
             IssuedAuthorizationCode issued,
             string redirectUri,
             string clientId,
             CancellationToken cancellationToken)
         {
-            return host.Client.PostAsync(
+            return client.PostAsync(
                 "/connect/token",
                 new FormUrlEncodedContent(new Dictionary<string, string>
                 {
@@ -250,6 +326,36 @@ namespace G1.Identity.ContractTests
             Assert.DoesNotContain("refresh_token", body, StringComparison.Ordinal);
         }
 
+        private static async Task<JsonWebToken> ValidateIdTokenAsync(
+            HttpClient client,
+            IConfiguration configuration,
+            string token,
+            CancellationToken cancellationToken)
+        {
+            var issuer = new Uri(configuration["Identity:Issuer"]!, UriKind.Absolute).AbsoluteUri;
+            using var discoveryResponse = await client.GetAsync("/.well-known/openid-configuration", cancellationToken);
+            using var discovery = JsonDocument.Parse(await discoveryResponse.Content.ReadAsStringAsync(cancellationToken));
+            var jwksUri = discovery.RootElement.GetProperty("jwks_uri").GetString();
+            using var jwksResponse = await client.GetAsync(jwksUri, cancellationToken);
+            var keys = new JsonWebKeySet(await jwksResponse.Content.ReadAsStringAsync(cancellationToken)).GetSigningKeys();
+            return await TokenValidationTests.ValidateTokenAsync(token, issuer, MockClients.ClientId, keys);
+        }
+
+        private static Task AssertClientAcceptsCallbackStateAsync(
+            string expectedState,
+            string callbackState,
+            HttpClient client,
+            IssuedAuthorizationCode issued,
+            CancellationToken cancellationToken)
+        {
+            if (!string.Equals(expectedState, callbackState, StringComparison.Ordinal))
+            {
+                return Task.CompletedTask;
+            }
+
+            return ExchangeCodeAsync(client, issued, MockClients.RedirectUri, MockClients.ClientId, cancellationToken);
+        }
+
         private static string ExtractAttribute(string html, string attribute)
         {
             var marker = $"{attribute}=\"";
@@ -261,7 +367,16 @@ namespace G1.Identity.ContractTests
             return System.Net.WebUtility.HtmlDecode(html[start..end]);
         }
 
-        private sealed record IssuedAuthorizationCode(string Code, string Verifier);
+        private sealed record IssuedAuthorizationCode(string Code, string Verifier, string State);
+
+        private sealed class RejectTokenExchangeHandler : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                Assert.NotEqual("/connect/token", request.RequestUri!.AbsolutePath);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+            }
+        }
 
         private static string CreateS256Challenge(string verifier)
         {

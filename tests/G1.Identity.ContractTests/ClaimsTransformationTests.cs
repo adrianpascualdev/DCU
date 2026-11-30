@@ -76,7 +76,7 @@ namespace G1.Identity.ContractTests
             Assert.Equal("usr_coach_test", principal.FindFirst(Constants.Claims.Subject)?.Value);
             Assert.Equal("ses_test", principal.FindFirst(Constants.Claims.SessionId)?.Value);
             Assert.Equal("true", principal.FindFirst("email_verified")?.Value);
-            Assert.Equal("false", principal.FindFirst("phone_number_verified")?.Value);
+            Assert.Equal("false", principal.FindFirst("phone_verified")?.Value);
             Assert.Equal([Constants.Roles.Coach], principal.FindAll("role").Select(claim => claim.Value));
             Assert.Equal([Constants.Permissions.UserLookup], principal.FindAll(Constants.Claims.Permissions).Select(claim => claim.Value));
         }
@@ -142,7 +142,7 @@ namespace G1.Identity.ContractTests
                 ["access_token", "id_token"],
                 principal.FindFirst("email_verified")!.GetDestinations());
             Assert.Equal(["access_token", "id_token"], principal.FindFirst(Constants.Claims.SessionId)!.GetDestinations());
-            Assert.Equal(["access_token"], principal.FindFirst("phone_number_verified")!.GetDestinations());
+            Assert.Equal(["access_token"], principal.FindFirst("phone_verified")!.GetDestinations());
         }
 
         private static G1IdentityDbContext CreateContext()
