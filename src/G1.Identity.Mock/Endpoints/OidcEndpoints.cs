@@ -31,6 +31,8 @@ namespace G1.Identity.Mock.Endpoints
                 .WithTags("OIDC");
             app.MapMethods("/connect/userinfo", [HttpMethods.Get, HttpMethods.Post], (Delegate)UserInfoAsync)
                 .WithTags("OIDC");
+            app.MapMethods("/connect/logout", [HttpMethods.Get, HttpMethods.Post], LogoutAsync)
+                .WithTags("OIDC");
         }
 
         private static async Task<IResult> AuthorizeAsync(
@@ -157,6 +159,41 @@ namespace G1.Identity.Mock.Endpoints
             AddClaim(principal, response, OpenIddictConstants.Claims.EmailVerified);
 
             return TypedResults.Json(response);
+        }
+
+        private static async Task<IResult> LogoutAsync(
+            HttpContext context,
+            ISessionService sessions)
+        {
+            var request = context.GetOpenIddictServerRequest();
+            if (request is null)
+            {
+                return ForbidOpenIddict();
+            }
+
+            var authentication = await context.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+            if (authentication.Succeeded && authentication.Principal is not null)
+            {
+                var userId = authentication.Principal.FindFirst(OpenIddictConstants.Claims.Subject)?.Value;
+                var sessionId = authentication.Principal.FindFirst(Constants.Claims.SessionId)?.Value;
+                if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(sessionId))
+                {
+                    return TypedResults.BadRequest();
+                }
+
+                sessions.Revoke(userId, sessionId, Constants.Sessions.LogoutReason);
+            }
+            else if (!string.IsNullOrWhiteSpace(request.IdTokenHint))
+            {
+                return TypedResults.BadRequest();
+            }
+
+            return TypedResults.SignOut(
+                authenticationSchemes:
+                [
+                    CookieAuthenticationDefaults.AuthenticationScheme,
+                    OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,
+                ]);
         }
 
         private static IResult ForbidOpenIddict()

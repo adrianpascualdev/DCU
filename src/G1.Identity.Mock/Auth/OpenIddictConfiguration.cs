@@ -52,8 +52,9 @@ namespace Microsoft.Extensions.DependencyInjection
                      .DisableAccessTokenEncryption()
                     .UseAspNetCore()
                     .EnableAuthorizationEndpointPassthrough()
-                    .EnableTokenEndpointPassthrough()
-                    .EnableUserInfoEndpointPassthrough());
+                     .EnableTokenEndpointPassthrough()
+                     .EnableUserInfoEndpointPassthrough()
+                     .EnableEndSessionEndpointPassthrough());
 
             services.PostConfigure<OpenIddictServerOptions>(server =>
             {
