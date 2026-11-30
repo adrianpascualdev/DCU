@@ -41,6 +41,24 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
+        public async Task InvalidCorrelationIdIsReplacedBeforeReturningItToTheClient()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(
+                mapEndpoints: static app => app.MapGet("/ping", () => TypedResults.Ok("pong")),
+                cancellationToken: cancellationToken);
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/ping");
+            request.Headers.TryAddWithoutValidation(Constants.Headers.CorrelationId, new string('x', 129));
+            using var response = await host.Client.SendAsync(request, cancellationToken);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var correlationId = Assert.Single(response.Headers.GetValues(Constants.Headers.CorrelationId));
+            Assert.Equal(32, correlationId.Length);
+            Assert.NotEqual(new string('x', 129), correlationId);
+        }
+
+        [Fact]
         public async Task SecurityHeadersAreAppliedAndSwaggerGetsContentSecurityPolicy()
         {
             var cancellationToken = TestContext.Current.CancellationToken;

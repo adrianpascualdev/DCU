@@ -52,6 +52,7 @@ namespace G1.Identity.Mock.Endpoints
             int page = Constants.Sessions.DefaultPage,
             int pageSize = Constants.Sessions.DefaultPageSize)
         {
+            context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
             if (!TryGetIdentity(context, sessionService, out var userId, out var currentSessionId))
             {
                 await ErrorMapping.WriteProblemAsync(context, Constants.ErrorCodes.SessionInvalid, context.RequestAborted);
@@ -78,7 +79,6 @@ namespace G1.Identity.Mock.Endpoints
                     session.DeviceLabel))
                 .ToArray();
 
-            context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
             await context.Response.WriteAsJsonAsync(
                 new SessionListResponse(items, page, pageSize, sessions.Count),
                 context.RequestAborted);
@@ -90,6 +90,7 @@ namespace G1.Identity.Mock.Endpoints
             ISessionService sessionService,
             IAuditService auditService)
         {
+            context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
             if (!TryGetIdentity(context, sessionService, out var userId, out _))
             {
                 await ErrorMapping.WriteProblemAsync(context, Constants.ErrorCodes.SessionInvalid, context.RequestAborted);
@@ -116,6 +117,7 @@ namespace G1.Identity.Mock.Endpoints
             ISessionService sessionService,
             IAuditService auditService)
         {
+            context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
             if (!TryGetIdentity(context, sessionService, out var userId, out var currentSessionId))
             {
                 await ErrorMapping.WriteProblemAsync(context, Constants.ErrorCodes.SessionInvalid, context.RequestAborted);
@@ -155,6 +157,7 @@ namespace G1.Identity.Mock.Endpoints
             ISessionService sessionService,
             IAuditService auditService)
         {
+            context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
             if (!TryGetIdentity(context, sessionService, out var userId, out var currentSessionId))
             {
                 await ErrorMapping.WriteProblemAsync(context, Constants.ErrorCodes.SessionInvalid, context.RequestAborted);

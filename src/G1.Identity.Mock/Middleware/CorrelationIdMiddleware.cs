@@ -5,6 +5,7 @@ namespace G1.Identity.Mock.Middleware
     /// </summary>
     internal sealed class CorrelationIdMiddleware
     {
+        private const int MaxCorrelationIdLength = 128;
         private readonly RequestDelegate _next;
 
         /// <summary>
@@ -25,7 +26,9 @@ namespace G1.Identity.Mock.Middleware
         {
             var correlationId = context.Request.Headers[Constants.Headers.CorrelationId].FirstOrDefault();
 
-            if (string.IsNullOrWhiteSpace(correlationId))
+            if (string.IsNullOrWhiteSpace(correlationId)
+                || correlationId.Length > MaxCorrelationIdLength
+                || correlationId.Any(character => character < '!' || character > '~'))
             {
                 correlationId = Guid.NewGuid().ToString(@"N");
             }

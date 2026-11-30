@@ -41,11 +41,13 @@ namespace G1.Identity.ContractTests
 
             using var foreign = await DeleteAsync(host.Client, @"ses_foreign", cancellationToken);
             await ContractResponseAssertions.MatchesAsync(foreign, Constants.Paths.SessionById, @"delete", HttpStatusCode.NotFound, cancellationToken);
+            Assert.Equal(Constants.Headers.NoStore, Assert.Single(foreign.Headers.GetValues(Constants.Headers.CacheControl)));
             using var problem = JsonDocument.Parse(await foreign.Content.ReadAsStringAsync(cancellationToken));
             Assert.Equal(Constants.ErrorCodes.UserNotFound, problem.RootElement.GetProperty(@"code").GetString());
 
             using var revoked = await DeleteAsync(host.Client, @"ses_other", cancellationToken);
             await ContractResponseAssertions.MatchesAsync(revoked, Constants.Paths.SessionById, @"delete", HttpStatusCode.NoContent, cancellationToken);
+            Assert.Equal(Constants.Headers.NoStore, Assert.Single(revoked.Headers.GetValues(Constants.Headers.CacheControl)));
             using var repeated = await DeleteAsync(host.Client, @"ses_other", cancellationToken);
             await ContractResponseAssertions.MatchesAsync(repeated, Constants.Paths.SessionById, @"delete", HttpStatusCode.NoContent, cancellationToken);
             Assert.Single(host.Sessions.ListActive(@"usr_1"));
@@ -74,6 +76,20 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
+        public async Task InvalidPaginationIsNotCacheable()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+            host.Sessions.Create(@"ses_current", @"usr_1", @"cli_1", [@"mock"], @"Actual");
+
+            using var response = await host.Client.GetAsync(
+                $@"{Constants.Paths.Sessions}?page=0", cancellationToken);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(Constants.Headers.NoStore, Assert.Single(response.Headers.GetValues(Constants.Headers.CacheControl)));
+        }
+
+        [Fact]
         public async Task RevokeAllKeepsCurrentSessionAndLogoutRevokesIt()
         {
             var cancellationToken = TestContext.Current.CancellationToken;
@@ -90,6 +106,7 @@ namespace G1.Identity.ContractTests
             revokeAll.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(@"Bearer", @"fixture");
             using var response = await host.Client.SendAsync(revokeAll, cancellationToken);
             await ContractResponseAssertions.MatchesAsync(response, Constants.Paths.RevokeAllSessions, @"post", HttpStatusCode.NoContent, cancellationToken);
+            Assert.Equal(Constants.Headers.NoStore, Assert.Single(response.Headers.GetValues(Constants.Headers.CacheControl)));
             Assert.True(host.Sessions.IsRefreshTokenActive(@"ses_current", @"rft_current"));
             Assert.False(host.Sessions.IsRefreshTokenActive(@"ses_other", @"rft_other"));
 
@@ -97,6 +114,7 @@ namespace G1.Identity.ContractTests
             logout.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(@"Bearer", @"fixture");
             using var closed = await host.Client.SendAsync(logout, cancellationToken);
             await ContractResponseAssertions.MatchesAsync(closed, Constants.Paths.Logout, @"post", HttpStatusCode.NoContent, cancellationToken);
+            Assert.Equal(Constants.Headers.NoStore, Assert.Single(closed.Headers.GetValues(Constants.Headers.CacheControl)));
             Assert.False(host.Sessions.IsRefreshTokenActive(@"ses_current", @"rft_current"));
             Assert.Empty(host.Sessions.ListActive(@"usr_1"));
             Assert.Contains(host.Audit.List(), entry => entry.EventType == Constants.AuditEvents.Logout
