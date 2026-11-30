@@ -47,6 +47,8 @@ namespace G1.Identity.ContractTests
             Assert.Equal(options.Lifetimes.AccessToken, server.AccessTokenLifetime);
             Assert.Equal(options.Lifetimes.IdentityToken, server.IdentityTokenLifetime);
             Assert.Equal(options.Lifetimes.RefreshToken, server.RefreshTokenLifetime);
+            Assert.Equal(TimeSpan.FromMinutes(5), server.RequestTokenLifetime);
+            Assert.True(server.EnableAuthorizationRequestCaching);
             Assert.True(server.DisableAccessTokenEncryption);
             Assert.NotEmpty(server.SigningCredentials);
             Assert.NotEmpty(server.EncryptionCredentials);
@@ -99,6 +101,8 @@ namespace G1.Identity.ContractTests
                     .GetProperty("jwks_uri")
                     .GetString();
                 Assert.False(string.IsNullOrWhiteSpace(jwksUri));
+                Assert.Equal("https://localhost:7180/", discoveryDocument.RootElement.GetProperty("issuer").GetString());
+                Assert.True(Uri.TryCreate(jwksUri, UriKind.Absolute, out _));
 
                 using var jwks = await client.GetAsync(jwksUri, cancellationToken);
                 Assert.True(jwks.IsSuccessStatusCode);

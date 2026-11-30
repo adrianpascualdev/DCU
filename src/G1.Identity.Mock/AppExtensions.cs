@@ -30,7 +30,8 @@ namespace G1.Identity.Mock.Extensions
         {
             ArgumentNullException.ThrowIfNull(app);
 
-            PersistenceExtensions.InitializePersistence(app.Services);
+            await PersistenceExtensions.InitializePersistenceAsync(app.Services, cancellationToken);
+            await PersistenceExtensions.InitializeSeedDataAsync(app.Services, cancellationToken);
             await MockClients.InitializeAsync(app.Services, cancellationToken);
             app.UseExceptionHandler();
             app.UseMiddleware<CorrelationIdMiddleware>();

@@ -3,9 +3,11 @@ using G1.Identity.Mock.Abstractions;
 using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Extensions;
 using G1.Identity.Mock.Persistence;
+using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.WebUtilities;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 
@@ -37,12 +39,31 @@ namespace G1.Identity.Mock.Endpoints
             HttpContext context,
             G1IdentityDbContext database,
             ISessionService sessions,
+            IAuthorizationContextBinder binder,
             CancellationToken cancellationToken)
         {
-            var authentication = await context.AuthenticateAsync("MockPersona");
+            var request = context.GetOpenIddictServerRequest();
+            if (request is null)
+            {
+                return ForbidOpenIddict();
+            }
+
+            var authentication = await context.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             if (!authentication.Succeeded)
             {
-                return TypedResults.Challenge(new AuthenticationProperties { RedirectUri = context.Request.PathBase + context.Request.Path + context.Request.QueryString }, ["MockPersona"]);
+                if (!await binder.BindContextAsync(context, request, cancellationToken))
+                {
+                    return ForbidOpenIddict();
+                }
+
+                var selectorLocation = QueryHelpers.AddQueryString(
+                    context.Request.PathBase + Constants.Paths.Selector,
+                    new Dictionary<string, string?>
+                    {
+                        [@"clientId"] = request.ClientId,
+                        [@"requestUri"] = request.RequestUri,
+                    });
+                return TypedResults.Redirect(selectorLocation);
             }
 
             var userId = authentication.Principal?.FindFirst(OpenIddictConstants.Claims.Subject)?.Value
@@ -68,10 +89,10 @@ namespace G1.Identity.Mock.Endpoints
             sessions.Create(
                 sessionId,
                 userId,
-                context.Request.Query[OpenIddictConstants.Parameters.ClientId].ToString(),
+                request.ClientId ?? string.Empty,
                 authenticationMethods,
                 "Navegador");
-            principal.SetScopes(context.Request.Query[OpenIddictConstants.Parameters.Scope].ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+            principal.SetScopes(request.GetScopes());
             principal.SetResources("identity-api");
 
             return TypedResults.SignIn(principal, authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);

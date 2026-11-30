@@ -1,3 +1,4 @@
+using G1.Identity.Mock;
 using G1.Identity.Mock.Settings;
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
@@ -35,6 +36,7 @@ namespace Microsoft.Extensions.DependencyInjection
                     .AllowAuthorizationCodeFlow()
                     .AllowRefreshTokenFlow()
                     .RequireProofKeyForCodeExchange()
+                    .EnableAuthorizationRequestCaching()
                     .Configure(options =>
                         options.CodeChallengeMethods.Clear())
                     .Configure(options =>
@@ -55,6 +57,7 @@ namespace Microsoft.Extensions.DependencyInjection
                 server.AccessTokenLifetime = options.Lifetimes.AccessToken;
                 server.IdentityTokenLifetime = options.Lifetimes.IdentityToken;
                 server.RefreshTokenLifetime = options.Lifetimes.RefreshToken;
+                server.RequestTokenLifetime = Constants.Selector.TokenLifetime;
             });
 
             return services;
