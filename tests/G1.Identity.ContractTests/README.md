@@ -15,14 +15,14 @@ Matriz de las 19 operaciones declaradas en `contracts/openapi.v1.yaml`. Una oper
 | `getCurrentIdentity` | DEV3 | Pendiente | Pendiente | Bloqueada por `/me` y fixtures |
 | `getUserSummary` | DEV3/DEV4 | Pendiente | Parcial en `AuthorizationTests` | Falta endpoint DEV3 |
 | `lookupUsers` | DEV3/DEV4 | Pendiente | Parcial en `AuthorizationTests` | Falta endpoint DEV3 |
-| `listSessions` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI de PR #9; integración OIDC pendiente |
-| `revokeSession` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 y 404 + esquema | Validada en CI de PR #9; revocación OpenIddict pendiente |
-| `revokeAllSessions` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 + esquema | Validada en CI de PR #9; revocación OpenIddict pendiente |
-| `logoutCurrentSession` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 + esquema | Validada en CI de PR #9; logout OIDC pendiente |
-| `listRoles` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI de PR #9 |
-| `listPermissions` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI de PR #9 |
-| `listMockPersonas` | DEV3 | HTTP 200 + esquema | HTTP 404 + esquema | Pruebas de DEV3 integradas; CI de rama de integración por comprobar |
-| `resetMock` | DEV3 | HTTP 204 sin cuerpo | HTTP 404 + esquema | Pruebas de DEV3 integradas; CI de rama de integración por comprobar |
+| `listSessions` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI de PR #16; integración OIDC pendiente |
+| `revokeSession` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 y 404 + esquema | Validada en CI de PR #16; revocación OpenIddict pendiente |
+| `revokeAllSessions` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 + esquema | Validada en CI de PR #16; revocación OpenIddict pendiente |
+| `logoutCurrentSession` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 + esquema | Validada en CI de PR #16; logout OIDC pendiente |
+| `listRoles` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI de PR #16 |
+| `listPermissions` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI de PR #16 |
+| `listMockPersonas` | DEV3 | HTTP 200 + esquema | HTTP 404 + esquema | Pruebas de DEV3 integradas; CI de PR #16 en verde |
+| `resetMock` | DEV3 | HTTP 204 sin cuerpo | HTTP 404 + esquema | Pruebas de DEV3 integradas; CI de PR #16 en verde |
 
 ## Respuestas sin cuerpo
 
@@ -35,7 +35,7 @@ El contrato ya incluye `x-success-example` con cuerpo `null` para:
 
 ## Cobertura transversal disponible
 
-`ContractResponseAssertions` compara respuestas HTTP de sesiones y catálogos con los esquemas del OpenAPI normativo, incluidos éxito y error. La PR #9 pasó ambas comprobaciones de GitHub; los cambios posteriores de DEV4 todavía necesitan CI tras publicarse.
+`ContractResponseAssertions` compara respuestas HTTP de sesiones y catálogos con los esquemas del OpenAPI normativo, incluidos éxito y error. La PR #16 pasó ambas comprobaciones de GitHub; cualquier cambio posterior todavía necesita CI tras publicarse.
 
 Pendiente de revisar con DEV1: `GET /sessions` devuelve 400 ante paginación inválida, pero el contrato no enumera esa respuesta. Los catálogos devuelven 304 con `If-None-Match`, también sin respuesta explícita en el contrato. No se cambia el OpenAPI desde DEV4.
 
