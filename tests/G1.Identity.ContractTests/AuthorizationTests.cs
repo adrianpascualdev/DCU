@@ -89,6 +89,7 @@ namespace G1.Identity.ContractTests
 
             Assert.Equal(StatusCodes.Status401Unauthorized, problem.StatusCode);
             Assert.Equal(Constants.ErrorCodes.SessionRequired, problem.Code);
+            Assert.Equal(Constants.Headers.NoStore, problem.CacheControl);
         }
 
         [Theory]
@@ -101,6 +102,7 @@ namespace G1.Identity.ContractTests
 
             Assert.Equal(StatusCodes.Status401Unauthorized, problem.StatusCode);
             Assert.Equal(Constants.ErrorCodes.SessionInvalid, problem.Code);
+            Assert.Equal(Constants.Headers.NoStore, problem.CacheControl);
         }
 
         [Fact]
@@ -110,6 +112,7 @@ namespace G1.Identity.ContractTests
 
             Assert.Equal(StatusCodes.Status403Forbidden, problem.StatusCode);
             Assert.Equal(Constants.ErrorCodes.PermissionDenied, problem.Code);
+            Assert.Equal(Constants.Headers.NoStore, problem.CacheControl);
         }
 
         [Fact]
@@ -159,7 +162,7 @@ namespace G1.Identity.ContractTests
             return new ClaimsPrincipal(identity);
         }
 
-        private static async Task<(int StatusCode, string Code)> ExecuteAuthorizationFailureAsync(
+        private static async Task<(int StatusCode, string Code, string CacheControl)> ExecuteAuthorizationFailureAsync(
             PolicyAuthorizationResult result, bool bearer = false, bool cookie = false,
             AuditService? auditService = null, ClaimsPrincipal? user = null)
         {
@@ -194,7 +197,8 @@ namespace G1.Identity.ContractTests
             var code = document.RootElement.GetProperty(@"code").GetString()
                 ?? throw new InvalidOperationException(@"La respuesta no contiene un código de error.");
 
-            return (context.Response.StatusCode, code);
+            return (context.Response.StatusCode, code,
+                context.Response.Headers[Constants.Headers.CacheControl].ToString());
         }
     }
 }
