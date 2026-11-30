@@ -170,6 +170,7 @@ namespace G1.Identity.Mock.Auth
                         ? Constants.ErrorCodes.SessionInvalid
                         : Constants.ErrorCodes.SessionRequired;
 
+                context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
                 return ErrorMapping.WriteProblemAsync(context, errorCode, context.RequestAborted);
             }
         }
