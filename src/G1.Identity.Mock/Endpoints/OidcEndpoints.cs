@@ -68,7 +68,8 @@ namespace G1.Identity.Mock.Endpoints
 
             var userId = authentication.Principal?.FindFirst(OpenIddictConstants.Claims.Subject)?.Value
                 ?? authentication.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            if (string.IsNullOrWhiteSpace(userId))
+            var clientId = request.ClientId;
+            if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(clientId))
             {
                 return ForbidOpenIddict();
             }
@@ -89,11 +90,17 @@ namespace G1.Identity.Mock.Endpoints
             sessions.Create(
                 sessionId,
                 userId,
-                request.ClientId ?? string.Empty,
+                clientId,
                 authenticationMethods,
                 "Navegador");
             principal.SetScopes(request.GetScopes());
             principal.SetResources("identity-api");
+            principal.SetPresenters(clientId);
+
+            if (!string.IsNullOrWhiteSpace(request.Nonce))
+            {
+                principal.SetClaim(OpenIddictConstants.Claims.Nonce, request.Nonce);
+            }
 
             return TypedResults.SignIn(principal, authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         }
@@ -114,6 +121,17 @@ namespace G1.Identity.Mock.Endpoints
             {
                 return ForbidOpenIddict();
             }
+
+            var request = context.GetOpenIddictServerRequest();
+            if (request?.IsRefreshTokenGrantType() is true)
+            {
+                // Refresh tokens stay disabled until they can be linked and rotated atomically with ISessionService.
+                return ForbidOpenIddict();
+            }
+
+            authentication.Principal.SetScopes(
+                authentication.Principal.GetScopes()
+                    .Where(scope => !string.Equals(scope, OpenIddictConstants.Scopes.OfflineAccess, StringComparison.Ordinal)));
 
             return TypedResults.SignIn(
                 authentication.Principal,
