@@ -1,9 +1,10 @@
 # Pruebas E2E del selector de personas
 
-Las pruebas de T054/T070 ejecutan el selector React real en Chromium. Un único
-fixture arranca Vite (desarrollo y vista previa del build) en puertos locales
-libres. Cada prueba abre un contexto de navegador nuevo. axe-core se instala
-solo en este proyecto de pruebas e inyecta su análisis WCAG 2.1 AA en Playwright.
+Las pruebas de T054/T070 ejecutan el selector React real en Chromium. Los casos
+aislados usan Vite en desarrollo y en vista previa del build. Los casos de
+entrega al host usan Kestrel en `Testing` por HTTPS local. Cada caso abre un
+contexto de navegador nuevo. axe-core se instala solo en este proyecto de
+pruebas e inyecta su análisis WCAG 2.1 AA en Playwright.
 
 ## Ejecutar desde la raíz
 
@@ -20,9 +21,10 @@ dotnet test --project tests/G1.Identity.E2E/G1.Identity.E2E.csproj --no-build --
 dotnet test --project tests/G1.Identity.E2E/G1.Identity.E2E.csproj --no-build --filter-class '*TokenStorageSpecs'
 ```
 
-Las suites requieren `G1_RUN_SELECTOR_E2E=1` hasta que DEV1 prepare en CI el
-build de la UI, axe-core y Chromium antes de ejecutar los tests (T056).
-Con esa variable activa, una dependencia ausente hace fallar la ejecución.
+Las suites requieren `G1_RUN_SELECTOR_E2E=1`, que también establece el
+workflow de DEV5. Con esa variable activa, una dependencia ausente hace fallar
+la ejecución. El arnés de Kestrel usa el `dist` generado arriba en un directorio
+web temporal; no requiere un certificado de desarrollo instalado.
 Si los artefactos de .NET se generan fuera del repositorio, define también
 `$env:G1_SELECTOR_REPO_ROOT = (Get-Location).Path` desde la raíz.
 
@@ -32,18 +34,22 @@ Si los artefactos de .NET se generan fuera del repositorio, define también
   con error y recuperada, en escritorio y a 320 px. El teclado comprueba
   etiquetas, ayudas, orden y visibilidad de foco, selección y reintento.
   Las respuestas de listado se interceptan según el contrato. Sigue pendiente
-  probar las páginas de error propias del host y hacer un recorrido manual
-  con lector de pantalla, incluidos los anuncios de carga y error.
-- **T070:** las pruebas comprueban que los almacenamientos y las cookies del
-  contexto aislado quedan vacíos antes y después de la selección. El build
-  aún no conecta `onContinueAuthorization`; se comprueba que no ofrece la
-  continuación ni realiza peticiones de autorización o canje. La validación
-  del callback integrado, PKCE S256 y la distinción en navegador entre una
-  cookie de sesión del servidor y el almacenamiento de tokens quedan
-  pendientes de T028/T030 y de la autenticación de persona del host.
+  auditar las páginas de error propias del host y hacer un recorrido manual
+  con lector de pantalla.
+- **T070, selector aislado:** la demo y el build sin contexto mantienen
+  `localStorage`, `sessionStorage` y las cookies vacíos. El build sin contexto
+  no ofrece la continuación. Ninguno llama a autorización o canje.
+- **T070, entrega al host:** el arnés prepara un request token privado en el
+  almacén de OpenIddict y lo vincula con el binder real. Registra el listado,
+  las personas y el esquema de cookies del mock para esta prueba. Se comprueba
+  el `400` sin cookie de flujo y el POST nativo con los cuatro campos del
+  contrato. Una persona activa recibe `303` y cookie de sesión del servidor;
+  Chromium navega por GET a `/connect/authorize`. Una persona bloqueada recibe
+  `403` sin sesión. En ambos casos el almacenamiento web sigue vacío.
 
-## Resultado local
-
-El 27 de noviembre de 2026 pasaron 6 de 6 casos en Chromium `156.0.8078.4`
-(Playwright `1.64.1`): 4 de accesibilidad y 2 de almacenamiento, sin
-omisiones. La ejecución aislada no cubre los pendientes del host.
+El arnés termina en la entrega a `/connect/authorize`: no genera una
+autorización OAuth ni simula el destino del `303`. El `Program` actual todavía
+no registra la persistencia ni el listado de personas. El inicio OAuth, PKCE,
+el callback y el canje necesitan la integración de DEV2; `/api/v1/identity/me`
+necesita también su endpoint. El caso `503` por ausencia del validador se
+cubre en `SelectorInfrastructureTests`.

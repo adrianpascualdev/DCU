@@ -96,12 +96,16 @@ namespace G1.Identity.E2E
             }
         }
 
-        internal Task<IBrowserContext> NewContextAsync(bool mobileViewport = false)
+        internal Task<IBrowserContext> NewContextAsync(bool mobileViewport = false, bool ignoreHttpsErrors = false)
         {
             var viewport = mobileViewport
                 ? new ViewportSize { Width = 320, Height = 640 }
                 : new ViewportSize { Width = 1280, Height = 800 };
-            return _browser!.NewContextAsync(new BrowserNewContextOptions { ViewportSize = viewport });
+            return _browser!.NewContextAsync(new BrowserNewContextOptions
+            {
+                ViewportSize = viewport,
+                IgnoreHTTPSErrors = ignoreHttpsErrors,
+            });
         }
 
         internal static Task FulfillPersonasAsync(IRoute route, bool empty = false)
@@ -165,7 +169,7 @@ namespace G1.Identity.E2E
             throw new InvalidOperationException($"Vite terminó antes de iniciar las vistas del selector: {await errors}");
         }
 
-        private static string FindRepository()
+        internal static string FindRepository()
         {
             var root = Environment.GetEnvironmentVariable("G1_SELECTOR_REPO_ROOT") ?? Directory.GetCurrentDirectory();
             DirectoryInfo? directory = new DirectoryInfo(root);
