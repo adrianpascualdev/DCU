@@ -268,6 +268,10 @@ namespace G1.Identity.ContractTests
             var query = QueryHelpers.ParseQuery(selector.Query);
             using var selectorPage = await client.GetAsync(selector.PathAndQuery, cancellationToken);
             var html = await selectorPage.Content.ReadAsStringAsync(cancellationToken);
+            Assert.True(
+                html.Contains("data-antiforgery=\"", StringComparison.Ordinal),
+                $"El selector no incluyó data-antiforgery. Status: {(int)selectorPage.StatusCode} {selectorPage.StatusCode}; " +
+                $"Location: {selectorPage.Headers.Location}; Content: {html}");
             var antiforgery = ExtractAttribute(html, "data-antiforgery");
             using var selection = await client.PostAsync(
                 "/identity/select-persona",
@@ -390,12 +394,19 @@ namespace G1.Identity.ContractTests
             private readonly WebApplication _app;
             private readonly CancellationToken _cancellationToken;
             private readonly X509Certificate2 _certificate;
+            private readonly string _contentRoot;
 
-            private OidcHost(WebApplication app, HttpClient client, X509Certificate2 certificate, CancellationToken cancellationToken)
+            private OidcHost(
+                WebApplication app,
+                HttpClient client,
+                X509Certificate2 certificate,
+                string contentRoot,
+                CancellationToken cancellationToken)
             {
                 _app = app;
                 Client = client;
                 _certificate = certificate;
+                _contentRoot = contentRoot;
                 _cancellationToken = cancellationToken;
             }
 
@@ -403,10 +414,12 @@ namespace G1.Identity.ContractTests
 
             internal static async Task<OidcHost> CreateAsync(CancellationToken cancellationToken)
             {
+                var contentRoot = SelectorTestAssets.CreateContentRoot();
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
                 {
                     Args = Array.Empty<string>(),
-                    ContentRootPath = AppContext.BaseDirectory,
+                    ContentRootPath = contentRoot,
+                    WebRootPath = Path.Combine(contentRoot, "wwwroot"),
                     EnvironmentName = "Testing",
                 });
                 builder.Configuration.AddJsonFile(
@@ -439,15 +452,25 @@ namespace G1.Identity.ContractTests
                 {
                     BaseAddress = new Uri(app.Urls.Single()),
                 };
-                return new OidcHost(app, client, certificate, cancellationToken);
+                return new OidcHost(app, client, certificate, contentRoot, cancellationToken);
             }
 
             public async ValueTask DisposeAsync()
             {
                 Client.Dispose();
-                await _app.StopAsync(_cancellationToken);
-                await _app.DisposeAsync();
-                _certificate.Dispose();
+                try
+                {
+                    await _app.StopAsync(_cancellationToken);
+                    await _app.DisposeAsync();
+                }
+                finally
+                {
+                    _certificate.Dispose();
+                    if (Directory.Exists(_contentRoot))
+                    {
+                        Directory.Delete(_contentRoot, recursive: true);
+                    }
+                }
             }
 
             private static X509Certificate2 CreateHostCertificate()

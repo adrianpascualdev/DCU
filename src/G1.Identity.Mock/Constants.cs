@@ -147,6 +147,29 @@ namespace G1.Identity.Mock
 
             internal const string SelectorContentSecurityPolicy =
                 @"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+            /// <summary>
+            /// Compila la CSP del selector con un único origen adicional validado por OpenIddict.
+            /// </summary>
+            /// <param name="redirectOrigin">Origen absoluto del <c>redirect_uri</c> registrado.</param>
+            /// <returns>Una CSP que solo amplía <c>form-action</c> con el origen indicado.</returns>
+            /// <exception cref="ArgumentException">
+            /// Se produce cuando <paramref name="redirectOrigin"/> no es un origen absoluto http/https.
+            /// </exception>
+            internal static string BuildSelectorContentSecurityPolicy(string redirectOrigin)
+            {
+                if (!Uri.TryCreate(redirectOrigin, UriKind.Absolute, out var uri)
+                    || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
+                    || !string.Equals(uri.GetLeftPart(UriPartial.Authority), redirectOrigin, StringComparison.Ordinal))
+                {
+                    throw new ArgumentException("El origen debe ser una URI http/https absoluta sin ruta.", nameof(redirectOrigin));
+                }
+
+                return SelectorContentSecurityPolicy.Replace(
+                    @"form-action 'self'",
+                    $@"form-action 'self' {redirectOrigin}",
+                    StringComparison.Ordinal);
+            }
         }
 
         /// <summary>
@@ -156,6 +179,7 @@ namespace G1.Identity.Mock
         {
             internal const string ProblemJson = @"application/problem+json";
             internal const string Json = @"application/json";
+            internal const string Html = @"text/html";
         }
 
         /// <summary>

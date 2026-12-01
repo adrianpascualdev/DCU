@@ -477,6 +477,10 @@ namespace G1.Identity.ContractTests
             var selectorQuery = QueryHelpers.ParseQuery(selector.Query);
             using var selectorPage = await client.GetAsync(selector.PathAndQuery, cancellationToken);
             var page = await selectorPage.Content.ReadAsStringAsync(cancellationToken);
+            Assert.True(
+                page.Contains("data-antiforgery=\"", StringComparison.Ordinal),
+                $"El selector no incluyó data-antiforgery. Status: {(int)selectorPage.StatusCode} {selectorPage.StatusCode}; " +
+                $"Location: {selectorPage.Headers.Location}; Content: {page}");
             var antiforgery = ExtractAttribute(page, "data-antiforgery");
             using var selection = await client.PostAsync(
                 "/identity/select-persona",

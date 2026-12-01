@@ -193,18 +193,21 @@ namespace G1.Identity.ContractTests
             private readonly WebApplication _app;
             private readonly CancellationToken _cancellationToken;
             private readonly X509Certificate2 _certificate;
+            private readonly string _contentRoot;
 
             private OidcHost(
                 WebApplication app,
                 HttpClient client,
                 IConfiguration configuration,
                 X509Certificate2 certificate,
+                string contentRoot,
                 CancellationToken cancellationToken)
             {
                 _app = app;
                 Client = client;
                 Configuration = configuration;
                 _certificate = certificate;
+                _contentRoot = contentRoot;
                 _cancellationToken = cancellationToken;
             }
 
@@ -235,10 +238,12 @@ namespace G1.Identity.ContractTests
                 Action<IServiceCollection>? configureServices = null,
                 IReadOnlyDictionary<string, string?>? configuration = null)
             {
+                var contentRoot = SelectorTestAssets.CreateContentRoot();
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
                 {
                     Args = Array.Empty<string>(),
-                    ContentRootPath = AppContext.BaseDirectory,
+                    ContentRootPath = contentRoot,
+                    WebRootPath = Path.Combine(contentRoot, "wwwroot"),
                     EnvironmentName = "Testing",
                 });
                 builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.mock.json"), optional: false);
@@ -277,15 +282,25 @@ namespace G1.Identity.ContractTests
                 {
                     BaseAddress = new Uri(app.Urls.Single()),
                 };
-                return new OidcHost(app, client, builder.Configuration, certificate, cancellationToken);
+                return new OidcHost(app, client, builder.Configuration, certificate, contentRoot, cancellationToken);
             }
 
             public async ValueTask DisposeAsync()
             {
                 Client.Dispose();
-                await _app.StopAsync(_cancellationToken);
-                await _app.DisposeAsync();
-                _certificate.Dispose();
+                try
+                {
+                    await _app.StopAsync(_cancellationToken);
+                    await _app.DisposeAsync();
+                }
+                finally
+                {
+                    _certificate.Dispose();
+                    if (Directory.Exists(_contentRoot))
+                    {
+                        Directory.Delete(_contentRoot, recursive: true);
+                    }
+                }
             }
 
             private static bool IsTrustedHostCertificate(

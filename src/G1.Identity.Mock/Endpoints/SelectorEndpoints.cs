@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -19,6 +20,26 @@ namespace G1.Identity.Mock.Endpoints
     /// </summary>
     internal sealed class SelectorEndpointDefinition : IEndpointDefinition
     {
+        private const string ErrorPageTemplate =
+            "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\">" +
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
+            "<title>{0}</title></head><body><main><h1>{1}</h1><p>{2}</p></main></body></html>";
+
+        private const string InvalidRequestTitle = "Solicitud no válida";
+        private const string InvalidRequestHeading = "No se pudo continuar con el acceso";
+        private const string InvalidRequestMessage =
+            "La solicitud no es válida o ha caducado. Cierra esta página y vuelve a iniciar el acceso desde la aplicación que lo solicitó.";
+
+        private const string ForbiddenTitle = "Acceso no permitido";
+        private const string ForbiddenHeading = "No se pudo seleccionar la persona";
+        private const string ForbiddenMessage =
+            "La persona seleccionada no está disponible. Cierra esta página y vuelve a elegir una persona desde la aplicación que inició el acceso.";
+
+        private const string UnavailableTitle = "Servicio no disponible";
+        private const string UnavailableHeading = "El selector no está disponible temporalmente";
+        private const string UnavailableMessage =
+            "Vuelve a intentarlo en unos minutos. Si el problema continúa, contacta con soporte.";
+
         /// <inheritdoc />
         public void RegisterEndpoints(WebApplication app)
         {
@@ -59,6 +80,7 @@ namespace G1.Identity.Mock.Endpoints
             IAuthorizationContextBinder binder,
             IAuthorizationContextValidator validator,
             IAntiforgery antiforgery,
+            IServiceProvider services,
             CancellationToken cancellationToken)
         {
             context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
@@ -69,7 +91,7 @@ namespace G1.Identity.Mock.Endpoints
             if (!await validator.IsValidAsync(requestUri, clientId, cancellationToken).ConfigureAwait(false)
                 || !await binder.MatchesAsync(context, requestUri, clientId, cancellationToken).ConfigureAwait(false))
             {
-                return Results.StatusCode(StatusCodes.Status400BadRequest);
+                return InvalidRequest(context);
             }
 
             var webRoot = environment.WebRootPath
@@ -77,14 +99,26 @@ namespace G1.Identity.Mock.Endpoints
             var indexPath = Path.Combine(webRoot, "selector", "index.html");
             if (!File.Exists(indexPath))
             {
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                return Unavailable(context);
             }
 
             var html = await File.ReadAllTextAsync(indexPath, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
             const string rootElement = @"<div id=""root""></div>";
             if (!html.Contains(rootElement, StringComparison.Ordinal))
             {
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                return Unavailable(context);
+            }
+
+            // El formulario del selector publica en el mismo origen, pero la respuesta 303 puede
+            // encadenar una redirección al redirect_uri validado por OpenIddict. Solo ese origen
+            // se añade a form-action y solo cuando el HTML del formulario se ha podido validar;
+            // las respuestas 303, los errores y el resto de respuestas conservan la CSP estricta.
+            var redirectOrigin = await TryGetValidatedRedirectOriginAsync(
+                context, services, binder, requestUri, clientId, cancellationToken).ConfigureAwait(false);
+            if (redirectOrigin is not null)
+            {
+                context.Response.Headers[Constants.Headers.ContentSecurityPolicy] =
+                    Constants.SecurityHeaders.BuildSelectorContentSecurityPolicy(redirectOrigin);
             }
 
             var tokens = antiforgery.GetAndStoreTokens(context);
@@ -135,12 +169,12 @@ namespace G1.Identity.Mock.Endpoints
             }
             catch (AntiforgeryValidationException)
             {
-                return Results.StatusCode(StatusCodes.Status400BadRequest);
+                return InvalidRequest(context);
             }
 
             if (!context.Request.HasFormContentType)
             {
-                return Results.StatusCode(StatusCodes.Status400BadRequest);
+                return InvalidRequest(context);
             }
 
             var form = await context.Request.ReadFormAsync(cancellationToken).ConfigureAwait(false);
@@ -150,7 +184,7 @@ namespace G1.Identity.Mock.Endpoints
                 || form.ContainsKey(@"return_url")
                 || form.ContainsKey(@"redirect_uri"))
             {
-                return Results.StatusCode(StatusCodes.Status400BadRequest);
+                return InvalidRequest(context);
             }
 
             var requestUri = form[@"requestUri"].ToString();
@@ -159,20 +193,20 @@ namespace G1.Identity.Mock.Endpoints
 
             if (string.IsNullOrWhiteSpace(personaKey) || personaKey.Length > 128)
             {
-                return Results.StatusCode(StatusCodes.Status400BadRequest);
+                return InvalidRequest(context);
             }
 
             if (!await validator.IsValidAsync(requestUri, clientId, cancellationToken).ConfigureAwait(false)
                 || !await binder.TryConsumeAsync(context, requestUri, clientId, cancellationToken).ConfigureAwait(false))
             {
-                return Results.StatusCode(StatusCodes.Status400BadRequest);
+                return InvalidRequest(context);
             }
 
             // DEV3 es responsable de esta implementación; si aún no está registrada, fallamos cerrados.
             var personas = services.GetService<IPersonaSelectionValidator>();
             if (personas is null)
             {
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                return Unavailable(context);
             }
 
             var principal = await personas.ValidateAsync(personaKey, cancellationToken).ConfigureAwait(false);
@@ -180,13 +214,13 @@ namespace G1.Identity.Mock.Endpoints
                 || (principal.FindFirst(OpenIddictConstants.Claims.Subject) is null
                     && principal.FindFirst(ClaimTypes.NameIdentifier) is null))
             {
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                return Forbidden(context);
             }
 
             if (await schemes.GetSchemeAsync(CookieAuthenticationDefaults.AuthenticationScheme)
                     .ConfigureAwait(false) is null)
             {
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                return Unavailable(context);
             }
 
             await context.SignInAsync(
@@ -210,6 +244,120 @@ namespace G1.Identity.Mock.Endpoints
             context.Response.Headers.Location = location;
 
             return Results.StatusCode(StatusCodes.Status303SeeOther);
+        }
+
+        private static IResult InvalidRequest(HttpContext context) => Error(
+            context,
+            StatusCodes.Status400BadRequest,
+            InvalidRequestTitle,
+            InvalidRequestHeading,
+            InvalidRequestMessage);
+
+        private static IResult Forbidden(HttpContext context) => Error(
+            context,
+            StatusCodes.Status403Forbidden,
+            ForbiddenTitle,
+            ForbiddenHeading,
+            ForbiddenMessage);
+
+        private static IResult Unavailable(HttpContext context) => Error(
+            context,
+            StatusCodes.Status503ServiceUnavailable,
+            UnavailableTitle,
+            UnavailableHeading,
+            UnavailableMessage);
+
+        private static IResult Error(
+            HttpContext context,
+            int statusCode,
+            string title,
+            string heading,
+            string message)
+        {
+            context.Response.StatusCode = statusCode;
+
+            var html = string.Format(
+                CultureInfo.InvariantCulture,
+                ErrorPageTemplate,
+                HtmlEncoder.Default.Encode(title),
+                HtmlEncoder.Default.Encode(heading),
+                HtmlEncoder.Default.Encode(message));
+            return Results.Text(html, Constants.ContentTypes.Html, Encoding.UTF8);
+        }
+
+        /// <summary>
+        /// Obtiene el origen del <c>redirect_uri</c> validado por OpenIddict cuando es distinto del selector.
+        /// </summary>
+        /// <remarks>
+        /// El request token se persiste cifrado (JWE), por lo que la URI no se lee del token: se toma
+        /// de la solicitud OpenIddict ya validada conservada por el enlazador del flujo y se vuelve a
+        /// validar contra la aplicación registrada. Un mismo origen conserva la CSP estricta; un
+        /// origen no registrado también falla cerrado.
+        /// </remarks>
+        private static async Task<string?> TryGetValidatedRedirectOriginAsync(
+            HttpContext context,
+            IServiceProvider services,
+            IAuthorizationContextBinder binder,
+            string requestUri,
+            string clientId,
+            CancellationToken cancellationToken)
+        {
+            var redirectUri = binder.GetRedirectUri(requestUri, clientId);
+            if (string.IsNullOrWhiteSpace(redirectUri)
+                || !AuthorizationContextBinder.TryGetIdentifier(requestUri, out var identifier)
+                || !Uri.TryCreate(redirectUri, UriKind.Absolute, out var redirect)
+                || (redirect.Scheme != Uri.UriSchemeHttps && redirect.Scheme != Uri.UriSchemeHttp)
+                || !string.IsNullOrEmpty(redirect.UserInfo)
+                || !string.IsNullOrEmpty(redirect.Fragment))
+            {
+                return null;
+            }
+
+            var tokens = services.GetService<IOpenIddictTokenManager>();
+            var applications = services.GetService<IOpenIddictApplicationManager>();
+            if (tokens is null || applications is null)
+            {
+                return null;
+            }
+
+            var token = await tokens.FindByReferenceIdAsync(identifier, cancellationToken).ConfigureAwait(false)
+                ?? await tokens.FindByIdAsync(identifier, cancellationToken).ConfigureAwait(false);
+            if (token is null)
+            {
+                return null;
+            }
+
+            var applicationId = await tokens.GetApplicationIdAsync(token, cancellationToken).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(applicationId))
+            {
+                return null;
+            }
+
+            var application = await applications.FindByIdAsync(applicationId, cancellationToken).ConfigureAwait(false);
+            if (application is null
+                || !await applications.ValidateRedirectUriAsync(
+                        application,
+                        redirectUri,
+                        cancellationToken).ConfigureAwait(false))
+            {
+                return null;
+            }
+
+            if (!Uri.TryCreate(
+                    $"{context.Request.Scheme}://{context.Request.Host}",
+                    UriKind.Absolute,
+                    out var selectorUri))
+            {
+                return null;
+            }
+
+            var redirectOrigin = redirect.GetLeftPart(UriPartial.Authority);
+            return string.Equals(
+                redirectOrigin,
+                selectorUri.GetLeftPart(UriPartial.Authority),
+                StringComparison.OrdinalIgnoreCase)
+                ? null
+                : redirectOrigin;
         }
     }
 }

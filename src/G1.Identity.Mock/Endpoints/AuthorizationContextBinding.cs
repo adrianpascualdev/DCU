@@ -49,6 +49,14 @@ namespace G1.Identity.Mock.Endpoints
             string requestUri,
             string clientId,
             CancellationToken cancellationToken);
+
+        /// <summary>
+        /// Obtiene el <c>redirect_uri</c> validado por OpenIddict y conservado en la vinculación del flujo.
+        /// </summary>
+        /// <param name="requestUri">Referencia opaca recibida.</param>
+        /// <param name="clientId">Identificador de cliente declarado.</param>
+        /// <returns>La URI registrada en la solicitud, o <see langword="null"/> si no hay vinculación vigente.</returns>
+        string? GetRedirectUri(string requestUri, string clientId);
     }
 
     /// <summary>
@@ -91,6 +99,7 @@ namespace G1.Identity.Mock.Endpoints
             var binding = new FlowBinding(
                 SHA256.HashData(nonce),
                 request.ClientId,
+                request.RedirectUri,
                 _time.GetUtcNow().Add(Constants.Selector.BindingLifetime));
 
             if (!_bindings.TryAdd(identifier, binding))
@@ -145,6 +154,21 @@ namespace G1.Identity.Mock.Endpoints
             }
 
             return Task.FromResult(_bindings.TryRemove(identifier, out _));
+        }
+
+        /// <inheritdoc />
+        public string? GetRedirectUri(string requestUri, string clientId)
+        {
+            if (!TryGetIdentifier(requestUri, out var identifier)
+                || string.IsNullOrWhiteSpace(clientId)
+                || !_bindings.TryGetValue(identifier, out var binding)
+                || binding.ExpiresAt <= _time.GetUtcNow()
+                || !string.Equals(binding.ClientId, clientId, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            return binding.RedirectUri;
         }
 
         /// <summary>
@@ -226,7 +250,11 @@ namespace G1.Identity.Mock.Endpoints
             }
         }
 
-        private sealed record FlowBinding(byte[] NonceHash, string ClientId, DateTimeOffset ExpiresAt);
+        private sealed record FlowBinding(
+            byte[] NonceHash,
+            string ClientId,
+            string? RedirectUri,
+            DateTimeOffset ExpiresAt);
     }
 
     /// <summary>
