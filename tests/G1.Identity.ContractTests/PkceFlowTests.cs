@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -388,11 +389,13 @@ namespace G1.Identity.ContractTests
         {
             private readonly WebApplication _app;
             private readonly CancellationToken _cancellationToken;
+            private readonly X509Certificate2 _certificate;
 
-            private OidcHost(WebApplication app, HttpClient client, CancellationToken cancellationToken)
+            private OidcHost(WebApplication app, HttpClient client, X509Certificate2 certificate, CancellationToken cancellationToken)
             {
                 _app = app;
                 Client = client;
+                _certificate = certificate;
                 _cancellationToken = cancellationToken;
             }
 
@@ -410,6 +413,8 @@ namespace G1.Identity.ContractTests
                     Path.Combine(AppContext.BaseDirectory, "appsettings.mock.json"),
                     optional: false);
                 builder.WebHost.UseUrls("https://127.0.0.1:0");
+                var certificate = CreateHostCertificate();
+                builder.WebHost.ConfigureKestrel(options => options.ConfigureHttpsDefaults(https => https.ServerCertificate = certificate));
                 builder.Configure();
                 builder.Services
                     .AddAuthentication()
@@ -425,12 +430,16 @@ namespace G1.Identity.ContractTests
                     AllowAutoRedirect = false,
                     UseCookies = true,
                     CookieContainer = new CookieContainer(),
+                    ServerCertificateCustomValidationCallback = (_, serverCertificate, _, errors) =>
+                        serverCertificate is not null
+                        && string.Equals(serverCertificate.Thumbprint, certificate.Thumbprint, StringComparison.Ordinal)
+                        && errors == System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors,
                 };
                 var client = new HttpClient(handler)
                 {
                     BaseAddress = new Uri(app.Urls.Single()),
                 };
-                return new OidcHost(app, client, cancellationToken);
+                return new OidcHost(app, client, certificate, cancellationToken);
             }
 
             public async ValueTask DisposeAsync()
@@ -438,6 +447,21 @@ namespace G1.Identity.ContractTests
                 Client.Dispose();
                 await _app.StopAsync(_cancellationToken);
                 await _app.DisposeAsync();
+                _certificate.Dispose();
+            }
+
+            private static X509Certificate2 CreateHostCertificate()
+            {
+                using var key = RSA.Create(2048);
+                var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+                var subjectAlternativeNames = new SubjectAlternativeNameBuilder();
+                subjectAlternativeNames.AddIpAddress(System.Net.IPAddress.Loopback);
+                request.CertificateExtensions.Add(subjectAlternativeNames.Build());
+                request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+                request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+                request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+                using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+                return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), password: null, X509KeyStorageFlags.Exportable);
             }
         }
     }
