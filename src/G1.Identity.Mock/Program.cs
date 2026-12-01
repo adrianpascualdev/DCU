@@ -1,4 +1,6 @@
 using G1.Identity.Mock.Extensions;
+using G1.Identity.Mock.Auth;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace G1.Identity.Mock
@@ -12,11 +14,17 @@ namespace G1.Identity.Mock
         /// Inicia el host ASP.NET Core del mock.
         /// </summary>
         /// <param name="args">Argumentos de línea de comandos.</param>
-        public static void Main(string[] args)
+        public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
-            var app = builder.Configure().Build();
-            app.UseMiddlewares().UseRegisterEndpointDefinitions();
+            builder.Configure();
+            builder.Services
+                .AddAuthentication()
+                .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme)
+                .AddMockPersona();
+
+            var app = builder.Build();
+            (await app.UseMiddlewaresAsync()).UseRegisterEndpointDefinitions();
 
             try
             {

@@ -5,6 +5,7 @@ using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Endpoints;
 using G1.Identity.Mock.Exceptions;
 using G1.Identity.Mock.OpenApi;
+using G1.Identity.Mock.Persistence;
 using G1.Identity.Mock.Resources;
 using G1.Identity.Mock.Services;
 using G1.Identity.Mock.Settings;
@@ -41,6 +42,11 @@ namespace Microsoft.Extensions.DependencyInjection
             /* Registro de settings/options */
             builder.ConfigureIdentityOptions();
 
+            var identityOptions = builder.Configuration
+                .GetSection(Constants.Configuration.Identity)
+                .Get<MockOptions>()
+                ?? throw new InvalidOperationException("La configuración Identity es obligatoria.");
+
             /* Servicios de infraestructura */
             // Nota para DEV2/DEV3: el esquema de cookies (CookieAuthenticationDefaults.AuthenticationScheme)
             // debe registrarlo quien publique la autenticación real. DEV1 no lo añade aquí para no
@@ -70,6 +76,10 @@ namespace Microsoft.Extensions.DependencyInjection
                 .ConfigureCors(builder.Configuration)
                 .ConfigureRateLimiter()
                 .ConfigureAntiforgery();
+
+            builder.Services
+                .AddIdentityPersistence()
+                .ConfigureOpenIddict(identityOptions);
 
             return builder;
         }
