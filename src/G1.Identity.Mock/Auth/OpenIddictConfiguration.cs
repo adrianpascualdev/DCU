@@ -61,7 +61,12 @@ namespace Microsoft.Extensions.DependencyInjection
                     .EnableAuthorizationEndpointPassthrough()
                      .EnableTokenEndpointPassthrough()
                      .EnableUserInfoEndpointPassthrough()
-                     .EnableEndSessionEndpointPassthrough());
+                     .EnableEndSessionEndpointPassthrough())
+                .AddValidation(validation =>
+                {
+                    validation.UseLocalServer();
+                    validation.UseAspNetCore();
+                });
 
             services.PostConfigure<OpenIddictServerOptions>(server =>
             {
