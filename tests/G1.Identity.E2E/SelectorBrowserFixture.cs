@@ -4,10 +4,13 @@ using Microsoft.Playwright;
 namespace G1.Identity.E2E
 {
     /// <summary>
-    /// Comparte Chromium y los dos modos de Vite; cada prueba crea un contexto nuevo.
+    /// Comparte Chromium o Firefox y los dos modos de Vite; cada prueba crea un contexto nuevo.
     /// </summary>
     public sealed class SelectorBrowserFixture : IAsyncLifetime
     {
+        /// <summary>Variable que selecciona el navegador; valores permitidos: chromium, firefox.</summary>
+        internal const string BrowserEnvironmentVariable = "G1_PLAYWRIGHT_BROWSER";
+
         private const string TestDirectory = "tests/G1.Identity.E2E";
         private const string UiDirectory = "src/G1.Identity.Mock.Ui";
         private const string ReadyPrefix = "G1_SELECTOR_READY ";
@@ -25,11 +28,13 @@ namespace G1.Identity.E2E
         private IBrowser? _browser;
 
         /// <summary>
-        /// Habilita las pruebas del selector una vez preparados Node, el build y Chromium.
+        /// Habilita las pruebas del selector una vez preparados Node, el build y el navegador.
         /// </summary>
         public static bool IsEnabled => Environment.GetEnvironmentVariable("G1_RUN_SELECTOR_E2E") == "1";
 
-        internal const string EnableInstructions = "Prepara la UI, axe-core y Chromium según el README E2E y establece G1_RUN_SELECTOR_E2E=1.";
+        internal const string EnableInstructions =
+            "Prepara la UI, axe-core y Chromium/Firefox según el README E2E; establece G1_RUN_SELECTOR_E2E=1 " +
+            "y, opcionalmente, G1_PLAYWRIGHT_BROWSER=chromium|firefox (chromium por defecto).";
         internal const string PersonasRoute = "**/api/v1/identity/mock/personas?*";
         internal const string PersonaKey = "coach.ana";
         internal const string PersonaName = "Ana Entrenadora";
@@ -58,13 +63,35 @@ namespace G1.Identity.E2E
             {
                 await StartViteAsync(uiPath);
                 _playwright = await Playwright.CreateAsync();
-                _browser = await _playwright.Chromium.LaunchAsync();
+                var browserType = ResolveBrowserType(_playwright);
+                _browser = await browserType.LaunchAsync();
             }
             catch
             {
                 await DisposeAsync();
                 throw;
             }
+        }
+
+        private static IBrowserType ResolveBrowserType(IPlaywright playwright)
+        {
+            ArgumentNullException.ThrowIfNull(playwright);
+
+            var configured = Environment.GetEnvironmentVariable(BrowserEnvironmentVariable);
+            if (string.IsNullOrEmpty(configured)
+                || string.Equals(configured, "chromium", StringComparison.Ordinal))
+            {
+                return playwright.Chromium;
+            }
+
+            if (string.Equals(configured, "firefox", StringComparison.Ordinal))
+            {
+                return playwright.Firefox;
+            }
+
+            throw new InvalidOperationException(
+                $"{BrowserEnvironmentVariable} tiene el valor desconocido '{configured}'; " +
+                "valores permitidos: chromium, firefox. No se usa ningún navegador por defecto silencioso.");
         }
 
         /// <inheritdoc />
