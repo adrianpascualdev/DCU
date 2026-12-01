@@ -8,6 +8,10 @@ using Microsoft.Extensions.Options;
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
 using System.Text.Json;
+using System.Net;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 
 namespace G1.Identity.ContractTests
 {
@@ -82,6 +86,8 @@ namespace G1.Identity.ContractTests
                 Path.Combine(AppContext.BaseDirectory, "appsettings.mock.json"),
                 optional: false);
             builder.WebHost.UseUrls("https://127.0.0.1:0");
+            using var certificate = CreateHostCertificate();
+            builder.WebHost.ConfigureKestrel(options => options.ConfigureHttpsDefaults(https => https.ServerCertificate = certificate));
             builder.Configure();
 
             var app = builder.Build();
@@ -90,7 +96,14 @@ namespace G1.Identity.ContractTests
 
             try
             {
-                using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+                var handler = new HttpClientHandler
+                {
+                    ServerCertificateCustomValidationCallback = (_, serverCertificate, _, errors) =>
+                        serverCertificate is not null
+                        && string.Equals(serverCertificate.GetCertHashString(), certificate.GetCertHashString(), StringComparison.Ordinal)
+                        && errors == SslPolicyErrors.RemoteCertificateChainErrors,
+                };
+                using var client = new HttpClient(handler) { BaseAddress = new Uri(app.Urls.Single()) };
                 using var discovery = await client.GetAsync("/.well-known/openid-configuration", cancellationToken);
 
                 Assert.True(discovery.IsSuccessStatusCode);
@@ -102,9 +115,13 @@ namespace G1.Identity.ContractTests
                     .GetString();
                 Assert.False(string.IsNullOrWhiteSpace(jwksUri));
                 Assert.Equal("https://localhost:7180/", discoveryDocument.RootElement.GetProperty("issuer").GetString());
-                Assert.True(Uri.TryCreate(jwksUri, UriKind.Absolute, out _));
+                Assert.True(Uri.TryCreate(jwksUri, UriKind.Absolute, out var jwksEndpoint));
+                Assert.Equal(Uri.UriSchemeHttps, jwksEndpoint.Scheme);
+                Assert.Equal(client.BaseAddress!.Host, jwksEndpoint.Host);
+                Assert.Equal(client.BaseAddress.Port, jwksEndpoint.Port);
+                Assert.Equal("/.well-known/jwks.json", jwksEndpoint.AbsolutePath);
 
-                using var jwks = await client.GetAsync(jwksUri, cancellationToken);
+                using var jwks = await client.GetAsync(jwksEndpoint.PathAndQuery, cancellationToken);
                 Assert.True(jwks.IsSuccessStatusCode);
 
                 var jwksJson = await jwks.Content.ReadAsStringAsync(cancellationToken);
@@ -142,6 +159,20 @@ namespace G1.Identity.ContractTests
 
             using var provider = builder.Services.BuildServiceProvider();
             return provider.GetRequiredService<IOptions<MockOptions>>().Value;
+        }
+
+        private static X509Certificate2 CreateHostCertificate()
+        {
+            using var key = RSA.Create(2048);
+            var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var subjectAlternativeNames = new SubjectAlternativeNameBuilder();
+            subjectAlternativeNames.AddIpAddress(IPAddress.Loopback);
+            request.CertificateExtensions.Add(subjectAlternativeNames.Build());
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+            request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+            request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+            using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddHours(1));
+            return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), password: null, X509KeyStorageFlags.Exportable);
         }
     }
 }

@@ -34,6 +34,7 @@ namespace Microsoft.Extensions.DependencyInjection
                     .SetUserInfoEndpointUris("/connect/userinfo")
                     .SetRevocationEndpointUris("/connect/revoke")
                     .SetEndSessionEndpointUris("/connect/logout")
+                    .SetJsonWebKeySetEndpointUris("/.well-known/jwks.json")
                     .AllowAuthorizationCodeFlow()
                     .AllowRefreshTokenFlow()
                     .RequireProofKeyForCodeExchange()
