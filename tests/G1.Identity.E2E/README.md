@@ -53,3 +53,36 @@ no registra la persistencia ni el listado de personas. El inicio OAuth, PKCE,
 el callback y el canje necesitan la integración de DEV2; `/api/v1/identity/me`
 necesita también su endpoint. El caso `503` por ausencia del validador se
 cubre en `SelectorInfrastructureTests`.
+
+## Flujo OAuth con proveedor externo (T053/T070)
+
+`AuthorizationFlowSpecs` usa un proveedor real de DEV2 por HTTPS local.
+El proceso del proveedor debe servir el build de DEV5 desde `wwwroot/selector`,
+mapear el listado de DEV3 y tener registrado `cli_mock_spa` con
+`https://localhost:3000/callback`. Para reproducir la prueba en la referencia
+`6464dce`, se usó un lanzador en un worktree separado: composición del host de
+DEV2 más `MapMockPersonaEndpoints()` y un callback de pruebas que solo devuelve
+`200`. El lanzador escucha en `https://localhost:3000` con
+`Identity__Issuer=https://localhost:3000`. Las rutas del proveedor, el
+validador y la CSP se ejecutan sin modificaciones.
+
+Con ese proceso en marcha, desde el checkout de DEV5:
+
+```powershell
+$env:G1_RUN_SELECTOR_E2E = '1'
+$env:G1_OIDC_ORIGIN = 'https://localhost:3000'
+dotnet test --project tests/G1.Identity.E2E/G1.Identity.E2E.csproj --filter-class '*AuthorizationFlowSpecs'
+```
+
+Sin `G1_OIDC_ORIGIN`, este caso se omite. La prueba comprueba el POST y
+la navegación hasta el callback, `state`, PKCE S256, la firma y el `nonce`
+del ID token mediante JWKS y el rechazo de un código reutilizado. El arnés
+del cliente hace el canje fuera de la página. Chromium conserva solo las
+cookies del servidor (`HttpOnly`, `Secure`); el almacenamiento web sigue vacío.
+
+Con el proveedor en `https://localhost:7180` y el callback registrado en el
+puerto `3000`, Chromium bloquea la navegación al callback por la CSP del
+selector (`form-action 'self'`) después del `303`. La prueba del mismo origen
+no cubre ese despliegue. `/connect/userinfo` está disponible, pero
+`/api/v1/identity/me` devuelve `404` en esta referencia; el recorrido completo
+de T053 y la medición de T061 siguen pendientes.
