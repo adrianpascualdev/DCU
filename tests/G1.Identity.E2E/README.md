@@ -34,8 +34,8 @@ Si los artefactos de .NET se generan fuera del repositorio, define también
   con error y recuperada, en escritorio y a 320 px. El teclado comprueba
   etiquetas, ayudas, orden y visibilidad de foco, selección y reintento.
   Las respuestas de listado se interceptan según el contrato. Se realizó
-  un recorrido exploratorio del selector con NVDA; las páginas de error
-  del host siguen pendientes de la plantilla de DEV1.
+  un recorrido exploratorio del selector con NVDA; queda pendiente la lectura
+  manual de las páginas de error del host.
 - **T070, selector aislado:** la demo y el build sin contexto mantienen
   `localStorage`, `sessionStorage` y las cookies vacíos. El build sin contexto
   no ofrece la continuación. Ninguno llama a autorización o canje.
@@ -57,9 +57,10 @@ cubre en `SelectorInfrastructureTests`.
 ## Accesibilidad de errores del host (T054)
 
 `HostedSelectorErrorDocumentIsAccessible` prueba Kestrel en `Testing` sin
-interceptar sus respuestas. Los tres casos están excluidos de la CI
-obligatoria mientras DEV1 no publique la plantilla. Son optativos y se
-ejecutan con el build Release preparado:
+interceptar sus respuestas. `SelectorHostFixture` arranca el backend
+referenciado por el proyecto E2E; para reproducir la validación, compila
+las pruebas DEV5 contra el backend DEV1 `9e31285` (PR #19). La CI habitual
+no habilita estos tres casos. Con el build Release preparado:
 
 ```powershell
 $env:G1_RUN_SELECTOR_E2E = '1'
@@ -71,36 +72,41 @@ dotnet test --project tests/G1.Identity.E2E/G1.Identity.E2E.csproj -c Release --
 | Respuesta real | Cómo se provoca |
 | --- | --- |
 | `400` | Se abre la URL del selector sin la cookie de flujo. |
-| `403` | Se elige una persona bloqueada y se confirma mediante el POST nativo. |
+| `403` | Se elige `user.locked`; `Tab` mueve el foco a Continuar y `Enter` confirma mediante el POST nativo. |
 | `503` | Se abre la URL con contexto válido y su cookie, en un host de prueba sin el build publicado. |
 
 Cada caso exige primero el estado esperado, `Cache-Control: no-store`,
 correlación y cabeceras de seguridad, incluida la CSP. Antes de ejecutar
 axe-core, exige un cuerpo `text/html` no vacío con `lang="es"`, título,
-`main`, `h1` y una instrucción visible de recuperación. Para `400` y `403`
-debe indicar cómo reiniciar el acceso; para `503` también se admite indicar
-que se intente más tarde. El arnés carga axe sin desactivar la CSP.
+`main`, `h1` y una instrucción visible de recuperación: reiniciar el acceso
+(`400`), elegir otra persona (`403`) o volver a intentarlo más tarde (`503`).
+El arnés carga axe sin desactivar la CSP y exige cero infracciones de WCAG
+2.1 AA y que la regla de contraste pase.
 
-Resultado en `04cac29`: los tres casos llegaron al estado y cabeceras
-esperados y **los tres fallaron** porque la respuesta no tenía cuerpo.
-No se ejecutó axe sobre esas respuestas. El HTML de DEV1 debe permitir
-completar estas comprobaciones antes de cerrar T054.
+Con `14636b3` y DEV1 `9e31285`, los tres casos llegaron al HTML esperado, pero
+Playwright rechazó `RegexOptions.CultureInvariant` en la aserción del mensaje.
+Tras corregir esa aserción y alinearla con las instrucciones de DEV1,
+Chromium registró **3 aprobadas, 0 fallidas, 0 omitidas**. Queda pendiente
+verificar con NVDA el título, la región principal, el `h1` y el mensaje de
+las tres páginas. La comprobación previa con NVDA cubrió el selector.
 
 ## Flujo OAuth con proveedor externo (T053/T070)
 
 `AuthorizationFlowSpecs` usa un proveedor real de DEV2 por HTTPS local.
-El proceso del proveedor debe servir el build de DEV5 desde `wwwroot/selector`,
-mapear el listado de DEV3 y tener registrado `cli_mock_spa` con
-`https://localhost:3000/callback`. Para reproducir la prueba en la referencia
-`6464dce`, se usó un lanzador en un worktree separado: composición del host de
-DEV2 más `MapMockPersonaEndpoints()` y un callback de pruebas que solo devuelve
-`200`. El lanzador escucha en `https://localhost:3000` con
-`Identity__Issuer=https://localhost:3000`. Las rutas del proveedor, el
-validador y la CSP se ejecutan sin modificaciones.
+El proceso del proveedor sirve el build de DEV5 desde `wwwroot/selector`,
+mapea el listado de DEV3 y registra `cli_mock_spa` con
+`https://localhost:3000/callback`. La composición temporal usó DEV2 `e34a82f`
+(PR #17), los cambios de DEV1 `9e31285` (PR #19), el selector `14636b3` y
+`MapMockPersonaEndpoints()` de DEV3 (`43f197e`, incluido en DEV2). Se tomó
+el binder publicado por DEV1: conserva la búsqueda por referencia usada por
+DEV2 y guarda el retorno validado. El callback de prueba solo devuelve `200`.
 
-Publica el `dist` del checkout DEV5 en `wwwroot/selector` del worktree
-temporal. Desde DEV5, compila las pruebas y ejecuta un método por cada
-arranque nuevo del proveedor:
+Publica `dist` en `wwwroot/selector` de la copia temporal. Para mismo origen,
+sirve proveedor y callback en `https://localhost:3000`. Para orígenes distintos,
+sirve el proveedor en `https://localhost:7180` y el cliente HTTPS por separado
+en el puerto `3000`. `Identity__Issuer` y `G1_OIDC_ORIGIN` deben coincidir con
+el origen del proveedor; el callback sigue en `3000`. Desde DEV5, compila y
+ejecuta un método por cada arranque nuevo del proveedor:
 
 ```powershell
 dotnet build tests/G1.Identity.E2E/G1.Identity.E2E.csproj -c Release
@@ -116,16 +122,19 @@ es compartido: 5 peticiones de autorización y 10 de token por minuto. Un
 `429` no equivale a `invalid_grant`. Sin `G1_OIDC_ORIGIN`, se omiten los cuatro
 casos. Los tokens quedan en memoria del arnés de prueba.
 
-| Método | Resultado observado con DEV2 `6464dce` y selector `6063b9a` |
+| Método | Resultado en cada escenario: mismo origen y orígenes distintos |
 | --- | --- |
 | `HostedSelectorContinuesAuthorizationWithS256WithoutBrowserTokenStorage` | Aprobado: POST del selector, callback, `state`, firma y `nonce` validados con JWKS, canje PKCE S256 `200` y código reutilizado `400 invalid_grant`. Solo cookies del servidor y almacenamiento web vacío. |
 | `RefreshRotationRejectsPreviousToken` | Aprobado: refresh `200` con sucesor distinto y rechazo del anterior `400 invalid_grant`. |
-| `RevocationRejectsActiveRefreshToken` | Fallido por contrato: `POST /connect/revoke` respondió `200` y el refresh posterior devolvió `400 invalid_grant`, pero el cuerpo de revocación fue `{}` en lugar de estar vacío. |
+| `RevocationRejectsActiveRefreshToken` | Aprobado: `POST /connect/revoke` respondió `200` con exactamente cero bytes y el refresh posterior devolvió `400 invalid_grant`. |
 | `LogoutClearsSessionAndRejectsRefreshToken` | Aprobado: `POST /connect/logout` devolvió `302` sin seguir la redirección, con `Location` registrada y `state` intacto. Desapareció la cookie de sesión y el refresh previo devolvió `400 invalid_grant`. |
 
-Con el proveedor en `https://localhost:7180` y el callback registrado en el
-puerto `3000`, Chromium bloquea la navegación al callback por la CSP del
-selector (`form-action 'self'`) después del `303`. La prueba del mismo origen
-no cubre ese despliegue. `/connect/userinfo` está disponible, pero
-`/api/v1/identity/me` devuelve `404` en esta referencia; el recorrido completo
-de T053 y la medición de T061 siguen pendientes.
+Resumen automatizado: **4 aprobadas, 0 fallidas, 0 omitidas por escenario**.
+En una comprobación exploratoria separada en Chromium, `Tab`, `ArrowDown`,
+`Tab` y `Enter` completaron el selector alojado. El HTML del formulario
+conservó `form-action 'self'` en mismo origen y añadió únicamente
+`https://localhost:3000` entre orígenes. El POST devolvió `303` con
+`form-action 'self'` en ambos casos y Chromium llegó al callback `200`
+sin errores de `form-action`. La misma comprobación obtuvo `404` en
+`/api/v1/identity/me` con Bearer real en ambos escenarios; T053 y T061
+siguen pendientes del recorrido completo y de la medición, respectivamente.

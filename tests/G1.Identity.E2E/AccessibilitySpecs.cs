@@ -183,11 +183,14 @@ namespace G1.Identity.E2E
             await Expect(heading).ToBeVisibleAsync();
             await Expect(heading).ToHaveTextAsync(new Regex(@"\S"));
 
-            const string restartAccess = @"\b(?:reinicia|vuelve a iniciar|inicia de nuevo) (?:el |tu )?(?:acceso|inicio de sesión)\b";
-            var recovery = new Regex(expectedStatus == 503
-                ? $@"{restartAccess}|\b(?:inténtalo|vuelve a intentarlo) más tarde\b"
-                : restartAccess, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-            await Expect(main.GetByText(recovery)).ToBeVisibleAsync();
+            var recovery = expectedStatus switch
+            {
+                400 => @"\b(?:reinicia|vuelve a iniciar|inicia de nuevo) (?:el |tu )?(?:acceso|inicio de sesión)\b",
+                403 => @"\b(?:vuelve a elegir|elige de nuevo|elige otra) (?:una )?persona\b",
+                503 => @"\b(?:inténtalo|vuelve a intentarlo) (?:más tarde|en unos minutos)\b",
+                _ => throw new ArgumentOutOfRangeException(nameof(expectedStatus)),
+            };
+            await Expect(main.GetByText(new Regex(recovery, RegexOptions.IgnoreCase))).ToBeVisibleAsync();
             Assert.True(await page.EvaluateAsync<bool>("() => typeof window.axe !== 'undefined'"),
                 "El arnés no pudo cargar axe en el documento del host.");
             await AssertWcagAsync(page, $"error HTTP {expectedStatus} del selector alojado");
