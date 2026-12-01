@@ -26,6 +26,7 @@ namespace Microsoft.Extensions.DependencyInjection
         {
             ArgumentNullException.ThrowIfNull(services);
             ArgumentNullException.ThrowIfNull(options);
+            services.AddHttpContextAccessor();
 
             services.AddOpenIddict()
                 .AddServer(server => server
@@ -43,6 +44,11 @@ namespace Microsoft.Extensions.DependencyInjection
                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ProcessSignInContext>()
                             .UseScopedHandler<RefreshTokenSessionHandler>()
                             .SetOrder(OpenIddictServerHandlers.GenerateIdentityToken.Descriptor.Order + 500)
+                            .Build())
+                    .AddEventHandler(
+                        OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ApplyRevocationResponseContext>()
+                            .UseScopedHandler<EmptyRevocationResponseHandler>()
+                            .SetOrder(OpenIddictServerHandlers.Revocation.ApplyRevocationResponse<OpenIddictServerEvents.ApplyRevocationResponseContext>.Descriptor.Order - 500)
                             .Build())
                     .Configure(options =>
                         options.CodeChallengeMethods.Clear())

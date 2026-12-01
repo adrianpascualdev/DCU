@@ -274,7 +274,7 @@ namespace G1.Identity.ContractTests
 
             using var revoked = await RevokeAsync(host, issued.RefreshToken, cancellationToken);
             Assert.Equal(HttpStatusCode.OK, revoked.StatusCode);
-            await AssertEmptyJsonObjectAsync(revoked, cancellationToken);
+            await AssertEmptyResponseAsync(revoked, cancellationToken);
             Assert.True(sessions.IsRefreshTokenActive(issued.SessionId, tokenId));
 
             using var renewal = await RenewAsync(host, issued.RefreshToken, cancellationToken);
@@ -282,10 +282,18 @@ namespace G1.Identity.ContractTests
 
             using var repeated = await RevokeAsync(host, issued.RefreshToken, cancellationToken);
             Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
-            await AssertEmptyJsonObjectAsync(repeated, cancellationToken);
+            await AssertEmptyResponseAsync(repeated, cancellationToken);
             using var unknown = await RevokeAsync(host, "unknown-refresh-token", cancellationToken);
             Assert.Equal(HttpStatusCode.OK, unknown.StatusCode);
-            await AssertEmptyJsonObjectAsync(unknown, cancellationToken);
+            await AssertEmptyResponseAsync(unknown, cancellationToken);
+
+            using var invalid = await host.Client.PostAsync("/connect/revoke", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["client_id"] = MockClients.ClientId,
+            }), cancellationToken);
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            using var error = JsonDocument.Parse(await invalid.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal(OpenIddictConstants.Errors.InvalidRequest, error.RootElement.GetProperty("error").GetString());
         }
 
         [Fact]
@@ -301,7 +309,7 @@ namespace G1.Identity.ContractTests
 
             using var revoked = await RevokeAsync(host, first.RefreshToken, cancellationToken);
             Assert.Equal(HttpStatusCode.OK, revoked.StatusCode);
-            await AssertEmptyJsonObjectAsync(revoked, cancellationToken);
+            await AssertEmptyResponseAsync(revoked, cancellationToken);
 
             using var firstRenewal = await RenewAsync(host, first.RefreshToken, cancellationToken);
             await AssertInvalidGrantAsync(firstRenewal, cancellationToken);
@@ -326,7 +334,7 @@ namespace G1.Identity.ContractTests
                 clientSecret,
                 cancellationToken);
             Assert.Equal(HttpStatusCode.OK, foreignRevocation.StatusCode);
-            await AssertEmptyJsonObjectAsync(foreignRevocation, cancellationToken);
+            await AssertEmptyResponseAsync(foreignRevocation, cancellationToken);
 
             using var renewal = await RenewAsync(host, issued.RefreshToken, cancellationToken);
             Assert.Equal(HttpStatusCode.OK, renewal.StatusCode);
@@ -336,7 +344,7 @@ namespace G1.Identity.ContractTests
 
             using var ownerRevocation = await RevokeAsync(host, nextRefreshToken, MockClients.ClientId, null, cancellationToken);
             Assert.Equal(HttpStatusCode.OK, ownerRevocation.StatusCode);
-            await AssertEmptyJsonObjectAsync(ownerRevocation, cancellationToken);
+            await AssertEmptyResponseAsync(ownerRevocation, cancellationToken);
             using var rejectedRenewal = await RenewAsync(host, nextRefreshToken, cancellationToken);
             await AssertInvalidGrantAsync(rejectedRenewal, cancellationToken);
         }
@@ -420,11 +428,9 @@ namespace G1.Identity.ContractTests
             Assert.False(body.RootElement.TryGetProperty("refresh_token", out _));
         }
 
-        private static async Task AssertEmptyJsonObjectAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+        private static async Task AssertEmptyResponseAsync(HttpResponseMessage response, CancellationToken cancellationToken)
         {
-            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-            Assert.Equal(JsonValueKind.Object, body.RootElement.ValueKind);
-            Assert.Empty(body.RootElement.EnumerateObject());
+            Assert.Empty(await response.Content.ReadAsByteArrayAsync(cancellationToken));
         }
 
         private static Task<IssuedTokens> IssueTokensAsync(TokenValidationTests.OidcHost host, CancellationToken cancellationToken)
