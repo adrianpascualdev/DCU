@@ -63,3 +63,207 @@ La ejecución en navegador se realizó desde un directorio temporal fuera del re
 - **SC-006** (documentación disponible solo en Development/Testing, validada en CI): verificado en host real, en pruebas automatizadas y en el pipeline mediante Redocly, oasdiff y la comprobación de la copia incrustada.
 
 US1 queda verificada de forma aislada. No se inicia US2.
+
+## 6. Validación US6 — DEV5 (T057)
+
+- **Fecha y referencias:** 2026-12-01. Las pruebas locales se ejecutaron sobre `a398726` en `dev5/ui-e2e`; la evidencia de CI de la PR #11 corresponde a `df037e1`. La rama común está en `7c195b2`.
+- **Alcance:** secciones [10 y 11 de `quickstart.md`](../../specs/001-g1-identidad-contrato-mock/quickstart.md#10-pruebas-automatizadas). La prueba OAuth usa el proveedor real de DEV2 (`6464dce`) en un worktree separado. El proveedor sirve el build DEV5 y el listado DEV3; el callback de prueba comparte origen con el proveedor. Véase el [README E2E](../../tests/G1.Identity.E2E/README.md#flujo-oauth-con-proveedor-externo-t053t070).
+- **Estados:** *Aislada* = prueba o revisión local con alcance limitado; *Integrada* = recorrido o llamada HTTP real entre componentes, con el entorno indicado; *Pendiente de CI* = falta evidencia de la automatización requerida; *Bloqueada* = falta una implementación o comprobación de aceptación. Una evidencia parcial no cierra el requisito.
+
+### §10. Matriz de requisitos
+
+| Requisito | Estado | Evidencia y límite |
+| --- | --- | --- |
+| US6.1 / FR-046 / SC-002: éxito y error por operación, validados contra OpenAPI | Bloqueada | `OpenApiDocumentTests.AllNineteenOperationsHaveSuccessAndErrorExamples` valida los ejemplos; solo las ocho operaciones indicadas abajo tienen ambas respuestas HTTP validadas con `ContractResponseAssertions`. La CI de `df037e1` pasó con la cobertura disponible; T052 sigue pendiente. |
+| US6.2 / FR-047 / SC-005: flujo E2E | Bloqueada | Los cuatro métodos de `AuthorizationFlowSpecs` pasaron con DEV2 `e34a82f` y DEV1 `9e31285`, tanto en mismo origen como entre puertos (§8). `/me` con Bearer devolvió `404`; sigue pendiente la cobertura exigida en CI, incluido el segundo navegador programado (T056). |
+| US6.3 / FR-048 / SC-006: detección de incompatibilidades | Pendiente de CI | Redocly y oasdiff pasaron en la CI de `df037e1`; el control negativo de oasdiff se verificó localmente (§11). Falta verificar en CI el proceso de versión o nota de migración ante una ruptura. |
+| US6.4 / NFR-005 / SC-008: WCAG 2.1 AA, teclado y lector de pantalla | Integrada (parcial) | Los tres errores HTML de DEV1 `9e31285` pasaron en Chromium con axe y contraste (§9). Los cuatro casos aislados del selector cubren teclado, foco y axe. La exploración con NVDA cubrió selección y confirmación; falta aplicarla a los tres errores del host. |
+| FR-049 / SC-001 / NFR-001: guía y primer `/me` en ≤15 min | Bloqueada | La [guía](guia-consumo-identidad.md) describe OIDC, PKCE, tokens, roles, permisos, errores, fixtures y sustitución. Falta reproducir desde un clon un `200` autenticado en `/me`. |
+| FR-050: README y CHANGELOG | Aislada | [README E2E](../../tests/G1.Identity.E2E/README.md), instrucciones de T061 en el [README de contrato](../../tests/G1.Identity.ContractTests/README.md#rendimiento-local-de-me-t061) y [CHANGELOG del contrato](CHANGELOG-contrato.md) v1.0.0. Esta revisión no cambia el contrato. |
+| FR-051: simulaciones, integración y decisiones pendientes | Aislada | Guía, CHANGELOG y README E2E distinguen Vite, el arnés de Kestrel y DEV2 real; quedan abiertas D-001 y D-016, entre otras decisiones documentadas. |
+| FR-052 / SC-009: ejemplos ficticios y escaneo | Aislada | `MockFixturesTests.GetMockPersonasReturnsContractSchemaAndAll15SeededPersonasWithoutTokenCases` verifica el conjunto ficticio; `SecurityHeadersAndSecretScanTests.RepositoryDoesNotContainPrivateKeysOrProviderTokens` pasó localmente y el paso de escaneo pasó en ambas ejecuciones de CI de `df037e1`. |
+| SC-003 / T055 / T072: compatibilidad y sustitución | Aislada | `ProviderSmokeTests` verifica SQLite; `ProviderSubstitutionTests.SameConsumerAcceptsBothProvidersAndRejectsPreviousTrustSettings` verifica el cambio de configuración de confianza. Falta aceptación con consumidores reales; D-016 sigue abierta. |
+| SC-004: errores estables sin trazas ni secretos | Aislada | `ErrorMappingTests`, `StableErrorCodesTests` y `AuthorizationTests`; falta completar la cobertura HTTP por operación (tabla siguiente). |
+| FR-036 / T070: almacenamiento del selector | Integrada | `TokenStorageSpecs` cubre demo, build sin contexto y POST real del selector. `AuthorizationFlowSpecs` verifica ausencia de almacenamiento web y cookies propias durante el canje real; las tres cookies observadas fueron de flujo, antiforgery y sesión, emitidas por el servidor. |
+| NFR-008: contrato <5 min y E2E <10 min en CI | Pendiente de CI | Tiempos locales de la ejecución con DEV2: contrato 13,1 s y E2E 27,2 s. Falta medir el entorno de CI exigido. |
+| NFR-002 / SC-007 / T061: p95 de `/me` <200 ms | Bloqueada | `PerformanceTests` está preparada. `GET /api/v1/identity/me` con Bearer emitido por DEV2 `e34a82f` devolvió `404` en los dos escenarios locales; cero muestras y ningún p95. `/connect/userinfo` es otra operación. |
+| SC-010: revocación, refresh y expiración del access token | Integrada (parcial) | Con DEV2 `e34a82f`, `AuthorizationFlowSpecs` comprobó rotación, revocación de cero bytes y logout POST en sesiones distintas; el refresh correspondiente se rechazó con `400 invalid_grant`. `SessionEndpointTests` usa identidad de prueba para sesiones de G1. Falta medir por separado la expiración del access token en el consumidor. |
+| SC-011: audiencias y rechazo en el consumidor | Integrada (parcial, worktree DEV2) | `TokenAudienceTests` y `TokenValidationTests` comprobaron `identity-api`, `client_id` y rechazo con audiencia distinta en un consumidor de prueba. Falta evidencia de G2/G3/G4. |
+| SC-012: UserInfo propio y sin endpoint de contacto ajeno | Integrada (parcial, worktree DEV2) | `TokenValidationTests.AuthorizationCodeWithS256EmitsValidatedAccessAndIdTokensAndUserInfo` y sonda HTTP `200` para el sujeto autenticado. Falta cerrar T071 y la cobertura de error y esquema de UserInfo. |
+
+### §10. Comprobación manual exploratoria del selector (T054)
+
+Según la persona que realizó la prueba con **NVDA en Windows y Chrome**,
+el lector leyó el contenido del selector y anunció las opciones al navegar
+por teclado. La persona eligió **Ana Entrenadora** y escuchó la confirmación.
+Informó de alguna vacilación ocasional del lector de pantalla, sin identificar
+una incidencia reproducible.
+
+La comprobación se limita a ese recorrido. No acredita conformidad exhaustiva
+con WCAG 2.1 AA ni cubre todas las combinaciones de teclado.
+
+### §10. Matriz de las 19 operaciones
+
+*Aislada* en sesiones, catálogos y fixtures significa HTTP real en el host del arnés de contrato, con la identidad o la persistencia que instala cada suite. *Integrada* en OIDC significa HTTP real en el worktree de DEV2; sus aserciones de comportamiento y contenido no sustituyen la validación de éxito y error contra OpenAPI exigida por T052.
+
+| Operación | Estado | Evidencia y cobertura pendiente |
+| --- | --- | --- |
+| `getOpenIdConfiguration` | Integrada (parcial) | `AuthorizationFlowSpecs` y `OpenIddictConfigurationTests.DiscoveryAndJwksAreAvailableWithoutPersonaAuthentication`: `200` y metadatos. Falta caso de error documentado y validación de esquema. |
+| `getJsonWebKeySet` | Integrada (parcial) | Mismas pruebas: `200`, claves RSA y validación de firma en navegador/arnés. Falta caso de error documentado y validación de esquema. |
+| `authorize` | Integrada (parcial) | `AuthorizationFlowSpecs`: callback en mismo origen y entre orígenes con DEV1 `9e31285`; `PkceFlowTests`: rechazo de cliente, redirect URI o PKCE inválidos. Falta cierre contractual. |
+| `exchangeToken` | Integrada (parcial) | `AuthorizationFlowSpecs`, `TokenValidationTests` y `RefreshTokenFlowTests`: `200` en canje/rotación, `400 invalid_grant` por reutilización. Falta validación normativa de éxito y error. |
+| `getUserInfo` | Integrada (parcial) | `TokenValidationTests` y sonda HTTP: `200` para el sujeto del token. Faltan prueba contractual de error y validación de esquema. |
+| `revokeToken` | Integrada (parcial) | `AuthorizationFlowSpecs.RevocationRejectsActiveRefreshToken`: con DEV2 `e34a82f`, `200` con cero bytes. El refresh revocado dio `400 invalid_grant` en **el endpoint de token**. Falta validar un error de revocación contra OpenAPI. |
+| `logoutOidc` (GET) | Integrada (parcial) | `LogoutFlowTests`: `302` con estado, refresh posterior rechazado y `400` con redirect no registrado. Falta validación contractual de respuestas. |
+| `logoutOidcPost` (POST) | Integrada (parcial) | `AuthorizationFlowSpecs.LogoutClearsSessionAndRejectsRefreshToken`: `302` con `Location` y `state` correctos, eliminación de la cookie y rechazo del refresh. `LogoutFlowTests` solo envía GET. Falta cobertura contractual de POST; T043 sigue pendiente. |
+| `getCurrentIdentity` | Bloqueada | `/me` no está implementado en las referencias inspeccionadas; Bearer real devuelve `404`. |
+| `getUserSummary` | Bloqueada | Falta endpoint DEV3; `AuthorizationTests` verifica políticas por separado. |
+| `lookupUsers` | Bloqueada | Falta endpoint DEV3; `AuthorizationTests` verifica políticas por separado. |
+| `listSessions` | Aislada | `SessionEndpointTests.OwnSessionsCanBeListedAndRevokedButForeignSessionsAreHidden` y `SessionOperationsRejectAnonymousRequestsWithContractProblem`: `200` y `401`, contra esquema. |
+| `revokeSession` | Aislada | Mismas pruebas: `204` sin cuerpo, `401` y `404` contra esquema. |
+| `revokeAllSessions` | Aislada | `SessionEndpointTests.RevokeAllKeepsCurrentSessionAndLogoutRevokesIt` y `SessionOperationsRejectAnonymousRequestsWithContractProblem`: `204` sin cuerpo y `401` contra esquema. |
+| `logoutCurrentSession` | Aislada | Mismas pruebas: `204` sin cuerpo y `401` contra esquema. |
+| `listRoles` | Aislada | `CatalogTests.RoleCatalogPublishesTheTenSharedCodesAndSupportsEtag` y `CatalogRequiresAuthenticationWithDocumentedProblem`: `200` y `401` contra esquema. |
+| `listPermissions` | Aislada | `CatalogTests.PermissionCatalogPublishesOnlyTheThreePermissionsOwnedByG1` y `CatalogRequiresAuthenticationWithDocumentedProblem`: `200` y `401` contra esquema. |
+| `listMockPersonas` | Aislada | `MockFixturesTests.GetMockPersonasReturnsContractSchemaAndAll15SeededPersonasWithoutTokenCases` y `MockEndpointsReturnNotFoundOutsideDevelopmentAndTesting`: `200` y `404` contra esquema. El listado también sirvió al recorrido OAuth. |
+| `resetMock` | Aislada | `MockFixturesTests.PostMockResetIsIdempotentClearsRuntimeStateAndReseedsWithoutDuplicates` y `MockEndpointsReturnNotFoundOutsideDevelopmentAndTesting`: `204` sin cuerpo y `404` contra esquema. |
+
+### §11. Contrato y CI
+
+| Comprobación | Resultado |
+| --- | --- |
+| Redocly CLI `2.83.0` | OpenAPI válido, 0 errores y 5 avisos preexistentes: dos sobre localhost, dos por falta de `4XX` en descubrimiento/JWKS y uno por falta de `2XX` en autorización. |
+| oasdiff `1.41.0` | Sin cambios frente a `origin/001-g1-identidad-contrato-mock`, base del workflow. Frente a `origin/main` (`8c03ee1`), base indicada en quickstart, hay diferencias estructurales sin rupturas detectadas. |
+| Control negativo de oasdiff | Eliminar `GET /me` en una copia temporal produjo `api-path-removed-without-deprecation`, salida `1`. El contrato versionado quedó intacto. |
+| Copia runtime | `export-openapi.sh check` falló en Windows por CRLF en la copia de trabajo: el bundle Redocly y la copia incrustada son idénticos al normalizar los finales a LF. `SwaggerAvailabilityTests` pasó. |
+| GitHub Actions | Las ejecuciones [`push`](https://github.com/adrianpascualdev/DCU/actions/runs/46545878490) y [`pull_request` de la PR #11](https://github.com/adrianpascualdev/DCU/actions/runs/46545884486) para `df037e1` concluyeron correctamente. Resumen por ejecución: **187 detectadas, 185 aprobadas, 0 fallidas y 2 omitidas**. |
+
+La CI ejecutó Chromium con `G1_RUN_SELECTOR_E2E=1`, sin proveedor OAuth
+externo ni `/me` autenticado. Por eso se omitieron `AuthorizationFlowSpecs`
+(requiere el proveedor externo) y `PerformanceTests` (requiere `/me` con
+autenticación real). La ejecución integrada con DEV2 de la sección siguiente
+fue local y temporal. Sigue pendiente la ejecución programada en otro navegador.
+
+### Ejecuciones locales
+
+| Comando / modo | Aprobadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: |
+| `dotnet test --solution G1.Identity.slnx -c Release --no-build`, `G1_RUN_SELECTOR_E2E=1`, sin proveedor externo | 185 | 0 | 2: OAuth real y T061 |
+| Mismo comando con `G1_OIDC_ORIGIN=https://localhost:3000` (worktree DEV2) | 186 | 0 | 1: T061 |
+
+El build Release terminó con 0 avisos y 0 errores. En el modo con DEV2 se
+ejecutaron 169 casos de contrato, 7 de compatibilidad y 10 E2E con éxito.
+**T057 queda abierta** hasta completar la cobertura contractual, el recorrido
+Playwright con `/me`, la revisión manual de los errores del host y la
+ejecución programada en otro navegador. T053 sigue pendiente del recorrido
+completo y T061, de un `/me` autenticado que permita medir el p95.
+
+## 7. Auditoría de idioma y recursos (T062)
+
+| Ámbito | Evidencia |
+| --- | --- |
+| .NET | [`IdentityMessages.resx`](../../src/G1.Identity.Mock/Resources/IdentityMessages.resx) contiene claves en inglés y mensajes en castellano. El recurso está asociado al proyecto y lo consumen `ErrorCatalog` y la validación de configuración. No se modificó. |
+| React | `App.tsx` y `PersonaSelector.tsx` consumen [`SelectorMessages.resx`](../../src/G1.Identity.Mock.Ui/src/localization/SelectorMessages.resx), importado por Vite. El catálogo contiene 18 claves en inglés y textos en castellano, incluidos anuncios y confirmación con el nombre de la persona. Las claves y los campos del formulario se conservan. `index.html` mantiene el título en castellano y `lang="es"`. |
+| Pruebas | `SelectorMessageSpecs` comprueba en Chromium el consumo del catálogo, la interpolación como texto y el rechazo de claves ausentes o duplicadas, valores vacíos y ausencia del marcador de nombre. El usuario recibe un aviso en castellano; el diagnóstico queda en la consola. `AccessibilitySpecs` y `TokenStorageSpecs` cubren la regresión del selector y su entrega al host. |
+
+En Release, con `G1_RUN_SELECTOR_E2E=1`, se detectaron 15 pruebas E2E:
+14 aprobadas, 0 fallidas y 1 omitida (`AuthorizationFlowSpecs`, sin proveedor
+externo). Pasaron los cinco casos del catálogo, los cuatro de accesibilidad y
+los cuatro de almacenamiento. `typecheck` y el build de la UI también pasaron.
+La regresión de contrato registró 169 aprobadas, 0 fallidas y 1 omitida
+(`PerformanceTests`, sin `/me` autenticado). Esta evidencia cubre el idioma y
+el consumo de recursos de DEV5; no sustituye la revisión contractual de DEV1
+de la guía y el CHANGELOG.
+
+## 8. Ciclo de sesión OAuth (T053)
+
+Se ejecutaron los cuatro métodos de `AuthorizationFlowSpecs` uno a uno
+contra DEV2 (`6464dce`), con una instancia en memoria por método y Chromium
+Playwright 1.64.1. El lanzador temporal sirvió el build de `6063b9a`; no se
+cambió el código de DEV2. Resultados válidos del entorno: **3 aprobadas,
+1 fallida y 0 omitidas**. Pasaron el caso previo de PKCE y reutilización del
+código, la rotación con rechazo del refresh anterior y el logout por POST.
+
+En esa ejecución, el refresh revocado dio `400 invalid_grant`, pero el
+`200` de revocación devolvió `{}` (2 bytes). Hubo cuatro intentos fallidos
+antes de llegar al proveedor: tres por conexión rechazada y uno por falta
+de memoria al arrancar Playwright.
+
+| Regresión local en Release, sin proveedor externo | Aprobadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: |
+| E2E con `G1_RUN_SELECTOR_E2E=1` | 14 | 0 | 4 OAuth |
+| Contrato | 169 | 0 | 1 rendimiento |
+| Compatibilidad | 7 | 0 | 0 |
+
+### Revalidación con PR #17 y PR #19
+
+En una composición temporal con DEV2 `e34a82f`, DEV1 `9e31285`,
+listado DEV3 `43f197e` (incluido en DEV2) y selector DEV5 `14636b3`,
+se ejecutaron los cuatro métodos existentes en Chromium, uno por proceso
+nuevo del proveedor. El binder publicado por DEV1 incluye la búsqueda por
+referencia de DEV2. El lanzador solo compone el host, mapea el listado
+y sirve el callback de prueba.
+
+| Proveedor y cliente | Aprobadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: |
+| Proveedor y cliente en `https://localhost:3000` | 4 | 0 | 0 |
+| Proveedor en `https://localhost:7180` y cliente en `https://localhost:3000` | 4 | 0 | 0 |
+
+En ambos escenarios pasaron PKCE S256, canje y reutilización del código,
+rotación del refresh, revocación y logout POST. `/connect/revoke` respondió
+`200` con **cero bytes**, y el refresh posterior fue rechazado con
+`400 invalid_grant`. No hubo `429`, errores TLS ni fallos de conexión en
+estas ocho ejecuciones.
+
+Una comprobación exploratoria separada completó el selector alojado solo
+con teclado. El formulario usó `form-action 'self'` en mismo origen y
+`form-action 'self' https://localhost:3000` entre orígenes; el POST del
+selector devolvió `303` con `form-action 'self'` en ambos casos. Chromium
+llegó al callback `200` sin errores de `form-action`. El Bearer emitido por
+el proveedor obtuvo `404` en `/api/v1/identity/me` en los dos escenarios.
+T053, T057 y T061 siguen abiertas.
+
+## 9. Accesibilidad de los errores del host (T054)
+
+En `dev5/ui-e2e` sobre `04cac29`, se ejecutaron en Chromium los tres casos
+optativos de `HostedSelectorErrorDocumentIsAccessible`. El arnés usó
+respuestas reales de Kestrel en `Testing`. Los tres devolvieron los estados
+`400`, `403` y `503` esperados y pasaron las aserciones de caché, correlación
+y seguridad. **Resultado: 0 aprobadas, 3 fallidas y 0 omitidas.** Las tres
+respuestas tenían cuerpo vacío; no se llegó a ejecutar axe-core.
+
+La regresión habitual en Release conservó los cuatro casos React de
+accesibilidad: **E2E 14 aprobadas, 0 fallidas y 7 omitidas** (4 OAuth y 3
+errores del host); **contrato 169/0/1** (rendimiento omitido);
+**compatibilidad 7/0/0**. El build de la UI y el de .NET pasaron.
+
+Al repetir los tres casos con DEV5 `14636b3` y el backend DEV1 `9e31285`,
+los estados, cabeceras, CSP estricta y estructura HTML pasaron. Los tres
+casos se detuvieron al buscar el mensaje visible: Playwright rechazó
+`RegexOptions.CultureInvariant`. El ajuste DEV5 elimina esa opción y exige
+la orientación de recuperación correspondiente a cada estado.
+
+| Estado | Verificación de la instrucción visible | Resultado tras el ajuste |
+| --- | --- | --- |
+| `400` | Reiniciar el acceso tras una solicitud inválida o vencida. | Aprobada |
+| `403` | Volver a elegir una persona; `Tab` y `Enter` disparan el POST nativo. | Aprobada |
+| `503` | Volver a intentarlo más tarde, incluso sin el build React publicado. | Aprobada |
+
+**3 aprobadas, 0 fallidas, 0 omitidas.** Cada caso verificó `text/html`
+no vacío, `lang="es"`, título, `main`, `h1`, mensaje visible, cabeceras de
+seguridad y contraste; axe-core no encontró infracciones WCAG 2.1 AA en
+los documentos auditados. No se ejecutó NVDA en esta revalidación; falta
+comprobar la lectura de las tres páginas.
+
+La CI habitual establece `G1_RUN_SELECTOR_E2E=1`, pero no configura
+`G1_RUN_SELECTOR_ERROR_A11Y`, `G1_OIDC_ORIGIN` ni el entorno de T061. Los
+casos de error del host, OAuth real y rendimiento se omiten mediante sus
+condiciones de ejecución.
+
+Con `14636b3` y el ajuste DEV5, el typecheck, el build React y el build .NET
+Release pasaron. La regresión sin las opciones de integración registró
+**E2E 14/0/7**, **contrato 169/0/1** y **compatibilidad 7/0/0**
+(aprobadas/fallidas/omitidas). La primera copia de la regresión se creó
+con `git archive`: el escaneo de secretos no encontró el directorio
+`.git` y falló. La suite de contrato completa pasó al repetirla en el
+checkout con Git.
