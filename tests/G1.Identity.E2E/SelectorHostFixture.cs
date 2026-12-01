@@ -82,7 +82,7 @@ namespace G1.Identity.E2E
                 await SeedData.EnsureSeedDataAsync(database, cancellationToken);
             }
 
-            _app.UseMiddlewares().UseRegisterEndpointDefinitions();
+            (await _app.UseMiddlewaresAsync()).UseRegisterEndpointDefinitions();
             _app.MapMockPersonaEndpoints();
             await _app.StartAsync(cancellationToken);
         }
