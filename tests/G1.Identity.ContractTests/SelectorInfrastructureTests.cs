@@ -623,7 +623,8 @@ namespace G1.Identity.ContractTests
         {
             var cancellationToken = TestContext.Current.CancellationToken;
             var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
-            await using var host = await SelectorHost.CreateAsync(@"Testing", time, cancellationToken);
+            var testRoot = Path.Combine(Path.GetTempPath(), @"g1-selector-csp-" + Guid.NewGuid().ToString(@"N"));
+            await using var host = await SelectorHost.CreateAsync(@"Testing", time, cancellationToken, webRootPath: testRoot);
             var fixture = await TokenFixture.CreateAsync(
                 host.App.Services,
                 time,
@@ -634,7 +635,7 @@ namespace G1.Identity.ContractTests
 
             // Aunque el contexto esté vinculado a un redirect_uri cruzado válido, un 503 no
             // debe heredar la excepción de form-action porque no se ha renderizado el formulario.
-            var indexPath = Path.Combine(AppContext.BaseDirectory, @"wwwroot", @"selector", @"index.html");
+            var indexPath = Path.Combine(host.SelectorRoot, @"index.html");
             if (string.Equals(indexState, @"missing", StringComparison.Ordinal))
             {
                 File.Delete(indexPath);
@@ -963,14 +964,17 @@ namespace G1.Identity.ContractTests
         {
             private readonly WebApplication _app;
 
-            private SelectorHost(WebApplication app, HttpClient client, CancellationToken cancellationToken)
+            private SelectorHost(WebApplication app, HttpClient client, CancellationToken cancellationToken, string selectorRoot)
             {
                 _app = app;
                 Client = client;
                 CancellationToken = cancellationToken;
+                SelectorRoot = selectorRoot;
             }
 
             internal WebApplication App => _app;
+
+            internal string SelectorRoot { get; }
 
             internal HttpClient Client { get; }
 
@@ -1000,10 +1004,12 @@ namespace G1.Identity.ContractTests
                 string environment,
                 MutableTimeProvider time,
                 CancellationToken cancellationToken,
-                bool registerPersonaValidator = true)
+                bool registerPersonaValidator = true,
+                string? webRootPath = null)
             {
                 var root = AppContext.BaseDirectory;
-                var selectorRoot = Path.Combine(root, @"wwwroot", @"selector");
+                var webRoot = webRootPath ?? Path.Combine(root, @"wwwroot");
+                var selectorRoot = Path.Combine(webRoot, @"selector");
                 Directory.CreateDirectory(Path.Combine(selectorRoot, @"assets"));
                 await File.WriteAllTextAsync(
                     Path.Combine(selectorRoot, @"index.html"),
@@ -1019,6 +1025,7 @@ namespace G1.Identity.ContractTests
                     Args = [],
                     ContentRootPath = root,
                     EnvironmentName = environment,
+                    WebRootPath = webRoot,
                 });
                 builder.Configuration.AddJsonFile(
                     Path.Combine(root, @"appsettings.mock.json"),
@@ -1050,7 +1057,7 @@ namespace G1.Identity.ContractTests
                 {
                     BaseAddress = new Uri(app.Urls.Single()),
                 };
-                return new SelectorHost(app, client, cancellationToken);
+                return new SelectorHost(app, client, cancellationToken, selectorRoot);
             }
 
             public async ValueTask DisposeAsync()
