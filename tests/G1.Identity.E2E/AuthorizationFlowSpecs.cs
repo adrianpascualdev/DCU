@@ -16,6 +16,9 @@ namespace G1.Identity.E2E
         private const string OriginVariable = "G1_OIDC_ORIGIN";
         private const string ClientId = "cli_mock_spa";
         private const string Callback = "https://localhost:3000/callback";
+        private const string PostLogoutRedirect = "https://localhost:3000/";
+        private const string SessionCookie = "__Host-g1.session";
+        private const string EnableInstructions = "Arranca el proveedor OAuth real y configura G1_OIDC_ORIGIN y G1_RUN_SELECTOR_E2E=1.";
 
         /// <summary>
         /// Indica si se ha solicitado una prueba con el proveedor externo de desarrollo.
@@ -27,14 +30,131 @@ namespace G1.Identity.E2E
         /// Completa la navegación y canjea el código desde el arnés del cliente.
         /// </summary>
         [Fact(SkipType = typeof(AuthorizationFlowSpecs), SkipUnless = nameof(IsEnabled),
-            Skip = "Arranca el proveedor OAuth real y configura G1_OIDC_ORIGIN y G1_RUN_SELECTOR_E2E=1.")]
+            Skip = EnableInstructions)]
         public async Task HostedSelectorContinuesAuthorizationWithS256WithoutBrowserTokenStorage()
+        {
+            var origin = GetOrigin();
+            await using var context = await browser.NewContextAsync(ignoreHttpsErrors: true);
+            var page = await context.NewPageAsync();
+            var browserTokenRequests = 0;
+            page.Request += (_, request) =>
+            {
+                if (new Uri(request.Url).AbsolutePath == "/connect/token")
+                {
+                    Interlocked.Increment(ref browserTokenRequests);
+                }
+            };
+
+            var issued = await SignInAsync(context, page, origin);
+            var replay = await context.APIRequest.PostAsync(new Uri(origin, "/connect/token").AbsoluteUri,
+                new() { Form = issued.Grant, MaxRedirects = 0 });
+            await AssertInvalidGrantAsync(replay);
+
+            Assert.Equal(0, Volatile.Read(ref browserTokenRequests));
+            await AssertEmptyBrowserStorageAsync(page);
+            var cookies = await context.CookiesAsync();
+            Assert.Equal(3, cookies.Count);
+            Assert.Contains(cookies, cookie => cookie.Name.StartsWith("__Host-g1.flow.", StringComparison.Ordinal));
+            Assert.Contains(cookies, cookie => cookie.Name == "__Host-g1.antiforgery");
+            Assert.Contains(cookies, cookie => cookie.Name == SessionCookie);
+            Assert.All(cookies, cookie => Assert.True(cookie.Secure && cookie.HttpOnly));
+        }
+
+        /// <summary>
+        /// Comprueba que la rotación emite un sucesor y que el refresh anterior no se puede volver a usar.
+        /// </summary>
+        [Fact(SkipType = typeof(AuthorizationFlowSpecs), SkipUnless = nameof(IsEnabled), Skip = EnableInstructions)]
+        public async Task RefreshRotationRejectsPreviousToken()
+        {
+            var origin = GetOrigin();
+            await using var context = await browser.NewContextAsync(ignoreHttpsErrors: true);
+            var page = await context.NewPageAsync();
+            var issued = await SignInAsync(context, page, origin);
+            var api = context.APIRequest;
+
+            var renewal = await RenewAsync(api, origin, issued.RefreshToken);
+            Assert.Equal(200, renewal.Status);
+            var renewed = Assert.NotNull(await renewal.JsonAsync());
+            var successor = renewed.GetProperty("refresh_token").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(successor));
+            Assert.True(successor != issued.RefreshToken, "El proveedor debe emitir un refresh token distinto al rotar.");
+
+            // La reutilización puede invalidar otros tokens de la misma autorización.
+            await AssertInvalidGrantAsync(await RenewAsync(api, origin, issued.RefreshToken));
+            await AssertEmptyBrowserStorageAsync(page);
+        }
+
+        /// <summary>
+        /// Revoca un refresh recién emitido y comprueba que ya no se puede canjear.
+        /// </summary>
+        [Fact(SkipType = typeof(AuthorizationFlowSpecs), SkipUnless = nameof(IsEnabled), Skip = EnableInstructions)]
+        public async Task RevocationRejectsActiveRefreshToken()
+        {
+            var origin = GetOrigin();
+            await using var context = await browser.NewContextAsync(ignoreHttpsErrors: true);
+            var page = await context.NewPageAsync();
+            var issued = await SignInAsync(context, page, origin);
+            var api = context.APIRequest;
+            var form = api.CreateFormData();
+            form.Set("client_id", ClientId);
+            form.Set("token", issued.RefreshToken);
+            form.Set("token_type_hint", "refresh_token");
+
+            var revocation = await api.PostAsync(new Uri(origin, "/connect/revoke").AbsoluteUri,
+                new() { Form = form, MaxRedirects = 0 });
+            Assert.Equal(200, revocation.Status);
+            await AssertInvalidGrantAsync(await RenewAsync(api, origin, issued.RefreshToken));
+            await AssertEmptyBrowserStorageAsync(page);
+            var body = await revocation.BodyAsync();
+            Assert.True(body.Length == 0, $"POST /connect/revoke debe devolver un cuerpo vacío; devolvió {body.Length} bytes.");
+        }
+
+        /// <summary>
+        /// Cierra por POST una sesión activa y comprueba su redirección, cookie y refresh.
+        /// </summary>
+        [Fact(SkipType = typeof(AuthorizationFlowSpecs), SkipUnless = nameof(IsEnabled), Skip = EnableInstructions)]
+        public async Task LogoutClearsSessionAndRejectsRefreshToken()
+        {
+            var origin = GetOrigin();
+            await using var context = await browser.NewContextAsync(ignoreHttpsErrors: true);
+            var page = await context.NewPageAsync();
+            var issued = await SignInAsync(context, page, origin);
+            Assert.Contains(await context.CookiesAsync(), cookie => cookie.Name == SessionCookie);
+            var api = context.APIRequest;
+            var state = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(24));
+            var form = api.CreateFormData();
+            form.Set("client_id", ClientId);
+            form.Set("id_token_hint", issued.IdToken);
+            form.Set("post_logout_redirect_uri", PostLogoutRedirect);
+            form.Set("state", state);
+
+            var logout = await api.PostAsync(new Uri(origin, "/connect/logout").AbsoluteUri,
+                new() { Form = form, MaxRedirects = 0 });
+            Assert.True(logout.Status == 302, $"POST /connect/logout respondió HTTP {logout.Status}; se esperaba 302.");
+            Assert.True(logout.Headers.TryGetValue("location", out var location),
+                "Falta Location en la respuesta de logout del proveedor.");
+            var redirect = new Uri(origin, location);
+            Assert.Equal(PostLogoutRedirect, redirect.GetLeftPart(UriPartial.Path));
+            var query = QueryHelpers.ParseQuery(redirect.Query);
+            Assert.False(query.ContainsKey("error"));
+            Assert.Equal(state, Assert.Single(query["state"]));
+            Assert.DoesNotContain(await context.CookiesAsync(), cookie => cookie.Name == SessionCookie);
+            await AssertInvalidGrantAsync(await RenewAsync(api, origin, issued.RefreshToken));
+            await AssertEmptyBrowserStorageAsync(page);
+        }
+
+        private static Uri GetOrigin()
         {
             var origin = new Uri(Environment.GetEnvironmentVariable(OriginVariable)!, UriKind.Absolute);
             Assert.True(origin.IsLoopback && origin.Scheme == "https" && origin.AbsolutePath == "/"
                 && origin.Query.Length == 0 && origin.Fragment.Length == 0 && origin.UserInfo.Length == 0,
                 "G1_OIDC_ORIGIN debe ser un origen HTTPS de loopback.");
+            return origin;
+        }
 
+        private static async Task<(IFormData Grant, string RefreshToken, string IdToken)> SignInAsync(
+            IBrowserContext context, IPage page, Uri origin)
+        {
             var state = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(24));
             var nonce = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(24));
             var verifier = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(32));
@@ -50,17 +170,6 @@ namespace G1.Identity.E2E
                     ["code_challenge"] = Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))),
                     ["code_challenge_method"] = "S256",
                 });
-
-            await using var context = await browser.NewContextAsync(ignoreHttpsErrors: true);
-            var page = await context.NewPageAsync();
-            var browserTokenRequests = 0;
-            page.Request += (_, request) =>
-            {
-                if (new Uri(request.Url).AbsolutePath == "/connect/token")
-                {
-                    Interlocked.Increment(ref browserTokenRequests);
-                }
-            };
 
             var rendered = await page.GotoAsync(authorizationUrl);
             Assert.Equal(200, rendered?.Status);
@@ -107,23 +216,27 @@ namespace G1.Identity.E2E
             var tokens = Assert.NotNull(await exchange.JsonAsync());
             Assert.Equal("Bearer", tokens.GetProperty("token_type").GetString());
             Assert.False(string.IsNullOrWhiteSpace(tokens.GetProperty("access_token").GetString()));
-            Assert.False(string.IsNullOrWhiteSpace(tokens.GetProperty("refresh_token").GetString()));
+            var refreshToken = tokens.GetProperty("refresh_token").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(refreshToken));
             var idToken = tokens.GetProperty("id_token").GetString();
             Assert.False(string.IsNullOrWhiteSpace(idToken));
             await ValidateIdentityTokenAsync(api, origin, idToken, nonce);
+            return (grant, refreshToken, idToken);
+        }
 
-            var replay = await api.PostAsync(tokenUrl, new() { Form = grant, MaxRedirects = 0 });
-            Assert.Equal(400, replay.Status);
-            Assert.Equal("invalid_grant", Assert.NotNull(await replay.JsonAsync()).GetProperty("error").GetString());
+        private static Task<IAPIResponse> RenewAsync(IAPIRequestContext api, Uri origin, string refreshToken)
+        {
+            var form = api.CreateFormData();
+            form.Set("client_id", ClientId);
+            form.Set("grant_type", "refresh_token");
+            form.Set("refresh_token", refreshToken);
+            return api.PostAsync(new Uri(origin, "/connect/token").AbsoluteUri, new() { Form = form, MaxRedirects = 0 });
+        }
 
-            Assert.Equal(0, Volatile.Read(ref browserTokenRequests));
-            await AssertEmptyBrowserStorageAsync(page);
-            var cookies = await context.CookiesAsync();
-            Assert.Equal(3, cookies.Count);
-            Assert.Contains(cookies, cookie => cookie.Name.StartsWith("__Host-g1.flow.", StringComparison.Ordinal));
-            Assert.Contains(cookies, cookie => cookie.Name == "__Host-g1.antiforgery");
-            Assert.Contains(cookies, cookie => cookie.Name == "__Host-g1.session");
-            Assert.All(cookies, cookie => Assert.True(cookie.Secure && cookie.HttpOnly));
+        private static async Task AssertInvalidGrantAsync(IAPIResponse response)
+        {
+            Assert.Equal(400, response.Status);
+            Assert.Equal("invalid_grant", Assert.NotNull(await response.JsonAsync()).GetProperty("error").GetString());
         }
 
         private static async Task ValidateIdentityTokenAsync(IAPIRequestContext api, Uri origin, string token, string nonce)

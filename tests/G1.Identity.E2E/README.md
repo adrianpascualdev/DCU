@@ -66,19 +66,30 @@ DEV2 más `MapMockPersonaEndpoints()` y un callback de pruebas que solo devuelve
 `Identity__Issuer=https://localhost:3000`. Las rutas del proveedor, el
 validador y la CSP se ejecutan sin modificaciones.
 
-Con ese proceso en marcha, desde el checkout de DEV5:
+Publica el `dist` del checkout DEV5 en `wwwroot/selector` del worktree
+temporal. Desde DEV5, compila las pruebas y ejecuta un método por cada
+arranque nuevo del proveedor:
 
 ```powershell
+dotnet build tests/G1.Identity.E2E/G1.Identity.E2E.csproj -c Release
 $env:G1_RUN_SELECTOR_E2E = '1'
 $env:G1_OIDC_ORIGIN = 'https://localhost:3000'
-dotnet test --project tests/G1.Identity.E2E/G1.Identity.E2E.csproj --filter-class '*AuthorizationFlowSpecs'
+dotnet tests/G1.Identity.E2E/bin/Release/net10.0/G1.Identity.E2E.dll `
+  -method '*HostedSelectorContinuesAuthorizationWithS256WithoutBrowserTokenStorage'
 ```
 
-Sin `G1_OIDC_ORIGIN`, este caso se omite. La prueba comprueba el POST y
-la navegación hasta el callback, `state`, PKCE S256, la firma y el `nonce`
-del ID token mediante JWKS y el rechazo de un código reutilizado. El arnés
-del cliente hace el canje fuera de la página. Chromium conserva solo las
-cookies del servidor (`HttpOnly`, `Secure`); el almacenamiento web sigue vacío.
+Repite el comando con cada método de la tabla y un proveedor recién arrancado.
+Cada caso abre un contexto de Chromium distinto, pero el límite del proveedor
+es compartido: 5 peticiones de autorización y 10 de token por minuto. Un
+`429` no equivale a `invalid_grant`. Sin `G1_OIDC_ORIGIN`, se omiten los cuatro
+casos. Los tokens quedan en memoria del arnés de prueba.
+
+| Método | Resultado observado con DEV2 `6464dce` y selector `6063b9a` |
+| --- | --- |
+| `HostedSelectorContinuesAuthorizationWithS256WithoutBrowserTokenStorage` | Aprobado: POST del selector, callback, `state`, firma y `nonce` validados con JWKS, canje PKCE S256 `200` y código reutilizado `400 invalid_grant`. Solo cookies del servidor y almacenamiento web vacío. |
+| `RefreshRotationRejectsPreviousToken` | Aprobado: refresh `200` con sucesor distinto y rechazo del anterior `400 invalid_grant`. |
+| `RevocationRejectsActiveRefreshToken` | Fallido por contrato: `POST /connect/revoke` respondió `200` y el refresh posterior devolvió `400 invalid_grant`, pero el cuerpo de revocación fue `{}` en lugar de estar vacío. |
+| `LogoutClearsSessionAndRejectsRefreshToken` | Aprobado: `POST /connect/logout` devolvió `302` sin seguir la redirección, con `Location` registrada y `state` intacto. Desapareció la cookie de sesión y el refresh previo devolvió `400 invalid_grant`. |
 
 Con el proveedor en `https://localhost:7180` y el callback registrado en el
 puerto `3000`, Chromium bloquea la navegación al callback por la CSP del
