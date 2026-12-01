@@ -617,6 +617,46 @@ namespace G1.Identity.ContractTests
                 Assert.Single(rendered.Headers.GetValues(Constants.Headers.ContentSecurityPolicy)));
         }
 
+        [Theory]
+        [InlineData(@"missing")]
+        [InlineData(@"invalid")]
+        public async Task SelectorCspRemainsStrictWhenFormCannotBeRendered(string indexState)
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
+            await using var host = await SelectorHost.CreateAsync(@"Testing", time, cancellationToken);
+            var fixture = await TokenFixture.CreateAsync(
+                host.App.Services,
+                time,
+                cancellationToken,
+                registeredRedirectUri: RegisteredRedirectUri);
+            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var flowCookie = await host.BindAsync(requestUri, cancellationToken, RegisteredRedirectUri);
+
+            // Aunque el contexto esté vinculado a un redirect_uri cruzado válido, un 503 no
+            // debe heredar la excepción de form-action porque no se ha renderizado el formulario.
+            var indexPath = Path.Combine(AppContext.BaseDirectory, @"wwwroot", @"selector", @"index.html");
+            if (string.Equals(indexState, @"missing", StringComparison.Ordinal))
+            {
+                File.Delete(indexPath);
+            }
+            else
+            {
+                await File.WriteAllTextAsync(
+                    indexPath,
+                    @"<!doctype html><html><head><title>Selector</title></head><body><div id=""other""></div></body></html>",
+                    cancellationToken);
+            }
+
+            using var response = await RenderSelectorAsync(host, requestUri, flowCookie, cancellationToken);
+            await AssertAccessibleError(
+                response,
+                HttpStatusCode.ServiceUnavailable,
+                UnavailableTitle,
+                UnavailableHeading,
+                UnavailableMessage);
+        }
+
         [Fact]
         public async Task SelectorAndAssetsAreNotPublishedInProduction()
         {

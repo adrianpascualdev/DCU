@@ -94,17 +94,6 @@ namespace G1.Identity.Mock.Endpoints
                 return InvalidRequest(context);
             }
 
-            // El formulario del selector publica en el mismo origen, pero la respuesta 303 puede
-            // encadenar una redirección al redirect_uri validado por OpenIddict. Solo ese origen
-            // se añade a form-action; el resto de respuestas conservan la CSP estricta.
-            var redirectOrigin = await TryGetValidatedRedirectOriginAsync(
-                context, services, binder, requestUri, clientId, cancellationToken).ConfigureAwait(false);
-            if (redirectOrigin is not null)
-            {
-                context.Response.Headers[Constants.Headers.ContentSecurityPolicy] =
-                    Constants.SecurityHeaders.BuildSelectorContentSecurityPolicy(redirectOrigin);
-            }
-
             var webRoot = environment.WebRootPath
                 ?? Path.Combine(environment.ContentRootPath, "wwwroot");
             var indexPath = Path.Combine(webRoot, "selector", "index.html");
@@ -118,6 +107,18 @@ namespace G1.Identity.Mock.Endpoints
             if (!html.Contains(rootElement, StringComparison.Ordinal))
             {
                 return Unavailable(context);
+            }
+
+            // El formulario del selector publica en el mismo origen, pero la respuesta 303 puede
+            // encadenar una redirección al redirect_uri validado por OpenIddict. Solo ese origen
+            // se añade a form-action y solo cuando el HTML del formulario se ha podido validar;
+            // las respuestas 303, los errores y el resto de respuestas conservan la CSP estricta.
+            var redirectOrigin = await TryGetValidatedRedirectOriginAsync(
+                context, services, binder, requestUri, clientId, cancellationToken).ConfigureAwait(false);
+            if (redirectOrigin is not null)
+            {
+                context.Response.Headers[Constants.Headers.ContentSecurityPolicy] =
+                    Constants.SecurityHeaders.BuildSelectorContentSecurityPolicy(redirectOrigin);
             }
 
             var tokens = antiforgery.GetAndStoreTokens(context);
