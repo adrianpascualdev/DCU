@@ -94,39 +94,14 @@ namespace G1.Identity.Mock.Endpoints
         {
             ApplyIdentityResponseHeaders(httpContext);
 
-            var userId = GetClaimedUserId(httpContext.User);
-            var sessionId = GetClaimedSessionId(httpContext.User);
-            if (String.IsNullOrWhiteSpace(userId)
-                || String.IsNullOrWhiteSpace(sessionId)
-                || !sessionId.StartsWith(SessionIdPrefix, StringComparison.Ordinal))
+            var caller = await ValidateActiveCallerSessionAsync(httpContext, dbContext, cancellationToken);
+            if (caller is null)
             {
                 return await CreateProblemResultAsync(httpContext, Constants.ErrorCodes.SessionInvalid, cancellationToken);
             }
 
-            var persona = await dbContext.MockPersonas
-                .AsNoTracking()
-                .FirstOrDefaultAsync(candidate => candidate.UserId == userId, cancellationToken);
-
-            if (persona is null || !persona.CanAuthorize())
-            {
-                return await CreateProblemResultAsync(httpContext, Constants.ErrorCodes.SessionInvalid, cancellationToken);
-            }
-
-            var timeProvider = httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
-            var now = timeProvider.GetUtcNow();
-
-            var activeSession = await ResolveActiveSessionAsync(
-                httpContext,
-                dbContext,
-                persona.UserId,
-                sessionId,
-                now,
-                cancellationToken);
-
-            if (activeSession is null)
-            {
-                return await CreateProblemResultAsync(httpContext, Constants.ErrorCodes.SessionInvalid, cancellationToken);
-            }
+            var persona = caller.Persona;
+            var activeSession = caller.Session;
 
             var roles = await GetActiveRolesAsync(dbContext, persona.UserId, cancellationToken);
             var effectivePermissions = await GetEffectivePermissionsAsync(dbContext, persona, roles, cancellationToken);
@@ -160,7 +135,8 @@ namespace G1.Identity.Mock.Endpoints
         {
             ApplyIdentityResponseHeaders(httpContext);
 
-            if (!await ValidateAuthenticatedCallerIfTrackedAsync(httpContext, dbContext, cancellationToken))
+            var caller = await ValidateActiveCallerSessionAsync(httpContext, dbContext, cancellationToken);
+            if (caller is null)
             {
                 return await CreateProblemResultAsync(httpContext, Constants.ErrorCodes.SessionInvalid, cancellationToken);
             }
@@ -199,7 +175,8 @@ namespace G1.Identity.Mock.Endpoints
         {
             ApplyIdentityResponseHeaders(httpContext);
 
-            if (!await ValidateAuthenticatedCallerIfTrackedAsync(httpContext, dbContext, cancellationToken))
+            var caller = await ValidateActiveCallerSessionAsync(httpContext, dbContext, cancellationToken);
+            if (caller is null)
             {
                 return await CreateProblemResultAsync(httpContext, Constants.ErrorCodes.SessionInvalid, cancellationToken);
             }
@@ -316,6 +293,48 @@ namespace G1.Identity.Mock.Endpoints
             return principal.FindFirst(Constants.Claims.SessionId)?.Value ?? String.Empty;
         }
 
+        private static async Task<AuthenticatedCaller?> ValidateActiveCallerSessionAsync(
+            HttpContext httpContext,
+            G1IdentityDbContext dbContext,
+            CancellationToken cancellationToken)
+        {
+            var userId = GetClaimedUserId(httpContext.User);
+            var sessionId = GetClaimedSessionId(httpContext.User);
+            if (String.IsNullOrWhiteSpace(userId)
+                || String.IsNullOrWhiteSpace(sessionId)
+                || !sessionId.StartsWith(SessionIdPrefix, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            var persona = await dbContext.MockPersonas
+                .AsNoTracking()
+                .FirstOrDefaultAsync(candidate => candidate.UserId == userId, cancellationToken);
+
+            if (persona is null || !persona.CanAuthorize())
+            {
+                return null;
+            }
+
+            var timeProvider = httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var now = timeProvider.GetUtcNow();
+
+            var activeSession = await ResolveActiveSessionAsync(
+                httpContext,
+                dbContext,
+                persona.UserId,
+                sessionId,
+                now,
+                cancellationToken);
+
+            if (activeSession is null)
+            {
+                return null;
+            }
+
+            return new AuthenticatedCaller(persona, activeSession);
+        }
+
         private static async Task<ResolvedSession?> ResolveActiveSessionAsync(
             HttpContext httpContext,
             G1IdentityDbContext dbContext,
@@ -376,48 +395,6 @@ namespace G1.Identity.Mock.Endpoints
                 updatedSession.CreatedAt,
                 effectiveServiceExpiry,
                 updatedSession.AuthenticationMethods);
-        }
-
-        private static async Task<bool> ValidateAuthenticatedCallerIfTrackedAsync(
-            HttpContext httpContext,
-            G1IdentityDbContext dbContext,
-            CancellationToken cancellationToken)
-        {
-            var callerUserId = GetClaimedUserId(httpContext.User);
-            if (!String.IsNullOrWhiteSpace(callerUserId))
-            {
-                var callerPersona = await dbContext.MockPersonas
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(candidate => candidate.UserId == callerUserId, cancellationToken);
-
-                if (callerPersona is not null && !callerPersona.CanAuthorize())
-                {
-                    return false;
-                }
-            }
-
-            var callerSessionId = GetClaimedSessionId(httpContext.User);
-            if (String.IsNullOrWhiteSpace(callerSessionId))
-            {
-                return true;
-            }
-
-            var dbSession = await dbContext.Sessions
-                .AsNoTracking()
-                .FirstOrDefaultAsync(candidate => candidate.SessionId == callerSessionId, cancellationToken);
-
-            if (dbSession is null)
-            {
-                return true;
-            }
-
-            var timeProvider = httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
-            var now = timeProvider.GetUtcNow();
-
-            return String.Equals(dbSession.UserId, callerUserId, StringComparison.Ordinal)
-                && dbSession.Status == SessionStatus.Active
-                && now < dbSession.ExpiresAt
-                && now < dbSession.AbsoluteExpiresAt;
         }
 
         private static async Task<string[]> GetActiveRolesAsync(
@@ -512,6 +489,19 @@ namespace G1.Identity.Mock.Endpoints
         {
             await ErrorMapping.WriteProblemAsync(httpContext, errorCode, cancellationToken);
             return TypedResults.Empty;
+        }
+
+        private sealed class AuthenticatedCaller
+        {
+            internal AuthenticatedCaller(MockPersona persona, ResolvedSession session)
+            {
+                Persona = persona;
+                Session = session;
+            }
+
+            internal MockPersona Persona { get; }
+
+            internal ResolvedSession Session { get; }
         }
 
         private sealed class ResolvedSession
