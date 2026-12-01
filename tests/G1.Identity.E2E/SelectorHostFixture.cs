@@ -32,17 +32,20 @@ namespace G1.Identity.E2E
         private WebApplication? _app;
         private Type? _binderType;
 
-        internal async Task StartAsync(CancellationToken cancellationToken)
+        internal async Task StartAsync(CancellationToken cancellationToken, bool publishSelectorBuild = true)
         {
             var repository = SelectorBrowserFixture.FindRepository();
-            var buildDirectory = Path.Combine(repository, "src", "G1.Identity.Mock.Ui", "dist");
-            var selectorDirectory = Path.Combine(_webRoot.FullName, "selector");
-            // Reproduce el layout de publicación en un webroot aislado, usando el build de CI.
-            foreach (var source in Directory.EnumerateFiles(buildDirectory, "*", SearchOption.AllDirectories))
+            if (publishSelectorBuild)
             {
-                var target = Path.Combine(selectorDirectory, Path.GetRelativePath(buildDirectory, source));
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Copy(source, target);
+                var buildDirectory = Path.Combine(repository, "src", "G1.Identity.Mock.Ui", "dist");
+                var selectorDirectory = Path.Combine(_webRoot.FullName, "selector");
+                // Reproduce el layout de publicación en un webroot aislado, usando el build de CI.
+                foreach (var source in Directory.EnumerateFiles(buildDirectory, "*", SearchOption.AllDirectories))
+                {
+                    var target = Path.Combine(selectorDirectory, Path.GetRelativePath(buildDirectory, source));
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    File.Copy(source, target);
+                }
             }
 
             using var key = RSA.Create(2048);

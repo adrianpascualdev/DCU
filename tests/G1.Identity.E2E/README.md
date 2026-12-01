@@ -33,9 +33,9 @@ Si los artefactos de .NET se generan fuera del repositorio, define también
 - **T054:** axe-core comprueba el selector, incluida la lista en carga, vacía,
   con error y recuperada, en escritorio y a 320 px. El teclado comprueba
   etiquetas, ayudas, orden y visibilidad de foco, selección y reintento.
-  Las respuestas de listado se interceptan según el contrato. Sigue pendiente
-  auditar las páginas de error propias del host y hacer un recorrido manual
-  con lector de pantalla.
+  Las respuestas de listado se interceptan según el contrato. Se realizó
+  un recorrido exploratorio del selector con NVDA; las páginas de error
+  del host siguen pendientes de la plantilla de DEV1.
 - **T070, selector aislado:** la demo y el build sin contexto mantienen
   `localStorage`, `sessionStorage` y las cookies vacíos. El build sin contexto
   no ofrece la continuación. Ninguno llama a autorización o canje.
@@ -53,6 +53,38 @@ no registra la persistencia ni el listado de personas. El inicio OAuth, PKCE,
 el callback y el canje necesitan la integración de DEV2; `/api/v1/identity/me`
 necesita también su endpoint. El caso `503` por ausencia del validador se
 cubre en `SelectorInfrastructureTests`.
+
+## Accesibilidad de errores del host (T054)
+
+`HostedSelectorErrorDocumentIsAccessible` prueba Kestrel en `Testing` sin
+interceptar sus respuestas. Los tres casos están excluidos de la CI
+obligatoria mientras DEV1 no publique la plantilla. Son optativos y se
+ejecutan con el build Release preparado:
+
+```powershell
+$env:G1_RUN_SELECTOR_E2E = '1'
+$env:G1_RUN_SELECTOR_ERROR_A11Y = '1'
+dotnet test --project tests/G1.Identity.E2E/G1.Identity.E2E.csproj -c Release --no-build `
+  --filter-method '*HostedSelectorErrorDocumentIsAccessible'
+```
+
+| Respuesta real | Cómo se provoca |
+| --- | --- |
+| `400` | Se abre la URL del selector sin la cookie de flujo. |
+| `403` | Se elige una persona bloqueada y se confirma mediante el POST nativo. |
+| `503` | Se abre la URL con contexto válido y su cookie, en un host de prueba sin el build publicado. |
+
+Cada caso exige primero el estado esperado, `Cache-Control: no-store`,
+correlación y cabeceras de seguridad, incluida la CSP. Antes de ejecutar
+axe-core, exige un cuerpo `text/html` no vacío con `lang="es"`, título,
+`main`, `h1` y una instrucción visible de recuperación. Para `400` y `403`
+debe indicar cómo reiniciar el acceso; para `503` también se admite indicar
+que se intente más tarde. El arnés carga axe sin desactivar la CSP.
+
+Resultado en `04cac29`: los tres casos llegaron al estado y cabeceras
+esperados y **los tres fallaron** porque la respuesta no tenía cuerpo.
+No se ejecutó axe sobre esas respuestas. El HTML de DEV1 debe permitir
+completar estas comprobaciones antes de cerrar T054.
 
 ## Flujo OAuth con proveedor externo (T053/T070)
 

@@ -77,7 +77,7 @@ US1 queda verificada de forma aislada. No se inicia US2.
 | US6.1 / FR-046 / SC-002: éxito y error por operación, validados contra OpenAPI | Bloqueada | `OpenApiDocumentTests.AllNineteenOperationsHaveSuccessAndErrorExamples` valida los ejemplos; solo las ocho operaciones indicadas abajo tienen ambas respuestas HTTP validadas con `ContractResponseAssertions`. La CI de `df037e1` pasó con la cobertura disponible; T052 sigue pendiente. |
 | US6.2 / FR-047 / SC-005: flujo E2E | Bloqueada | `AuthorizationFlowSpecs` prueba login, PKCE S256, rotación y logout POST en Chromium contra DEV2 real. La revocación invalidó el refresh, pero la prueba falló porque el `200` devolvió `{}` en vez de un cuerpo vacío. Falta `/me`; Chromium bloqueó el callback entre puertos por `form-action 'self'` y sigue pendiente el segundo navegador programado (T056). |
 | US6.3 / FR-048 / SC-006: detección de incompatibilidades | Pendiente de CI | Redocly y oasdiff pasaron en la CI de `df037e1`; el control negativo de oasdiff se verificó localmente (§11). Falta verificar en CI el proceso de versión o nota de migración ante una ruptura. |
-| US6.4 / NFR-005 / SC-008: WCAG 2.1 AA, teclado y lector de pantalla | Aislada | `AccessibilitySpecs`: 4 casos de teclado, foco y axe, incluidos carga, error, vacío y reintento. El recorrido exploratorio con NVDA cubrió la selección y la confirmación. Falta auditar las páginas de error propias del host. |
+| US6.4 / NFR-005 / SC-008: WCAG 2.1 AA, teclado y lector de pantalla | Aislada | `AccessibilitySpecs`: 4 casos de teclado, foco y axe, incluidos carga, error, vacío y reintento. El recorrido exploratorio con NVDA cubrió la selección y la confirmación. Los casos de error del host ya se ejecutaron y fallaron por falta de HTML (§9); queda pendiente auditarlos con la plantilla de DEV1. |
 | FR-049 / SC-001 / NFR-001: guía y primer `/me` en ≤15 min | Bloqueada | La [guía](guia-consumo-identidad.md) describe OIDC, PKCE, tokens, roles, permisos, errores, fixtures y sustitución. Falta reproducir desde un clon un `200` autenticado en `/me`. |
 | FR-050: README y CHANGELOG | Aislada | [README E2E](../../tests/G1.Identity.E2E/README.md), instrucciones de T061 en el [README de contrato](../../tests/G1.Identity.ContractTests/README.md#rendimiento-local-de-me-t061) y [CHANGELOG del contrato](CHANGELOG-contrato.md) v1.0.0. Esta revisión no cambia el contrato. |
 | FR-051: simulaciones, integración y decisiones pendientes | Aislada | Guía, CHANGELOG y README E2E distinguen Vite, el arnés de Kestrel y DEV2 real; quedan abiertas D-001 y D-016, entre otras decisiones documentadas. |
@@ -200,3 +200,25 @@ clasificaron como fallos OAuth ni como `invalid_grant`.
 T053 y T057 siguen abiertas por la cobertura pendiente y T061, por la falta
 de `/me` autenticado. La prueba de mismo origen no elimina el bloqueo de la
 CSP entre orígenes ni sustituye la ejecución en otro navegador en CI.
+
+## 9. Accesibilidad de los errores del host (T054)
+
+En `dev5/ui-e2e` sobre `04cac29`, se ejecutaron en Chromium los tres casos
+optativos de `HostedSelectorErrorDocumentIsAccessible`. El arnés usó
+respuestas reales de Kestrel en `Testing`. Los tres devolvieron los estados
+`400`, `403` y `503` esperados y pasaron las aserciones de caché, correlación
+y seguridad. **Resultado: 0 aprobadas, 3 fallidas y 0 omitidas.** Las tres
+respuestas tenían cuerpo vacío; no se llegó a ejecutar axe-core.
+
+La regresión habitual en Release conservó los cuatro casos React de
+accesibilidad: **E2E 14 aprobadas, 0 fallidas y 7 omitidas** (4 OAuth y 3
+errores del host); **contrato 169/0/1** (rendimiento omitido);
+**compatibilidad 7/0/0**. El build de la UI y el de .NET pasaron.
+
+Los tres casos quedan fuera de la CI obligatoria y solo se activan con
+`G1_RUN_SELECTOR_E2E=1` y `G1_RUN_SELECTOR_ERROR_A11Y=1`. Con ambas variables,
+un documento vacío o un fallo de infraestructura falla la prueba. DEV1
+debe publicar el HTML de error del selector incluso cuando falte el build
+React. Después se comprobarán idioma, título, estructura y orientación de
+recuperación, se ejecutará axe y se revisará el recorrido con lector de
+pantalla. **T054 sigue pendiente de esa evidencia.**

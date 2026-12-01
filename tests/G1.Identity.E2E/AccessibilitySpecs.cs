@@ -1,11 +1,12 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
 namespace G1.Identity.E2E
 {
     /// <summary>
-    /// Comprueba el selector React aislado y los estados de error que renderiza la UI.
+    /// Comprueba el selector React aislado y el HTML de error servido por el host.
     /// </summary>
     [Collection(nameof(SelectorBrowserCollection))]
     public sealed class AccessibilitySpecs(SelectorBrowserFixture browser)
@@ -118,6 +119,93 @@ namespace G1.Identity.E2E
             {
                 releaseError.TrySetResult();
             }
+        }
+
+        /// <summary>
+        /// Activa por separado la integración del HTML de error pendiente de DEV1.
+        /// </summary>
+        public static bool HostedErrorAccessibilityIsEnabled =>
+            SelectorBrowserFixture.IsEnabled && Environment.GetEnvironmentVariable("G1_RUN_SELECTOR_ERROR_A11Y") == "1";
+
+        /// <summary>
+        /// Comprueba los documentos de error reales y exige contenido accesible antes de auditarlo con axe-core.
+        /// </summary>
+        [Theory(SkipType = typeof(AccessibilitySpecs), SkipUnless = nameof(HostedErrorAccessibilityIsEnabled),
+            Skip = "Pendiente del HTML de error de DEV1. Para verificarlo localmente, establece G1_RUN_SELECTOR_E2E=1 y G1_RUN_SELECTOR_ERROR_A11Y=1.")]
+        [InlineData(400)]
+        [InlineData(403)]
+        [InlineData(503)]
+        public async Task HostedSelectorErrorDocumentIsAccessible(int expectedStatus)
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = new SelectorHostFixture();
+            await host.StartAsync(cancellationToken, publishSelectorBuild: expectedStatus != 503);
+            var (url, flowCookie) = await host.PrepareSelectionAsync(cancellationToken);
+            await using var context = await browser.NewContextAsync(ignoreHttpsErrors: true);
+            var page = await context.NewPageAsync();
+            // Carga axe desde el arnés sin cambiar la CSP del documento.
+            await page.AddInitScriptAsync(scriptPath: browser.AxePath);
+            if (expectedStatus != 400)
+            {
+                await context.AddCookiesAsync([flowCookie]);
+            }
+
+            var response = await page.GotoAsync(url);
+            if (expectedStatus == 403)
+            {
+                Assert.Equal(200, response?.Status);
+                var selector = page.GetByRole(AriaRole.Combobox);
+                await selector.SelectOptionAsync("user.locked");
+                await selector.FocusAsync();
+                await page.Keyboard.PressAsync("Tab");
+                await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Continuar", Exact = true }))
+                    .ToBeFocusedAsync();
+                response = await page.RunAndWaitForResponseAsync(
+                    () => page.Keyboard.PressAsync("Enter"),
+                    candidate => candidate.Request.IsNavigationRequest && candidate.Request.Method == "POST"
+                        && new Uri(candidate.Url).AbsolutePath == SelectorHostFixture.SelectorPath);
+            }
+
+            Assert.NotNull(response);
+            Assert.Equal(expectedStatus, response.Status);
+            await AssertHostedErrorHeadersAsync(response);
+
+            var body = await response.BodyAsync();
+            Assert.True(body.Length > 0, $"El host devolvió HTTP {expectedStatus} sin cuerpo; se esperaba un documento de error HTML.");
+            var contentType = await response.HeaderValueAsync("content-type");
+            Assert.Equal("text/html", contentType?.Split(';', 2)[0], ignoreCase: true);
+            await page.WaitForURLAsync(response.Url);
+            await Expect(page.Locator("html")).ToHaveAttributeAsync("lang", "es");
+            await Expect(page).ToHaveTitleAsync(new Regex(@"\S"));
+            var main = page.Locator("main");
+            await Expect(main).ToBeVisibleAsync();
+            var heading = main.Locator("h1");
+            await Expect(heading).ToBeVisibleAsync();
+            await Expect(heading).ToHaveTextAsync(new Regex(@"\S"));
+
+            const string restartAccess = @"\b(?:reinicia|vuelve a iniciar|inicia de nuevo) (?:el |tu )?(?:acceso|inicio de sesión)\b";
+            var recovery = new Regex(expectedStatus == 503
+                ? $@"{restartAccess}|\b(?:inténtalo|vuelve a intentarlo) más tarde\b"
+                : restartAccess, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            await Expect(main.GetByText(recovery)).ToBeVisibleAsync();
+            Assert.True(await page.EvaluateAsync<bool>("() => typeof window.axe !== 'undefined'"),
+                "El arnés no pudo cargar axe en el documento del host.");
+            await AssertWcagAsync(page, $"error HTTP {expectedStatus} del selector alojado");
+        }
+
+        private static async Task AssertHostedErrorHeadersAsync(IResponse response)
+        {
+            var cacheControl = await response.HeaderValueAsync("cache-control");
+            Assert.Contains("no-store", (cacheControl ?? string.Empty).Split(',', StringSplitOptions.TrimEntries));
+            Assert.Equal("nosniff", await response.HeaderValueAsync("x-content-type-options"));
+            Assert.Equal("DENY", await response.HeaderValueAsync("x-frame-options"));
+            Assert.Equal("no-referrer", await response.HeaderValueAsync("referrer-policy"));
+            Assert.False(string.IsNullOrWhiteSpace(await response.HeaderValueAsync("x-correlation-id")));
+            var csp = (await response.HeaderValueAsync("content-security-policy") ?? string.Empty)
+                .Split(';', StringSplitOptions.TrimEntries);
+            Assert.Contains("default-src 'self'", csp);
+            Assert.Contains("form-action 'self'", csp);
+            Assert.Contains("frame-ancestors 'none'", csp);
         }
 
         private async Task AssertWcagAsync(IPage page, string state)
