@@ -66,7 +66,7 @@ US1 queda verificada de forma aislada. No se inicia US2.
 
 ## 6. Validación US6 — DEV5 (T057)
 
-- **Fecha y referencia:** 2026-12-01, `dev5/ui-e2e` sobre `a398726`. La rama común está en `7c195b2`.
+- **Fecha y referencias:** 2026-12-01. Las pruebas locales se ejecutaron sobre `a398726` en `dev5/ui-e2e`; la evidencia de CI de la PR #11 corresponde a `df037e1`. La rama común está en `7c195b2`.
 - **Alcance:** secciones [10 y 11 de `quickstart.md`](../../specs/001-g1-identidad-contrato-mock/quickstart.md#10-pruebas-automatizadas). La prueba OAuth usa el proveedor real de DEV2 (`6464dce`) en un worktree separado. El proveedor sirve el build DEV5 y el listado DEV3; el callback de prueba comparte origen con el proveedor. Véase el [README E2E](../../tests/G1.Identity.E2E/README.md#flujo-oauth-con-proveedor-externo-t053t070).
 - **Estados:** *Aislada* = prueba o revisión local con alcance limitado; *Integrada* = recorrido o llamada HTTP real entre componentes, con el entorno indicado; *Pendiente de CI* = falta evidencia de la automatización requerida; *Bloqueada* = falta una implementación o comprobación de aceptación. Una evidencia parcial no cierra el requisito.
 
@@ -74,14 +74,14 @@ US1 queda verificada de forma aislada. No se inicia US2.
 
 | Requisito | Estado | Evidencia y límite |
 | --- | --- | --- |
-| US6.1 / FR-046 / SC-002: éxito y error por operación, validados contra OpenAPI | Bloqueada | `OpenApiDocumentTests.AllNineteenOperationsHaveSuccessAndErrorExamples` valida los ejemplos; solo las ocho operaciones indicadas abajo tienen ambas respuestas HTTP validadas localmente con `ContractResponseAssertions`. T052 y el CI de esta revisión siguen pendientes. |
+| US6.1 / FR-046 / SC-002: éxito y error por operación, validados contra OpenAPI | Bloqueada | `OpenApiDocumentTests.AllNineteenOperationsHaveSuccessAndErrorExamples` valida los ejemplos; solo las ocho operaciones indicadas abajo tienen ambas respuestas HTTP validadas con `ContractResponseAssertions`. La CI de `df037e1` pasó con la cobertura disponible; T052 sigue pendiente. |
 | US6.2 / FR-047 / SC-005: flujo E2E | Bloqueada | `AuthorizationFlowSpecs.HostedSelectorContinuesAuthorizationWithS256WithoutBrowserTokenStorage` pasa con DEV2 real en Chromium y mismo origen. El caso no cubre `/me`, refresh, logout ni revocación en el mismo recorrido Playwright; los tres últimos tienen evidencia HTTP separada con DEV2. Chromium bloqueó el callback entre puertos por `form-action 'self'`. Falta el segundo navegador en ejecución programada (T056). |
-| US6.3 / FR-048 / SC-006: detección de incompatibilidades | Pendiente de CI | Redocly y el control positivo/negativo de oasdiff se verificaron localmente (§11). Falta observar la comprobación en la PR con esta revisión y verificar el proceso de versión o nota de migración. |
-| US6.4 / NFR-005 / SC-008: WCAG 2.1 AA, teclado y lector de pantalla | Aislada | `AccessibilitySpecs`: 4 casos de teclado, foco y axe, incluidos carga, error, vacío y reintento. Falta auditar las páginas de error del host y recorrerlas con lector de pantalla. |
+| US6.3 / FR-048 / SC-006: detección de incompatibilidades | Pendiente de CI | Redocly y oasdiff pasaron en la CI de `df037e1`; el control negativo de oasdiff se verificó localmente (§11). Falta verificar en CI el proceso de versión o nota de migración ante una ruptura. |
+| US6.4 / NFR-005 / SC-008: WCAG 2.1 AA, teclado y lector de pantalla | Aislada | `AccessibilitySpecs`: 4 casos de teclado, foco y axe, incluidos carga, error, vacío y reintento. El recorrido exploratorio con NVDA cubrió la selección y la confirmación. Falta auditar las páginas de error propias del host. |
 | FR-049 / SC-001 / NFR-001: guía y primer `/me` en ≤15 min | Bloqueada | La [guía](guia-consumo-identidad.md) describe OIDC, PKCE, tokens, roles, permisos, errores, fixtures y sustitución. Falta reproducir desde un clon un `200` autenticado en `/me`. |
 | FR-050: README y CHANGELOG | Aislada | [README E2E](../../tests/G1.Identity.E2E/README.md), instrucciones de T061 en el [README de contrato](../../tests/G1.Identity.ContractTests/README.md#rendimiento-local-de-me-t061) y [CHANGELOG del contrato](CHANGELOG-contrato.md) v1.0.0. Esta revisión no cambia el contrato. |
 | FR-051: simulaciones, integración y decisiones pendientes | Aislada | Guía, CHANGELOG y README E2E distinguen Vite, el arnés de Kestrel y DEV2 real; quedan abiertas D-001 y D-016, entre otras decisiones documentadas. |
-| FR-052 / SC-009: ejemplos ficticios y escaneo | Aislada | `MockFixturesTests.GetMockPersonasReturnsContractSchemaAndAll15SeededPersonasWithoutTokenCases` verifica el conjunto ficticio; `SecurityHeadersAndSecretScanTests.RepositoryDoesNotContainPrivateKeysOrProviderTokens` pasó localmente. Falta evidencia del job de escaneo en esta revisión. |
+| FR-052 / SC-009: ejemplos ficticios y escaneo | Aislada | `MockFixturesTests.GetMockPersonasReturnsContractSchemaAndAll15SeededPersonasWithoutTokenCases` verifica el conjunto ficticio; `SecurityHeadersAndSecretScanTests.RepositoryDoesNotContainPrivateKeysOrProviderTokens` pasó localmente y el paso de escaneo pasó en ambas ejecuciones de CI de `df037e1`. |
 | SC-003 / T055 / T072: compatibilidad y sustitución | Aislada | `ProviderSmokeTests` verifica SQLite; `ProviderSubstitutionTests.SameConsumerAcceptsBothProvidersAndRejectsPreviousTrustSettings` verifica el cambio de configuración de confianza. Falta aceptación con consumidores reales; D-016 sigue abierta. |
 | SC-004: errores estables sin trazas ni secretos | Aislada | `ErrorMappingTests`, `StableErrorCodesTests` y `AuthorizationTests`; falta completar la cobertura HTTP por operación (tabla siguiente). |
 | FR-036 / T070: almacenamiento del selector | Integrada | `TokenStorageSpecs` cubre demo, build sin contexto y POST real del selector. `AuthorizationFlowSpecs` verifica ausencia de almacenamiento web y cookies propias durante el canje real; las tres cookies observadas fueron de flujo, antiforgery y sesión, emitidas por el servidor. |
@@ -90,6 +90,17 @@ US1 queda verificada de forma aislada. No se inicia US2.
 | SC-010: revocación, refresh y expiración del access token | Integrada (parcial, worktree DEV2) | `RefreshTokenFlowTests`, `LogoutFlowTests` y sonda local: refresh `200`, anterior `400`, revocación `200`, refresh revocado `400` y logout `302`. `SessionEndpointTests` usa identidad de prueba para sesiones de G1. Falta el recorrido conjunto y medir por separado la expiración del access token en el consumidor. |
 | SC-011: audiencias y rechazo en el consumidor | Integrada (parcial, worktree DEV2) | `TokenAudienceTests` y `TokenValidationTests` comprobaron `identity-api`, `client_id` y rechazo con audiencia distinta en un consumidor de prueba. Falta evidencia de G2/G3/G4. |
 | SC-012: UserInfo propio y sin endpoint de contacto ajeno | Integrada (parcial, worktree DEV2) | `TokenValidationTests.AuthorizationCodeWithS256EmitsValidatedAccessAndIdTokensAndUserInfo` y sonda HTTP `200` para el sujeto autenticado. Falta cerrar T071 y la cobertura de error y esquema de UserInfo. |
+
+### §10. Comprobación manual exploratoria del selector (T054)
+
+Según la persona que realizó la prueba con **NVDA en Windows y Chrome**,
+el lector leyó el contenido del selector y anunció las opciones al navegar
+por teclado. La persona eligió **Ana Entrenadora** y escuchó la confirmación.
+Informó de alguna vacilación ocasional del lector de pantalla, sin identificar
+una incidencia reproducible.
+
+La comprobación se limita a ese recorrido. No acredita conformidad exhaustiva
+con WCAG 2.1 AA ni cubre todas las combinaciones de teclado.
 
 ### §10. Matriz de las 19 operaciones
 
@@ -125,7 +136,13 @@ US1 queda verificada de forma aislada. No se inicia US2.
 | oasdiff `1.41.0` | Sin cambios frente a `origin/001-g1-identidad-contrato-mock`, base del workflow. Frente a `origin/main` (`8c03ee1`), base indicada en quickstart, hay diferencias estructurales sin rupturas detectadas. |
 | Control negativo de oasdiff | Eliminar `GET /me` en una copia temporal produjo `api-path-removed-without-deprecation`, salida `1`. El contrato versionado quedó intacto. |
 | Copia runtime | `export-openapi.sh check` falló en Windows por CRLF en la copia de trabajo: el bundle Redocly y la copia incrustada son idénticos al normalizar los finales a LF. `SwaggerAvailabilityTests` pasó. |
-| GitHub Actions | La PR #11 sigue en borrador; no hay ejecución para `a398726`. El workflow incluye Redocly, oasdiff, escaneo y Chromium con `G1_RUN_SELECTOR_E2E=1`. No hay ejecución programada de otro navegador ni activación del proveedor externo en CI. |
+| GitHub Actions | Las ejecuciones [`push`](https://github.com/adrianpascualdev/DCU/actions/runs/46545878490) y [`pull_request` de la PR #11](https://github.com/adrianpascualdev/DCU/actions/runs/46545884486) para `df037e1` concluyeron correctamente. Resumen por ejecución: **187 detectadas, 185 aprobadas, 0 fallidas y 2 omitidas**. |
+
+La CI ejecutó Chromium con `G1_RUN_SELECTOR_E2E=1`, sin proveedor OAuth
+externo ni `/me` autenticado. Por eso se omitieron `AuthorizationFlowSpecs`
+(requiere el proveedor externo) y `PerformanceTests` (requiere `/me` con
+autenticación real). La ejecución integrada con DEV2 de la sección siguiente
+fue local y temporal. Sigue pendiente la ejecución programada en otro navegador.
 
 ### Ejecuciones locales
 
@@ -136,5 +153,7 @@ US1 queda verificada de forma aislada. No se inicia US2.
 
 El build Release terminó con 0 avisos y 0 errores. En el modo con DEV2 se
 ejecutaron 169 casos de contrato, 7 de compatibilidad y 10 E2E con éxito.
-**T057 queda abierta** hasta disponer de todas las operaciones, el recorrido
-Playwright completo, la comprobación accesible manual y la evidencia de CI.
+**T057 queda abierta** hasta completar la cobertura contractual, el recorrido
+Playwright y la revisión accesible de las páginas de error del host, y contar
+con la ejecución programada en otro navegador. T053 sigue pendiente del
+recorrido completo y T061, de un `/me` autenticado que permita medir el p95.
