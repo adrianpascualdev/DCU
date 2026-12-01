@@ -157,3 +157,20 @@ ejecutaron 169 casos de contrato, 7 de compatibilidad y 10 E2E con éxito.
 Playwright y la revisión accesible de las páginas de error del host, y contar
 con la ejecución programada en otro navegador. T053 sigue pendiente del
 recorrido completo y T061, de un `/me` autenticado que permita medir el p95.
+
+## 7. Auditoría de idioma y recursos (T062)
+
+| Ámbito | Evidencia |
+| --- | --- |
+| .NET | [`IdentityMessages.resx`](../../src/G1.Identity.Mock/Resources/IdentityMessages.resx) contiene claves en inglés y mensajes en castellano. El recurso está asociado al proyecto y lo consumen `ErrorCatalog` y la validación de configuración. No se modificó. |
+| React | `App.tsx` y `PersonaSelector.tsx` consumen [`SelectorMessages.resx`](../../src/G1.Identity.Mock.Ui/src/localization/SelectorMessages.resx), importado por Vite. El catálogo contiene 18 claves en inglés y textos en castellano, incluidos anuncios y confirmación con el nombre de la persona. Las claves y los campos del formulario se conservan. `index.html` mantiene el título en castellano y `lang="es"`. |
+| Pruebas | `SelectorMessageSpecs` comprueba en Chromium el consumo del catálogo, la interpolación como texto y el rechazo de claves ausentes o duplicadas, valores vacíos y ausencia del marcador de nombre. El usuario recibe un aviso en castellano; el diagnóstico queda en la consola. `AccessibilitySpecs` y `TokenStorageSpecs` cubren la regresión del selector y su entrega al host. |
+
+En Release, con `G1_RUN_SELECTOR_E2E=1`, se detectaron 15 pruebas E2E:
+14 aprobadas, 0 fallidas y 1 omitida (`AuthorizationFlowSpecs`, sin proveedor
+externo). Pasaron los cinco casos del catálogo, los cuatro de accesibilidad y
+los cuatro de almacenamiento. `typecheck` y el build de la UI también pasaron.
+La regresión de contrato registró 169 aprobadas, 0 fallidas y 1 omitida
+(`PerformanceTests`, sin `/me` autenticado). Esta evidencia cubre el idioma y
+el consumo de recursos de DEV5; no sustituye la revisión contractual de DEV1
+de la guía y el CHANGELOG.

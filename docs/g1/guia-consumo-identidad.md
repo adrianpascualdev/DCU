@@ -5,11 +5,12 @@ Equipaciones). La fuente normativa es [OpenAPI 3.1, versión `1.0.0`][openapi].
 Consulta las [reglas del contrato][contrato] y su [CHANGELOG][changelog].
 
 **Estado de la rama:** el host publica Swagger y el documento OpenAPI, y
-registra sesiones, logout de la API y catálogos. Todavía no registra el
-proveedor OIDC, `/me`, consultas de usuarios ni los endpoints de fixtures. Las
-pruebas de sesiones no acreditan la integración con OpenIddict. Puedes generar
-el cliente ya; el recorrido autenticado de esta guía describe el resultado
-esperado una vez integrada la fase A. Véase la [matriz de pruebas][cobertura].
+registra sesiones, logout de la API y catálogos. Dispone del montaje del
+selector y su POST; el arranque normal aún no registra el proveedor OIDC,
+la persistencia ni los endpoints de fixtures. `/me` y las consultas de
+usuarios no están implementados. Puedes generar el cliente ya; consulta la
+[matriz de pruebas][cobertura] y la [validación de fase A][validacion] para
+distinguir la cobertura de esta rama de las pruebas temporales con DEV2.
 
 ## Arranque local
 
@@ -23,8 +24,11 @@ dotnet run --project src/G1.Identity.Mock --launch-profile Development
 Abre [Swagger UI en local](https://localhost:7180/swagger) o consulta el
 [documento del host](https://localhost:7180/openapi/v1.json). Ambos se sirven
 solo en `Development` y `Testing`. Usa HTTPS con un certificado de desarrollo
-de confianza para probar OIDC y cookies. El [quickstart][quickstart] detalla
-el build de la UI; aún falta servirla desde el host y conectarla a OIDC.
+de confianza para probar OIDC y cookies. Genera el build de la UI antes de
+compilar el host, como indica el [README del selector][selector]. Sus assets
+se sirven en `/identity-ui` y el documento con contexto, en
+`/identity/select-persona`. El recorrido completo requiere integrar OIDC y
+registrar el listado de personas en el arranque.
 
 Usa solo datos ficticios. La persistencia en memoria aprobada para el alcance
 académico es volátil y los datos se pierden al reiniciar ([ADR-0002][adr2]).
@@ -67,7 +71,7 @@ OIDC, y no verifican por sí solos el JSON recibido.
 | --- | --- |
 | Emisor local | `https://localhost:7180` |
 | Descubrimiento | `GET /.well-known/openid-configuration`; comprueba que `issuer` coincida con el configurado y usa los endpoints y `jwks_uri` anunciados. |
-| Cliente del quickstart | `cli_mock_spa`, cliente público de prueba previsto; su registro en el proveedor está pendiente en esta rama. |
+| Cliente del [quickstart][quickstart] | `cli_mock_spa`, cliente público registrado por el proveedor de DEV2 en el entorno temporal; no se registra en el arranque normal de esta rama. |
 | URI de retorno del quickstart | `https://localhost:3000/callback`, para el ejemplo local; la URI usada debe coincidir exactamente con la registrada para el cliente. |
 | Scopes | `openid profile email identity.api` para el ejemplo; añade `offline_access` si necesitas refresh. Son los scopes de G1, no permisos de otros módulos. |
 | Flujo | `response_type=code` y `code_challenge_method=S256`; v1 no admite `plain`, flujo implícito, password grant ni `client_credentials` para identidad de usuario. |
@@ -77,10 +81,14 @@ OIDC, y no verifican por sí solos el JSON recibido.
    `BASE64URL(SHA256(code_verifier))` sin relleno; el verifier tiene de 43 a
    128 caracteres. Conserva el verifier, `state` y `nonce` solo durante la
    transacción en el cliente OIDC.
-2. Si no hay sesión, el contrato prevé la selección de persona. En
-   `Development`/`Testing`, `mock_persona` permite automatizar la selección;
-   no emite tokens. Al recibir el retorno en la URI registrada, comprueba el
-   `state` antes de usar el código. Si no coincide o hay error, aborta.
+2. Si no hay sesión, DEV2 redirige primero a `/connect/authorize` con la
+   referencia de autorización cacheada y luego al selector. Al elegir una
+   persona, el navegador envía un POST nativo con el contexto y antiforgery;
+   el servidor responde `303` a la autorización cacheada y esta continúa al
+   callback registrado. El contrato también prevé `mock_persona` en
+   desarrollo para automatización; la prueba con React usó el selector.
+   Comprueba `state` en el callback antes de usar el código. Si no coincide
+   o hay error, aborta.
 3. Canjea el código una sola vez en `POST /connect/token` como
    `application/x-www-form-urlencoded`, con `grant_type=authorization_code`,
    `client_id`, `code`, la misma `redirect_uri` y `code_verifier`. El cliente
@@ -102,81 +110,20 @@ explícitamente autorizada. La matriz definitiva sigue abierta en
 `Secure`, `SameSite=Lax`); las escrituras con cookie requieren antiforgery.
 El ejemplo Bearer no decide BFF frente a SPA ([D-001][d001]).
 
-### Prueba local de `/me` cuando se integre el proveedor
+### Flujo verificado y aceptación pendiente de `/me`
 
-Con el host en ejecución, guarda este ejemplo como `g1-probar-me.mjs` fuera
-del repositorio y ejecútalo con `node --use-system-ca g1-probar-me.mjs`
-(Node.js 24 y certificado local de confianza). Usa el cliente y la URI del
-quickstart una vez registrados; la prueba automatiza la persona `coach.ana`,
-sin seguir la redirección ni guardar o mostrar tokens. Comprueba el canje
-y la respuesta HTTP; no sustituye la validación de ambos JWT con una
-biblioteca OIDC.
+La [prueba con el proveedor de DEV2][e2e] recorrió en Chromium la autorización
+cacheada, el POST nativo, el callback y el canje PKCE S256 (`200`). El
+proveedor y el callback compartían `https://localhost:3000` en ese entorno
+temporal. Con el proveedor en el puerto `7180` y el callback en el `3000`,
+Chromium bloqueó la navegación al callback por la política del selector
+(`form-action 'self'`).
 
-```javascript
-import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
-
-const issuer = 'https://localhost:7180';
-const clientId = 'cli_mock_spa';
-const redirectUri = 'https://localhost:3000/callback';
-const state = randomBytes(16).toString('hex');
-const nonce = randomBytes(16).toString('hex');
-const verifier = randomBytes(32).toString('base64url');
-const challenge = createHash('sha256').update(verifier).digest('base64url');
-
-const authorize = new URL('/connect/authorize', issuer);
-authorize.search = new URLSearchParams({
-    response_type: 'code',
-    client_id: clientId,
-    redirect_uri: redirectUri,
-    scope: 'openid profile email identity.api',
-    state,
-    nonce,
-    code_challenge: challenge,
-    code_challenge_method: 'S256',
-    mock_persona: 'coach.ana',
-}).toString();
-const authorization = await fetch(authorize, { redirect: 'manual' });
-assert.equal(authorization.status, 302, 'Se esperaba la redirección de autorización');
-const location = authorization.headers.get('location');
-assert(location, 'Falta la cabecera Location');
-const callback = new URL(location, issuer);
-assert(callback.origin + callback.pathname === redirectUri, 'El retorno no es el registrado');
-assert(callback.searchParams.get('state') === state, 'El state no coincide');
-assert(!callback.searchParams.has('error'), 'La autorización devolvió un error');
-const code = callback.searchParams.get('code');
-assert(code, 'Falta el código de autorización');
-
-const exchange = await fetch(new URL('/connect/token', issuer), {
-    method: 'POST',
-    redirect: 'error',
-    body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        code,
-        code_verifier: verifier,
-    }),
-});
-assert.equal(exchange.status, 200, 'Falló el canje de código');
-const tokens = await exchange.json();
-assert(typeof tokens.access_token === 'string' && tokens.access_token, 'Falta el access token');
-
-const response = await fetch(new URL('/api/v1/identity/me', issuer), {
-    redirect: 'error',
-    headers: { Authorization: `Bearer ${tokens.access_token}` },
-});
-assert.equal(response.status, 200, 'No se obtuvo un 200 de /me');
-assert.equal(response.headers.get('cache-control'), 'no-store');
-const identity = await response.json();
-assert(typeof identity.userId === 'string' && identity.userId, 'Falta userId');
-assert(identity.roles.includes('coach'), 'La persona no tiene el rol esperado');
-console.log('GET /api/v1/identity/me: 200');
-```
-
-Para comprobar el descubrimiento, `userinfo`, el refresh y las respuestas
-negativas, usa los escenarios del [quickstart][quickstart]. No registres los
-códigos, tokens ni secretos durante las pruebas.
+`GET /api/v1/identity/me` devolvió `404` con un Bearer real.
+`/connect/userinfo` respondió correctamente, pero es una operación distinta.
+Cuando se publique `/me`, usa el cliente del ejemplo anterior con un access
+token vigente del mismo proveedor. Para SC-001, registra el `200` autenticado
+desde un clon en 15 minutos o menos. No registres códigos, tokens ni secretos.
 
 ## Identidad, permisos y contacto
 
@@ -265,8 +212,10 @@ credenciales si corresponde, las URI registradas y las claves públicas de
 confianza obtenidas por descubrimiento/JWKS. No fijes una clave efímera en el
 código ni heredes la audiencia del mock para otro despliegue. Repite las
 pruebas de identidad, permisos, errores y rechazo de credenciales fuera de
-la configuración esperada. La prueba de sustitución por configuración
-(T072/SC-003) está pendiente; el servidor real no forma parte de fase A.
+la configuración esperada. La prueba de humo aislada de T072 pasó: el
+consumidor de prueba cambió de emisor, cliente y firma sin cambiar su
+código de negocio, con discovery y JWKS controlados. La sustitución de un
+proveedor desplegado por el servidor definitivo sigue sin verificarse.
 
 ## Validación pendiente
 
@@ -283,6 +232,9 @@ la configuración esperada. La prueba de sustitución por configuración
 [cobertura]: ../../tests/G1.Identity.ContractTests/README.md
 [adr2]: ../decisions/ADR-0002-inmemory-persistencia-academica.md
 [quickstart]: ../../specs/001-g1-identidad-contrato-mock/quickstart.md
+[selector]: ../../src/G1.Identity.Mock.Ui/README.md
+[e2e]: ../../tests/G1.Identity.E2E/README.md#flujo-oauth-con-proveedor-externo-t053t070
+[validacion]: validacion-fase-a.md
 [spec]: ../../specs/001-g1-identidad-contrato-mock/spec.md#55-superficie-del-contrato
 [d001]: ../decisions/pending-decisions.md#d-001-bff-con-cookies-o-spa-pública-con-tokens
 [d003]: ../decisions/pending-decisions.md#d-003-ámbitos-de-rol-y-propiedad-de-los-ámbitos

@@ -14,24 +14,33 @@ personas de OpenAPI para probar la selección con teclado, sin backend. La acci�
 «Probar selección» confirma el nombre elegido; no inicia sesión. El ejemplo no
 se incluye en `dist/`.
 
-## Integración pendiente
+## Ejecución en el host
 
-- **DEV1 (T030):** publicar `dist/` en el host del mock, solo en
-  `Development`/`Testing`. Los assets usan rutas relativas; si se sirve bajo un
-  subdirectorio, servir la página con la barra final o alinear la base de Vite
-  con la ruta que se acuerde.
-- **DEV2 (T028):** acordar con DEV1 cómo se entrega al selector una autorización
-  en curso y cómo se reanuda `/connect/authorize` manteniendo la petición
-  original. `App` acepta el callback `onContinueAuthorization(personaKey)`, que
-  debe aportar el adaptador de integración. Recibe solo la clave publicada por
-  el mock; no recibe ni construye URLs, parámetros OAuth, códigos o tokens. Por
-  ahora el build no conecta el callback y oculta la acción de continuar.
-- **DEV3 (T048):** el build obtiene las personas del `GET
-  /api/v1/identity/mock/personas` del mismo origen. Solicita la primera página
-  con el máximo contractual (100), suficiente para las 15 personas de fase A,
-  y solo muestra el nombre y usa la clave. Hasta que se integre el endpoint, el
-  build puede mostrar el estado de error al servirse sin el host.
+Genera `dist` antes de compilar el host de G1 para que su build copie los
+archivos a `wwwroot/selector`. Desde la raíz también puedes ejecutar
+[`scripts/build-selector.sh`](../../scripts/build-selector.sh).
+En `Development` y `Testing`, el host monta el documento en
+`/identity/select-persona` y los assets en `/identity-ui`.
 
-La UI no canjea códigos ni almacena tokens. El selector es una página aislada
-del mock; usa componentes Bootstrap y tokens locales mientras no esté
-disponible `myadmon-theme`.
+El build consulta `GET /api/v1/identity/mock/personas` del mismo origen.
+Solicita la primera página con el máximo contractual (100), suficiente para
+las 15 personas de fase A. Muestra el nombre y usa la clave. Si recibe el
+contexto del host en `#root`, habilita **Continuar** y envía un formulario
+nativo a `POST /identity/select-persona`. El host reanuda `/connect/authorize`
+mediante un `303`. El build aislado, sin ese contexto, oculta la acción.
+
+El arranque normal de esta rama aún no registra el proveedor OAuth, la
+persistencia ni el listado de personas. El montaje y el POST se comprobaron
+con el arnés del host; el recorrido OAuth con el proveedor de DEV2 se probó
+por separado en un entorno temporal. Véase el [README E2E](../../tests/G1.Identity.E2E/README.md#flujo-oauth-con-proveedor-externo-t053t070).
+
+La UI no canjea códigos ni almacena tokens. Usa componentes Bootstrap y
+tokens visuales locales mientras no esté disponible `myadmon-theme`.
+
+## Textos del selector
+
+Los componentes consumen el catálogo en castellano
+[`SelectorMessages.resx`](src/localization/SelectorMessages.resx). Vite
+lo incluye como texto en el build. El arranque valida el catálogo y, si
+es inválido, muestra un aviso en castellano y deja el diagnóstico en la
+consola del navegador.

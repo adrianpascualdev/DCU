@@ -1,8 +1,10 @@
 import { useActionState, useRef, useState } from 'react';
+import type { SelectorMessages } from '../localization/selectorMessages';
 import type { PersonaOption } from '../personas';
 import styles from '../styles/selector.module.css';
 
 interface PersonaSelectorProps {
+    messages: SelectorMessages;
     personas: readonly PersonaOption[];
     preview: boolean;
     onContinueAuthorization?: (personaKey: string) => void | Promise<void>;
@@ -15,7 +17,7 @@ interface SelectionResult {
     continuing?: boolean;
 }
 
-export function PersonaSelector({ personas, preview, onContinueAuthorization }: PersonaSelectorProps) {
+export function PersonaSelector({ messages, personas, preview, onContinueAuthorization }: PersonaSelectorProps) {
     const [personaKey, setPersonaKey] = useState('');
     const navigationStarted = useRef(false);
     const [result, submitSelection, isPending] = useActionState(handleSelection, null);
@@ -33,11 +35,14 @@ export function PersonaSelector({ personas, preview, onContinueAuthorization }: 
 
         const selected = personas.find((persona) => persona.key === formData.get('persona'));
         if (!selected) {
-            return { personaKey, error: 'Elige una persona de la lista.' };
+            return { personaKey, error: messages.invalidSelection };
         }
 
         if (preview) {
-            return { personaKey: selected.key, success: `Selección de prueba: ${selected.displayName}.` };
+            return {
+                personaKey: selected.key,
+                success: messages.previewConfirmation.replace('{name}', () => selected.displayName),
+            };
         }
 
         if (!onContinueAuthorization) {
@@ -50,7 +55,7 @@ export function PersonaSelector({ personas, preview, onContinueAuthorization }: 
             return { personaKey: selected.key, continuing: true };
         } catch {
             navigationStarted.current = false;
-            return { personaKey: selected.key, error: 'No se pudo iniciar el envío de la selección. Vuelve a intentarlo.' };
+            return { personaKey: selected.key, error: messages.submissionError };
         }
     }
 
@@ -65,7 +70,7 @@ export function PersonaSelector({ personas, preview, onContinueAuthorization }: 
             }}
         >
             <div>
-                <label className={`form-label ${styles.label}`} htmlFor="persona">Persona de prueba (campo obligatorio)</label>
+                <label className={`form-label ${styles.label}`} htmlFor="persona">{messages.personaLabel}</label>
                 <select
                     className={`form-select ${styles.select}`}
                     id="persona"
@@ -75,15 +80,15 @@ export function PersonaSelector({ personas, preview, onContinueAuthorization }: 
                     aria-describedby="persona-help"
                     required
                 >
-                    <option value="" disabled>Elige una persona</option>
+                    <option value="" disabled>{messages.personaPrompt}</option>
                     {personas.map((persona) => (
                         <option key={persona.key} value={persona.key}>{persona.displayName}</option>
                     ))}
                 </select>
             </div>
             <p id="persona-help" className={styles.help}>
-                {!canContinue && 'Todavía no puedes continuar con la autorización desde este selector.'}
-                {canContinue && (preview ? 'Confirma la selección para probar el formulario.' : 'Confirma para continuar con la autorización.')}
+                {!canContinue && messages.continuationUnavailable}
+                {canContinue && (preview ? messages.previewHelp : messages.authorizationHelp)}
             </p>
             {canContinue && (
                 <button
@@ -91,11 +96,11 @@ export function PersonaSelector({ personas, preview, onContinueAuthorization }: 
                     type="submit"
                     aria-disabled={isSubmitting}
                 >
-                    {preview ? 'Probar selección' : 'Continuar'}
+                    {preview ? messages.previewAction : messages.continueAction}
                 </button>
             )}
             <div role="status">
-                {isSubmitting && <p>Procesando la selección…</p>}
+                {isSubmitting && <p>{messages.submittingSelection}</p>}
                 {!isSubmitting && currentResult?.success && <p>{currentResult.success}</p>}
             </div>
             <div role="alert">

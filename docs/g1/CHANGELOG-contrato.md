@@ -22,9 +22,11 @@ operaciones estén disponibles en el host.
 En la rama revisada, Swagger/OpenAPI, sesiones/logout de API y catálogos ya
 están registrados en el host. La [matriz de cobertura][cobertura] detalla qué
 falta para el recorrido autenticado y la validación de las operaciones. La
-versión no incluye servidor OAuth real, registro o verificación reales,
-recuperación, 2FA, administración de usuarios, introspección ni contacto de
-terceros.
+[validación de fase A][validacion] recoge el flujo con el proveedor OAuth del
+mock de DEV2 en un entorno temporal, sin incorporarlo a esta rama. Esta
+versión no incluye el servidor OAuth definitivo, registro o verificación
+reales, recuperación, 2FA, administración de usuarios, introspección ni
+contacto de terceros.
 
 ### Estado de las decisiones
 
@@ -53,8 +55,8 @@ adicionales ni navegación común.
    curso como mínimo recomendado; la ventana definitiva sigue abierta en
    [D-014][d014]. Esta entrada no anuncia una `v2` ni una retirada de `v1`.
 4. Valida OpenAPI 3.1, ejecuta las pruebas de contrato y compara con
-   `oasdiff`. La puerta de CI está prevista para detectar rupturas no
-   versionadas. Actualiza el README del contrato, la [guía de consumo][guia],
+   `oasdiff`. CI ejecuta `oasdiff` contra la rama común para detectar cambios
+   incompatibles. Actualiza el README del contrato, la [guía de consumo][guia],
    este historial y los ejemplos según el cambio.
 
 **Revisión pendiente:** DEV1 debe confirmar la exactitud contractual de la
@@ -68,3 +70,4 @@ entrada `1.0.0` y de la política de versionado (T063/FR-050).
 [adr2]: ../decisions/ADR-0002-inmemory-persistencia-academica.md
 [d014]: ../decisions/pending-decisions.md#d-014-política-de-deprecación-de-versiones
 [guia]: guia-consumo-identidad.md
+[validacion]: validacion-fase-a.md

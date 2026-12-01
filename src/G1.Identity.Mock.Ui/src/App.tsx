@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PersonaSelector } from './components/PersonaSelector';
+import type { SelectorMessages } from './localization/selectorMessages';
 import type { LoadPersonas, PersonaOption } from './personas';
 import styles from './styles/selector.module.css';
 
@@ -9,12 +10,13 @@ type PersonaListState =
     | { status: 'loaded'; personas: readonly PersonaOption[] };
 
 interface AppProps {
+    messages: SelectorMessages;
     loadPersonas: LoadPersonas;
     preview?: boolean;
     onContinueAuthorization?: (personaKey: string) => void | Promise<void>;
 }
 
-export function App({ loadPersonas, preview = false, onContinueAuthorization }: AppProps) {
+export function App({ messages, loadPersonas, preview = false, onContinueAuthorization }: AppProps) {
     const [list, setList] = useState<PersonaListState>({ status: 'loading' });
     const [attempt, setAttempt] = useState(0);
     const headingRef = useRef<HTMLHeadingElement>(null);
@@ -54,34 +56,34 @@ export function App({ loadPersonas, preview = false, onContinueAuthorization }: 
                     <section className={`card ${styles.panel}`} aria-labelledby="selector-title">
                         <div className={`card-body ${styles.content}`}>
                             <header>
-                                <h1 id="selector-title" ref={headingRef} tabIndex={-1}>Selector de personas de prueba</h1>
+                                <h1 id="selector-title" ref={headingRef} tabIndex={-1}>{messages.heading}</h1>
                                 <p className={`alert alert-warning ${styles.notice}`}>
-                                    Los datos son ficticios y se pierden al reiniciar el servicio.
-                                    No introduzcas datos reales.
+                                    {messages.fictionalDataNotice}
                                 </p>
                             </header>
 
-                            {preview && <p>Vista de desarrollo: puedes probar la selección sin iniciar sesión.</p>}
+                            {preview && <p>{messages.previewNotice}</p>}
 
                             <div role="status">
-                                {list.status === 'loading' && <p>Cargando personas de prueba…</p>}
-                                {isEmpty && <p>No hay personas de prueba disponibles.</p>}
+                                {list.status === 'loading' && <p>{messages.loadingPersonas}</p>}
+                                {isEmpty && <p>{messages.emptyPersonas}</p>}
                             </div>
                             <div role="alert">
                                 {list.status === 'error' && (
                                     <p className={`alert alert-danger ${styles.error}`}>
-                                        No se pudo cargar la lista de personas de prueba. Vuelve a intentarlo.
+                                        {messages.loadError}
                                     </p>
                                 )}
                             </div>
 
                             {(isEmpty || list.status === 'error') && (
                                 <button className={`btn btn-secondary ${styles.secondaryButton}`} type="button" onClick={handleRetry}>
-                                    Volver a cargar la lista
+                                    {messages.retryLoad}
                                 </button>
                             )}
                             {list.status === 'loaded' && !isEmpty && (
                                 <PersonaSelector
+                                    messages={messages}
                                     personas={list.personas}
                                     preview={preview}
                                     onContinueAuthorization={onContinueAuthorization}
