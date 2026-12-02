@@ -4,25 +4,25 @@ Matriz de las 19 operaciones declaradas en `contracts/openapi.v1.yaml`. Una oper
 
 | Operación | Responsable | Éxito | Error | Estado local |
 | --- | --- | --- | --- | --- |
-| `getOpenIdConfiguration` | DEV2 | Pendiente | Pendiente | Bloqueada por implementación OIDC |
-| `getJsonWebKeySet` | DEV2 | Pendiente | Pendiente | Bloqueada por implementación OIDC |
-| `authorize` | DEV2 | Pendiente | Pendiente | Bloqueada por implementación OIDC |
-| `exchangeToken` | DEV2 | Pendiente | Pendiente | Bloqueada por implementación OIDC |
-| `getUserInfo` | DEV2/DEV3 | Pendiente | Pendiente | Bloqueada por OIDC y fixtures |
-| `revokeToken` | DEV2 | Pendiente | Pendiente | Bloqueada por implementación OIDC |
-| `logoutOidc` GET | DEV2 | Pendiente | Pendiente | Bloqueada por implementación OIDC |
-| `logoutOidcPost` POST | DEV2 | Pendiente | Pendiente | Bloqueada por implementación OIDC |
-| `getCurrentIdentity` | DEV3 | Pendiente | Pendiente | Bloqueada por `/me` y fixtures |
-| `getUserSummary` | DEV3/DEV4 | Pendiente | Parcial en `AuthorizationTests` | Falta endpoint DEV3 |
-| `lookupUsers` | DEV3/DEV4 | Pendiente | Parcial en `AuthorizationTests` | Falta endpoint DEV3 |
-| `listSessions` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI de PR #16; integración OIDC pendiente |
-| `revokeSession` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 y 404 + esquema | Validada en CI de PR #16; revocación OpenIddict pendiente |
-| `revokeAllSessions` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 + esquema | Validada en CI de PR #16; revocación OpenIddict pendiente |
-| `logoutCurrentSession` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 + esquema | Validada en CI de PR #16; logout OIDC pendiente |
-| `listRoles` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI de PR #16 |
-| `listPermissions` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI de PR #16 |
-| `listMockPersonas` | DEV3 | HTTP 200 + esquema | HTTP 404 + esquema | Pruebas de DEV3 integradas; CI de PR #16 en verde |
-| `resetMock` | DEV3 | HTTP 204 sin cuerpo | HTTP 404 + esquema | Pruebas de DEV3 integradas; CI de PR #16 en verde |
+| `getOpenIdConfiguration` | DEV2 | Pendiente en la rama común | Pendiente en la rama común | Implementada en la PR borrador #17; falta integración y validación contractual |
+| `getJsonWebKeySet` | DEV2 | Pendiente en la rama común | Pendiente en la rama común | Implementada en la PR borrador #17; falta integración y validación contractual |
+| `authorize` | DEV2 | Pendiente en la rama común | Pendiente en la rama común | Implementada en la PR borrador #17; falta integración y validación contractual |
+| `exchangeToken` | DEV2 | Pendiente en la rama común | Pendiente en la rama común | Implementada en la PR borrador #17; falta integración y validación contractual |
+| `getUserInfo` | DEV2/DEV3 | Pendiente en la rama común | Pendiente en la rama común | Implementada en la PR borrador #17; falta integración y validación contractual |
+| `revokeToken` | DEV2 | Pendiente en la rama común | Pendiente en la rama común | Implementada en la PR borrador #17; falta integración y validación contractual |
+| `logoutOidc` GET | DEV2 | Pendiente en la rama común | Pendiente en la rama común | Logout con hint en la PR borrador #17; sin hint pendiente |
+| `logoutOidcPost` POST | DEV2 | Pendiente en la rama común | Pendiente en la rama común | Logout con hint en la PR borrador #17; sin hint pendiente |
+| `getCurrentIdentity` | DEV3 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en `IdentityEndpointsTests`; falta comprobar Bearer real de DEV2 |
+| `getUserSummary` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 401, 403 y 404 + esquema | Validada en `IdentityEndpointsTests`; falta comprobar Bearer real de DEV2 |
+| `lookupUsers` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 400, 401 y 403 + esquema | Validada en `IdentityEndpointsTests`; falta comprobar Bearer real de DEV2 |
+| `listSessions` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI; integración OIDC pendiente |
+| `revokeSession` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 y 404 + esquema | Validada en CI; revocación OpenIddict pendiente |
+| `revokeAllSessions` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 + esquema | Validada en CI; revocación OpenIddict pendiente |
+| `logoutCurrentSession` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 + esquema | Validada en CI; logout OIDC pendiente |
+| `listRoles` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI |
+| `listPermissions` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI |
+| `listMockPersonas` | DEV3 | HTTP 200 + esquema | HTTP 404 + esquema | Pruebas de DEV3 integradas y CI en verde |
+| `resetMock` | DEV3 | HTTP 204 sin cuerpo | HTTP 404 + esquema | Pruebas de DEV3 integradas y CI en verde |
 
 ## Respuestas sin cuerpo
 
@@ -35,7 +35,7 @@ El contrato ya incluye `x-success-example` con cuerpo `null` para:
 
 ## Cobertura transversal disponible
 
-`ContractResponseAssertions` compara respuestas HTTP de sesiones y catálogos con los esquemas del OpenAPI normativo, incluidos éxito y error. La PR #16 pasó ambas comprobaciones de GitHub; cualquier cambio posterior todavía necesita CI tras publicarse.
+`ContractResponseAssertions` compara respuestas HTTP de sesiones, catálogos e identidad con los esquemas del OpenAPI normativo, incluidos éxito y error. Las PR #16, #18, #21 y #22 pasaron la CI. Las operaciones OIDC siguen pendientes de integración y de pruebas de contrato completas.
 
 Pendiente de revisar con DEV1: `GET /sessions` devuelve 400 ante paginación inválida, pero el contrato no enumera esa respuesta. Los catálogos devuelven 304 con `If-None-Match`, también sin respuesta explícita en el contrato. No se cambia el OpenAPI desde DEV4.
 
