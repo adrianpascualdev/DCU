@@ -10,7 +10,8 @@ namespace G1.Identity.Mock.Auth
     {
         public async ValueTask HandleAsync(OpenIddictServerEvents.ValidateEndSessionRequestContext context)
         {
-            if (!string.IsNullOrWhiteSpace(context.Request.IdTokenHint))
+            if (!string.IsNullOrWhiteSpace(context.Request.IdTokenHint)
+    || !string.IsNullOrWhiteSpace(context.Request.RequestUri))
             {
                 return;
             }

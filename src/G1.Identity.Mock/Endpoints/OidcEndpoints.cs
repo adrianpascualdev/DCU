@@ -197,26 +197,50 @@ namespace G1.Identity.Mock.Endpoints
                 return TypedResults.BadRequest();
             }
 
-            if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(browserId))
+            var hint = context.Items[RestoreLogoutConfirmationRequestHandler.ValidatedHintSubjectItem]
+                as RestoreLogoutConfirmationRequestHandler.ValidatedLogoutHint;
+            var hintSubject = hint?.Subject;
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                userId = hintSubject;
+            }
+            else if (!string.IsNullOrWhiteSpace(hintSubject)
+                && !string.Equals(userId, hintSubject, StringComparison.Ordinal))
             {
                 return TypedResults.BadRequest();
             }
 
-            var clientId = request.ClientId;
-            var sessionsForBrowser = sessions.ListActiveForBrowser(userId, browserId)
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                return TypedResults.BadRequest();
+            }
+
+            var clientId = request.ClientId ?? hint?.ClientId;
+            if (hint is not null && !string.Equals(clientId, hint.ClientId, StringComparison.Ordinal))
+            {
+                return TypedResults.BadRequest();
+            }
+            var sessionsForBrowser = string.IsNullOrWhiteSpace(browserId)
+                ? sessions.ListActive(userId)
+                : sessions.ListActiveForBrowser(userId, browserId);
+            sessionsForBrowser = sessionsForBrowser
                 .Where(session => string.IsNullOrWhiteSpace(clientId)
                     || string.Equals(session.ClientId, clientId, StringComparison.Ordinal))
                 .ToArray();
-            if (sessionsForBrowser.Length == 0)
+            if (sessionsForBrowser.Count == 0)
             {
                 return TypedResults.BadRequest();
             }
 
-            var selectedSessionId = sessionsForBrowser.Length == 1
+            var selectedSessionId = hint?.SessionId ?? (sessionsForBrowser.Count == 1
                 ? sessionsForBrowser[0].SessionId
-                : context.Request.Query[LogoutSessionIdField].ToString();
+                : context.Request.Query[LogoutSessionIdField].ToString());
             if (string.IsNullOrWhiteSpace(selectedSessionId)
-                || !sessions.IsSessionOwnedByBrowser(userId, browserId, selectedSessionId))
+                || (hint is null && (string.IsNullOrWhiteSpace(browserId)
+                    || !sessions.IsSessionOwnedByBrowser(userId, browserId, selectedSessionId)))
+                || (hint is not null && !sessionsForBrowser.Any(session =>
+                    string.Equals(session.SessionId, selectedSessionId, StringComparison.Ordinal)
+                    && string.Equals(session.ClientId, hint.ClientId, StringComparison.Ordinal))))
             {
                 return TypedResults.BadRequest();
             }
@@ -225,8 +249,10 @@ namespace G1.Identity.Mock.Endpoints
             var confirmationId = confirmations.Create(
                 userId,
                 browserId,
-                request,
-                sessionsForBrowser.Select(static session => session.SessionId).ToArray());
+                CreateLogoutRequest(request, clientId),
+                sessionsForBrowser.Select(static session => session.SessionId).ToArray(),
+                hint,
+                context);
             var fields = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 [LogoutSessionIdField] = selectedSessionId,
@@ -250,28 +276,77 @@ namespace G1.Identity.Mock.Endpoints
             }
 
             if (context.Items[RestoreLogoutConfirmationRequestHandler.PendingConfirmationItem]
-                    is not RestoreLogoutConfirmationRequestHandler.PendingLogoutConfirmation pending
-                || !confirmations.TryConsume(
-                    pending.ConfirmationId,
-                    pending.UserId,
-                    pending.BrowserId,
-                    pending.SessionId,
-                    out var clientId)
-                || !string.Equals(clientId, pending.ClientId, StringComparison.Ordinal)
-                || (clientId is not null
-                    && !sessions.ListActiveForBrowser(pending.UserId, pending.BrowserId).Any(session =>
-                        string.Equals(session.SessionId, pending.SessionId, StringComparison.Ordinal)
-                        && string.Equals(session.ClientId, clientId, StringComparison.Ordinal)))
-                || !sessions.IsSessionOwnedByBrowser(pending.UserId, pending.BrowserId, pending.SessionId))
+        is not RestoreLogoutConfirmationRequestHandler.PendingLogoutConfirmation pending)
             {
                 return TypedResults.BadRequest();
             }
 
-            if (sessions.RevokeForBrowser(
+            var currentHint =
+                context.Items[RestoreLogoutConfirmationRequestHandler.ValidatedHintSubjectItem]
+                    as RestoreLogoutConfirmationRequestHandler.ValidatedLogoutHint;
+
+            if (!string.IsNullOrWhiteSpace(request.IdTokenHint)
+                && currentHint is null)
+            {
+                return TypedResults.BadRequest();
+            }
+
+            if (string.IsNullOrWhiteSpace(pending.UserId))
+            {
+                if (currentHint is null || pending.BrowserId is not null)
+                {
+                    return TypedResults.BadRequest();
+                }
+
+                pending = pending with { UserId = currentHint.Subject };
+            }
+
+            if (currentHint is not null
+                && (!string.Equals(pending.UserId, currentHint.Subject, StringComparison.Ordinal)
+                    || !string.Equals(pending.SessionId, currentHint.SessionId, StringComparison.Ordinal)
+                    || !string.Equals(pending.ClientId, currentHint.ClientId, StringComparison.Ordinal)))
+            {
+                return TypedResults.BadRequest();
+            }
+
+            if (!confirmations.TryConsume(
+                                pending.ConfirmationId,
+                                pending.UserId,
+                                pending.BrowserId,
+                                pending.SessionId,
+                                context,
+                                out var clientId,
+                                out var validatedHint)
+                            || !string.Equals(clientId, pending.ClientId, StringComparison.Ordinal)
+                            || (pending.BrowserId is not null && clientId is not null
+                                && !sessions.ListActiveForBrowser(pending.UserId, pending.BrowserId).Any(session =>
+                                    string.Equals(session.SessionId, pending.SessionId, StringComparison.Ordinal)
+                                    && string.Equals(session.ClientId, clientId, StringComparison.Ordinal)))
+                            || (pending.BrowserId is not null && !sessions.IsSessionOwnedByBrowser(pending.UserId, pending.BrowserId, pending.SessionId)))
+            {
+                return TypedResults.BadRequest();
+            }
+
+            if (string.IsNullOrWhiteSpace(pending.BrowserId)
+                && (validatedHint is null
+                    || !string.Equals(validatedHint.Subject, pending.UserId, StringComparison.Ordinal)
+                    || !string.Equals(validatedHint.SessionId, pending.SessionId, StringComparison.Ordinal)
+                    || !string.Equals(validatedHint.ClientId, clientId, StringComparison.Ordinal)
+                    || !sessions.ListActive(pending.UserId).Any(session =>
+                        string.Equals(session.SessionId, validatedHint.SessionId, StringComparison.Ordinal)
+                        && string.Equals(session.ClientId, validatedHint.ClientId, StringComparison.Ordinal))))
+            {
+                return TypedResults.BadRequest();
+            }
+
+            var revoked = string.IsNullOrWhiteSpace(pending.BrowserId)
+                ? sessions.Revoke(pending.UserId, pending.SessionId, Constants.Sessions.LogoutReason)
+                : sessions.RevokeForBrowser(
                     pending.UserId,
                     pending.BrowserId,
                     pending.SessionId,
-                    Constants.Sessions.LogoutReason) != SessionMutationResult.Revoked)
+                    Constants.Sessions.LogoutReason);
+            if (revoked != SessionMutationResult.Revoked)
             {
                 return TypedResults.BadRequest();
             }
@@ -304,6 +379,17 @@ namespace G1.Identity.Mock.Endpoints
                 "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>Confirmar cierre de sesión</title></head><body><main><h1>Confirmar cierre de sesión</h1><p>Vas a cerrar la sesión seleccionada en este navegador.</p><form method=\"post\" action=\"/connect/logout\">",
                 inputs,
                 "<button type=\"submit\">Cerrar sesión</button></form></main></body></html>");
+        }
+
+        private static OpenIddictRequest CreateLogoutRequest(OpenIddictRequest request, string? clientId)
+        {
+            var parameters = new Dictionary<string, OpenIddictParameter>(request.GetParameters(), StringComparer.Ordinal);
+            if (!string.IsNullOrWhiteSpace(clientId) && string.IsNullOrWhiteSpace(request.ClientId))
+            {
+                parameters[OpenIddictConstants.Parameters.ClientId] = clientId;
+            }
+
+            return new OpenIddictRequest(parameters);
         }
 
         private static IResult ForbidOpenIddict()

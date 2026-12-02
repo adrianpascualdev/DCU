@@ -54,6 +54,28 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
+        public async Task LogoutWithValidHintWithoutCookieRevokesOnlyTheHintedSession()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken);
+            using var authenticatedClient = host.CreateClient();
+            using var secondClient = host.CreateClient();
+            var issued = await IssueTokensAsync(authenticatedClient, cancellationToken);
+            var second = await IssueTokensAsync(secondClient, cancellationToken);
+            using var anonymousClient = host.CreateClient();
+
+            using var confirmation = await StartLogoutAsync(anonymousClient, issued.IdToken, null, null, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+            var fields = ExtractFields(await confirmation.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal(HttpStatusCode.NoContent, (await CompleteLogoutAsync(anonymousClient, fields, cancellationToken)).StatusCode);
+
+            using var renewal = await RenewAsync(authenticatedClient, issued.RefreshToken, cancellationToken);
+            await AssertInvalidGrantAsync(renewal, cancellationToken);
+            using var secondRenewal = await RenewAsync(secondClient, second.RefreshToken, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, secondRenewal.StatusCode);
+        }
+
+        [Fact]
         public async Task LogoutRejectsMissingCookieAndHint()
         {
             var cancellationToken = TestContext.Current.CancellationToken;
@@ -160,7 +182,8 @@ namespace G1.Identity.ContractTests
 
             var location = initial.Headers.Location;
             initial.Dispose();
-            return await client.GetAsync(location, cancellationToken);
+            var cachedRequest = location.IsAbsoluteUri ? location : new Uri(client.BaseAddress!, location);
+            return await client.GetAsync(cachedRequest, cancellationToken);
         }
 
         private static Task<HttpResponseMessage> CompleteLogoutAsync(HttpClient client, IReadOnlyDictionary<string, string> fields, CancellationToken cancellationToken) =>

@@ -42,16 +42,21 @@ namespace Microsoft.Extensions.DependencyInjection
                      .RequireProofKeyForCodeExchange()
                      .EnableAuthorizationRequestCaching()
                      .EnableEndSessionRequestCaching()
-                     .AddEventHandler(
-                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ProcessAuthenticationContext>()
-                             .UseScopedHandler<RejectInvalidLogoutHintHandler>()
-                             .SetOrder(OpenIddictServerHandlers.EvaluateValidatedTokens.Descriptor.Order + 500)
-                             .Build())
-                     .AddEventHandler(
-                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ValidateEndSessionRequestContext>()
-                             .UseScopedHandler<RequireLogoutSubjectHandler>()
-                             .SetOrder(OpenIddictServerHandlers.Session.ValidateRequestUriParameter.Descriptor.Order - 500)
-                             .Build())
+.AddEventHandler(
+    OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ProcessAuthenticationContext>()
+        .UseScopedHandler<RejectInvalidLogoutHintHandler>()
+        .SetOrder(OpenIddictServerHandlers.EvaluateValidatedTokens.Descriptor.Order + 500)
+        .Build())
+.AddEventHandler(
+    OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ValidateEndSessionRequestContext>()
+        .UseScopedHandler<RequireLogoutSubjectHandler>()
+        .SetOrder(OpenIddictServerHandlers.Session.ValidateRequestUriParameter.Descriptor.Order - 500)
+        .Build())
+.AddEventHandler(
+    OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ValidateEndSessionRequestContext>()
+        .UseScopedHandler<CaptureLogoutHintSubjectHandler>()
+        .SetOrder(OpenIddictServerHandlers.Session.ValidateAuthentication.Descriptor.Order + 500)
+        .Build())
                      .AddEventHandler(
                          OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ExtractEndSessionRequestContext>()
                              .UseScopedHandler<RestoreLogoutConfirmationRequestHandler>()

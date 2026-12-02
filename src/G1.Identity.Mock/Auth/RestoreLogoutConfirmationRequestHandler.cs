@@ -14,6 +14,7 @@ namespace G1.Identity.Mock.Auth
         internal const string ConfirmationIdField = "confirmationId";
         internal const string SessionIdField = "sessionId";
         internal const string PendingConfirmationItem = "logout_confirmation";
+        internal const string ValidatedHintSubjectItem = "logout_hint_subject";
         private const string BrowserIdProperty = "browser_id";
 
         private readonly IAntiforgery _antiforgery;
@@ -56,10 +57,8 @@ namespace G1.Identity.Mock.Auth
             var userId = authentication.Principal?.FindFirst(OpenIddictConstants.Claims.Subject)?.Value;
             string? browserId = null;
             authentication.Properties?.Items.TryGetValue(BrowserIdProperty, out browserId);
-            if (string.IsNullOrWhiteSpace(userId)
-                || string.IsNullOrWhiteSpace(browserId)
-                || string.IsNullOrWhiteSpace(sessionId)
-                || !_confirmations.TryRestore(confirmationId, out var request)
+            if (string.IsNullOrWhiteSpace(sessionId)
+                || !_confirmations.TryRestore(confirmationId, httpContext, out var request)
                 || request is null)
             {
                 context.Reject(OpenIddictConstants.Errors.InvalidRequest);
@@ -69,7 +68,7 @@ namespace G1.Identity.Mock.Auth
             context.Request = request;
             httpContext.Items[PendingConfirmationItem] = new PendingLogoutConfirmation(
                 confirmationId,
-                userId,
+                userId ?? (httpContext.Items[ValidatedHintSubjectItem] as ValidatedLogoutHint)?.Subject ?? string.Empty,
                 browserId,
                 sessionId,
                 request.ClientId);
@@ -78,8 +77,10 @@ namespace G1.Identity.Mock.Auth
         internal sealed record PendingLogoutConfirmation(
             string ConfirmationId,
             string UserId,
-            string BrowserId,
+            string? BrowserId,
             string SessionId,
             string? ClientId);
+
+        internal sealed record ValidatedLogoutHint(string Subject, string SessionId, string ClientId);
     }
 }
