@@ -480,3 +480,7 @@ terraform.rc
 .squad/sessions/
 # Squad: SubSquad activation file (local to this machine)
 .squad-workstream
+
+# Frontend de G1: el código de los paquetes npm sí se versiona; sus builds no.
+!frontend/packages/*
+frontend/**/dist/

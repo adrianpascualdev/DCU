@@ -2,7 +2,9 @@
 
 - **Propietario**: equipo G1 (Infraestructura).
 - **Consumidores**: G2 (Gestión Deportiva), G3 (Socios y Cuotas) y G4 (Comunicaciones y Equipaciones).
-- **Estado**: contrato de la fase A, ejecutado por el mock de identidad. No es todavía el servidor OAuth real.
+- **Estado**: contrato de la fase A, versión `1.1.0`, ejecutado por el mock de identidad (`src/G1.Identity.Mock`). No es todavía el servidor OAuth real.
+- **Herramientas para consumidores**: paquete NuGet `G1.Identity.Client` (`src/G1.Identity.Client`) y paquete npm `@g1/auth-react` (`frontend/packages/g1-auth-react`).
+- **Guía de consumo**: [`docs/g1/guia-consumo-identidad.md`](../../../docs/g1/guia-consumo-identidad.md). Cambios: [`docs/g1/CHANGELOG-contrato.md`](../../../docs/g1/CHANGELOG-contrato.md).
 - **Especificación**: [`../spec.md`](../spec.md).
 - **Documento normativo**: [`openapi.v1.yaml`](./openapi.v1.yaml), OpenAPI 3.1.
 
@@ -17,7 +19,7 @@ No cubre: registro real, contraseñas, verificación real, recuperación, 2FA, a
 ## 2. Reglas de uso
 
 - **Autenticación**: Authorization Code + PKCE S256 exclusivamente. Prohibidos implicit flow, password grant, `client_credentials` para identidad de usuario y `code_challenge_method=plain`.
-- **Audiencia**: `identity-api` es provisional y solo identifica la API de G1. Cada API consumidora DEBE validar `aud` y aplicar su propia política; un token de G1 no se acepta por defecto en G2, G3 o G4 (D-016).
+- **Audiencia (provisional, D-016)**: `identity-api` identifica la API de G1. El mock añade `g2-api`, `g3-api` y `g4-api` para que cada módulo pueda validar su propia audiencia. Cada API consumidora DEBE validar `aud` (solo la suya) y aplicar su propia política de autorización.
 - **Scopes**: `openid`, `profile`, `email`, `offline_access` e `identity.api`. El teléfono no se publica en v1 porque no existe scope `phone`.
 - **Roles y permisos**: `/me` devuelve `roles` y `permissions` efectivos. G1 no interpreta ámbitos de negocio; cada módulo resuelve su ámbito con `userId` y sus propios datos (D-003).
 - **Contacto**: no existe endpoint de contacto de terceros. `/connect/userinfo` solo devuelve datos del usuario autenticado; G4 obtiene los contactos de G3 (D-017).
@@ -58,6 +60,8 @@ Los errores OAuth usan el formato estándar y no reutilizan estos códigos:
 - `ETag` en catálogos, con validación por el cliente.
 - `Retry-After` en respuestas `429`.
 - `WWW-Authenticate: Bearer` en `401` de userinfo y de la API cuando corresponda.
+- `X-G1-CSRF`: obligatoria en escrituras (POST, DELETE) autenticadas con la cookie `__Host-g1.session`. Un origen ajeno no puede enviarla sin superar CORS, que solo admite los orígenes de los clientes registrados. Con Bearer no se exige.
+- `X-Mock-Reset-Token`: solo en `POST /api/v1/identity/mock/reset` si el mock tiene `G1Mock:ResetToken` configurado.
 
 ## 6. Proceso de cambio
 
@@ -69,10 +73,9 @@ Los errores OAuth usan el formato estándar y no reutilizan estos códigos:
 
 ## 7. Generación y verificación
 
-- El documento se genera en runtime con `Microsoft.AspNetCore.OpenApi` y se publica en `/openapi/v1.json`.
-- `openapi.v1.yaml` es la copia normativa revisable; CI comprueba que no diverge del runtime.
-- Swagger UI se sirve en `/swagger` solo en desarrollo y pruebas.
-- La validación de respuestas usa el esquema OpenAPI 3.1 con `JsonSchema.Net`.
+- `openapi.v1.yaml` es el documento normativo. El mock lo sirve tal cual en `/openapi/v1.yaml` y Swagger UI lo muestra en `/swagger`, ambos solo en desarrollo y pruebas.
+- La prueba `Contract_DocumentsExactlyTheMappedRoutes` falla si el mock expone una ruta de API que no está en el contrato o al revés.
+- Las pruebas de `tests/G1.Identity.Tests` validan códigos HTTP, formato `problem+json`, códigos de error, claims y cabeceras de cada operación.
 
 ## 8. Claims de los tokens
 
@@ -83,18 +86,19 @@ El contrato no decodifica los JWT, pero los consumidores necesitan conocer sus c
 | Claim | Contenido |
 | --- | --- |
 | `iss` | Emisor OIDC del mock. |
-| `aud` | `identity-api` (provisional, D-016). |
+| `aud` | `identity-api`, `g2-api`, `g3-api` y `g4-api` (provisional, D-016). |
 | `sub` | `userId` opaco. |
 | `client_id` | Cliente que obtuvo el token. |
 | `scope` | Scopes concedidos. |
 | `exp`, `iat`, `nbf` | Vigencia y tolerancia de reloj. |
 | `jti` | Identificador único del token. |
 | `sid` | `sessionId` de la sesión. |
+| `name` | Nombre visible del usuario. |
 | `roles` | Códigos de rol efectivos. |
 | `permissions` | Códigos de permiso efectivos. |
 | `email_verified` | Estado de verificación del correo. |
 | `phone_verified` | Estado de verificación del teléfono. |
 
-**ID token**: `iss`, `aud` (el `client_id`), `sub`, `exp`, `iat`, `auth_time`, `nonce`, `amr` y `sid`. No incluye datos de terceros.
+**ID token**: `iss`, `aud` (el `client_id`), `sub`, `exp`, `iat`, `auth_time`, `nonce`, `amr` y `sid`; además `name` con el scope `profile`, y `email` y `email_verified` con el scope `email`. No incluye datos de terceros.
 
 Los claims de rol y permiso son una fotografía del momento de emisión: si el usuario pierde un rol, el token anterior sigue vigente hasta su `exp`. La ventana máxima es el TTL del access token (5 min por defecto).

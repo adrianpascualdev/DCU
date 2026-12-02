@@ -1,0 +1,35 @@
+<Project InitialTargets="G1IdentityClient_CopySkills">
+
+  <PropertyGroup>
+    <_G1IdentityClientSkillsSource>$(MSBuildThisFileDirectory)..\Skills\</_G1IdentityClientSkillsSource>
+    <G1IdentityClientDisableSkillsCopy Condition="'$(G1IdentityClientDisableSkillsCopy)' == ''">false</G1IdentityClientDisableSkillsCopy>
+  </PropertyGroup>
+
+  <Target Name="G1IdentityClient_CopySkills"
+          Condition="'$(G1IdentityClientDisableSkillsCopy)' != 'true' And Exists('$(_G1IdentityClientSkillsSource)')">
+
+    <PropertyGroup>
+      <_G1IdentityClientRoot Condition="'$(SolutionDir)' != '' And '$(SolutionDir)' != '*Undefined*'">$(SolutionDir)</_G1IdentityClientRoot>
+      <_G1IdentityClientGitIgnoreDir Condition="'$(_G1IdentityClientRoot)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.gitignore'))</_G1IdentityClientGitIgnoreDir>
+      <_G1IdentityClientRoot Condition="'$(_G1IdentityClientRoot)' == '' And '$(_G1IdentityClientGitIgnoreDir)' != ''">$(_G1IdentityClientGitIgnoreDir)</_G1IdentityClientRoot>
+      <_G1IdentityClientGitAttributesDir Condition="'$(_G1IdentityClientRoot)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.gitattributes'))</_G1IdentityClientGitAttributesDir>
+      <_G1IdentityClientRoot Condition="'$(_G1IdentityClientRoot)' == '' And '$(_G1IdentityClientGitAttributesDir)' != ''">$(_G1IdentityClientGitAttributesDir)</_G1IdentityClientRoot>
+      <_G1IdentityClientEditorConfigDir Condition="'$(_G1IdentityClientRoot)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.editorconfig'))</_G1IdentityClientEditorConfigDir>
+      <_G1IdentityClientRoot Condition="'$(_G1IdentityClientRoot)' == '' And '$(_G1IdentityClientEditorConfigDir)' != ''">$(_G1IdentityClientEditorConfigDir)</_G1IdentityClientRoot>
+      <_G1IdentityClientRoot Condition="'$(_G1IdentityClientRoot)' == ''">$(MSBuildProjectDirectory)</_G1IdentityClientRoot>
+      <_G1IdentityClientSkillsTarget>$([MSBuild]::EnsureTrailingSlash('$(_G1IdentityClientRoot)')).github\skills\</_G1IdentityClientSkillsTarget>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <_G1IdentityClientSkillFiles Include="$(_G1IdentityClientSkillsSource)**\*.*" />
+    </ItemGroup>
+
+    <Message Importance="low" Text="G1.Identity.Client: raíz detectada '$(_G1IdentityClientRoot)'." />
+    <MakeDir Directories="$(_G1IdentityClientSkillsTarget)" />
+    <Copy SourceFiles="@(_G1IdentityClientSkillFiles)"
+          DestinationFiles="@(_G1IdentityClientSkillFiles->'$(_G1IdentityClientSkillsTarget)%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Message Importance="normal" Text="G1.Identity.Client: skills copiadas en '$(_G1IdentityClientSkillsTarget)'." />
+  </Target>
+
+</Project>

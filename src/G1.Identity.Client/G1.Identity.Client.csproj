@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>G1.Identity.Client</PackageId>
+    <RootNamespace>G1.Identity.Client</RootNamespace>
+    <Version>1.0.0</Version>
+    <Description>SDK de G1 para consumir la API de identidad del club: DTOs del contrato v1, cliente HTTP tipado, validación JWT de los tokens de G1 y políticas de autorización por rol y permiso para G2, G3 y G4.</Description>
+    <PackageTags>g1;identity;oidc;jwt;authorization;rugby;club</PackageTags>
+    <RepositoryUrl>https://github.com/adrianpascualdev/DCU</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IsPackable>true</IsPackable>
+    <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <DocumentationFile>bin\$(Configuration)\$(TargetFramework)\$(AssemblyName).xml</DocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PackageOutputPath>$(MSBuildThisFileDirectory)..\..\artifacts\packages</PackageOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="Skills\**\*.*" Pack="true" PackagePath="Skills\" />
+    <!-- Para referencias directas al paquete -->
+    <None Include="Build\$(PackageId).targets" Pack="true" PackagePath="Build\" />
+    <!-- Para referencias transitivas al paquete -->
+    <None Include="BuildTransitive\$(PackageId).targets" Pack="true" PackagePath="BuildTransitive\" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,15 @@
+{
+  "name": "g1-frontend",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @g1/auth-react && npm run build -w g1-portal",
+    "typecheck": "npm run typecheck -w @g1/auth-react && npm run typecheck -w g1-portal",
+    "dev": "npm run dev -w g1-portal",
+    "pack:auth": "npm run build -w @g1/auth-react && npm pack -w @g1/auth-react --pack-destination ../artifacts/npm"
+  }
+}

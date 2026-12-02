@@ -3,7 +3,7 @@ jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 
 info:
   title: G1 Identity API
-  version: 1.0.0
+  version: 1.1.0
   summary: Contrato de identidad y mock para G2, G3 y G4 (fase A)
   description: |
     Contrato OpenAPI 3.1 de la API de identidad de G1 y de la superficie OIDC/OAuth
@@ -15,8 +15,14 @@ info:
       ni introspección en v1.
     - `/me` devuelve roles y permisos efectivos; G1 no interpreta ámbitos de negocio.
     - No existe endpoint de contacto de terceros.
-    - La audiencia `identity-api` es provisional y no autoriza por sí misma el acceso
-      a G2, G3 o G4.
+    - Audiencias provisionales (D-016): el access token incluye `identity-api` y, en el
+      mock, también `g2-api`, `g3-api` y `g4-api`. Cada API valida solo la suya.
+    - Fechas en ISO 8601 UTC con sufijo `Z`. Los consumidores ignoran campos desconocidos
+      y tratan códigos de rol o permiso desconocidos como no concedidos.
+
+    Herramientas para consumidores:
+    - .NET: paquete NuGet `G1.Identity.Client` (DTOs, cliente tipado y validación JWT).
+    - React + TypeScript: paquete npm `@g1/auth-react` (login PKCE, `useG1Auth`, guards).
 
     El mock se ejecuta solo en desarrollo y pruebas. Los datos son ficticios y se
     pierden al reiniciar.
@@ -78,10 +84,11 @@ paths:
                     grant_types_supported: [authorization_code, refresh_token]
                     code_challenge_methods_supported: [S256]
                     scopes_supported: [openid, profile, email, offline_access, identity.api]
-                    token_endpoint_auth_methods_supported: [none, client_secret_basic, client_secret_post]
+                    response_modes_supported: [query]
+                    token_endpoint_auth_methods_supported: [none]
                     subject_types_supported: [public]
                     id_token_signing_alg_values_supported: [RS256]
-                    claims_supported: [sub, name, email, email_verified, sid, roles, permissions]
+                    claims_supported: [sub, name, email, email_verified, phone_verified, sid, roles, permissions, auth_time, nonce, amr]
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -184,7 +191,11 @@ paths:
             No emite tokens; solo autentica la sesión de desarrollo antes del código.
       responses:
         '302':
-          description: Redirección a la URI registrada con el código o al selector de personas.
+          description: |
+            Redirección a la URI registrada con `code`, `state` e `iss` (RFC 9207), o al
+            selector de personas (`/mock/login`) si no hay sesión. Los errores posteriores a
+            validar `client_id` y `redirect_uri` se devuelven en la redirección con `error`,
+            `error_description` y `state`.
           headers:
             Location:
               description: URI de redirección registrada o selector del mock.
@@ -561,6 +572,8 @@ paths:
                     page: 1
                     pageSize: 20
                     total: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '429':
@@ -580,6 +593,8 @@ paths:
       responses:
         '204':
           description: Sesión revocada o ya inexistente.
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -609,6 +624,8 @@ paths:
       responses:
         '204':
           description: Sesiones revocadas.
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '429':
@@ -628,6 +645,8 @@ paths:
       responses:
         '204':
           description: Sesión cerrada.
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '429':
@@ -642,7 +661,11 @@ paths:
       security:
         - cookieAuth: []
         - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
+        '304':
+          description: El catálogo no ha cambiado desde el `ETag` indicado.
         '200':
           description: Catálogo versionado de roles.
           headers:
@@ -680,7 +703,11 @@ paths:
       security:
         - cookieAuth: []
         - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
       responses:
+        '304':
+          description: El catálogo no ha cambiado desde el `ETag` indicado.
         '200':
           description: Catálogo versionado de permisos.
           headers:
@@ -748,6 +775,8 @@ paths:
                     page: 1
                     pageSize: 20
                     total: 1
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -758,8 +787,16 @@ paths:
       summary: Restaurar fixtures
       description: |
         Solo en desarrollo y pruebas. Restaura personas, sesiones y tokens al estado
-        inicial de forma idempotente. Fuera de ese entorno devuelve 404.
+        inicial de forma idempotente. Fuera de ese entorno devuelve 404. Si el mock tiene
+        configurado `G1Mock:ResetToken`, exige la cabecera `X-Mock-Reset-Token`.
       security: []
+      parameters:
+        - name: X-Mock-Reset-Token
+          in: header
+          required: false
+          schema:
+            type: string
+          description: Obligatoria solo si el mock tiene `G1Mock:ResetToken` configurado.
       responses:
         '204':
           description: Fixtures restaurados.
@@ -774,7 +811,10 @@ components:
       type: apiKey
       in: cookie
       name: __Host-g1.session
-      description: Cookie de sesión HttpOnly, Secure y SameSite=Lax. Las escrituras requieren antiforgery.
+      description: |
+        Cookie de sesión HttpOnly, Secure y SameSite=Lax del emisor. Con esta cookie, las
+        escrituras (POST, DELETE) requieren la cabecera `X-G1-CSRF` con cualquier valor; sin
+        ella responden 400 `identity.request.invalid`. Con Bearer no se exige.
     bearerAuth:
       type: http
       scheme: bearer
@@ -798,6 +838,13 @@ components:
       schema:
         type: string
         pattern: '^ses_[A-Za-z0-9_-]+$'
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: '`ETag` recibido antes; si coincide, la respuesta es 304.'
+      schema:
+        type: string
     Page:
       name: page
       in: query

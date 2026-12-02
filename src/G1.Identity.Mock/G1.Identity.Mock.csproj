@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <RootNamespace>G1.Identity.Mock</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <UserSecretsId>g1-identity-mock</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\G1.Identity.Client\G1.Identity.Client.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\specs\001-g1-identidad-contrato-mock\contracts\openapi.v1.yaml"
+             Link="Contract\openapi.v1.yaml"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="G1.Identity.Tests" />
+  </ItemGroup>
+
+</Project>

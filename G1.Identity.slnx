@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/G1.Identity.Client/G1.Identity.Client.csproj" />
+    <Project Path="src/G1.Identity.Mock/G1.Identity.Mock.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/G1.Identity.Tests/G1.Identity.Tests.csproj" />
+  </Folder>
+</Solution>
