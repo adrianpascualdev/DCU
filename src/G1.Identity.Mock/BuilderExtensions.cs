@@ -101,7 +101,7 @@ namespace Microsoft.Extensions.DependencyInjection
                     options => options.AllowedOrigins.All(IsNotWildcard),
                     IdentityMessages.AllowedOriginsNoWildcard)
                 .Validate(
-                    options => options.AllowedOrigins.All(IsAbsoluteHttpOrigin),
+                    options => options.AllowedOrigins.All(IsExactHttpsOrigin),
                     IdentityMessages.AllowedOriginsMustBeAbsolute);
 
             return builder;
@@ -191,11 +191,14 @@ namespace Microsoft.Extensions.DependencyInjection
             return !string.Equals(origin, @"*", StringComparison.Ordinal);
         }
 
-        private static bool IsAbsoluteHttpOrigin(string origin)
+        private static bool IsExactHttpsOrigin(string origin)
         {
             return Uri.TryCreate(origin, UriKind.Absolute, out var uri)
-                && (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase));
+                && string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                && string.IsNullOrEmpty(uri.UserInfo)
+                && string.IsNullOrEmpty(uri.Query)
+                && string.IsNullOrEmpty(uri.Fragment)
+                && string.Equals(origin, uri.GetLeftPart(UriPartial.Authority), StringComparison.Ordinal);
         }
     }
 }

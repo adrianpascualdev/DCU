@@ -70,6 +70,23 @@ namespace G1.Identity.ContractTests
             Assert.Throws<OptionsValidationException>(() => _ = options.Value);
         }
 
+        [Theory]
+        [InlineData("http://localhost:5173")]
+        [InlineData("https://localhost:5173/selector")]
+        [InlineData("https://localhost:5173?client=g2")]
+        [InlineData("https://user@localhost:5173")]
+        [InlineData("https://*.example.test")]
+        public void CorsRejectsNonHttpsOrNonExactOrigins(string origin)
+        {
+            using var provider = CreateProvider(new Dictionary<string, string?>
+            {
+                [@"Identity:Cors:AllowedOrigins:0"] = origin,
+            });
+
+            var options = provider.GetRequiredService<IOptions<CorsOptions>>();
+            Assert.Throws<OptionsValidationException>(() => _ = options.Value);
+        }
+
         [Fact]
         public void NonHttpsIssuerFailsValidation()
         {
