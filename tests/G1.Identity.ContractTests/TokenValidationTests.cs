@@ -236,7 +236,8 @@ namespace G1.Identity.ContractTests
                 CancellationToken cancellationToken,
                 TimeProvider? timeProvider = null,
                 Action<IServiceCollection>? configureServices = null,
-                IReadOnlyDictionary<string, string?>? configuration = null)
+                IReadOnlyDictionary<string, string?>? configuration = null,
+                string environmentName = "Testing")
             {
                 var contentRoot = SelectorTestAssets.CreateContentRoot();
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -244,7 +245,7 @@ namespace G1.Identity.ContractTests
                     Args = Array.Empty<string>(),
                     ContentRootPath = contentRoot,
                     WebRootPath = Path.Combine(contentRoot, "wwwroot"),
-                    EnvironmentName = "Testing",
+                    EnvironmentName = environmentName,
                 });
                 builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.mock.json"), optional: false);
                 if (configuration is not null)

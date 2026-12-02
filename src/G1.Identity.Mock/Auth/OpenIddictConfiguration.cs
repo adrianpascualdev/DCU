@@ -27,6 +27,7 @@ namespace Microsoft.Extensions.DependencyInjection
             ArgumentNullException.ThrowIfNull(services);
             ArgumentNullException.ThrowIfNull(options);
             services.AddHttpContextAccessor();
+            services.AddScoped<EdgeCaseTokenScenario>();
 
             services.AddOpenIddict()
                 .AddServer(server => server
@@ -45,6 +46,26 @@ namespace Microsoft.Extensions.DependencyInjection
                             .UseScopedHandler<RefreshTokenSessionHandler>()
                             .SetOrder(OpenIddictServerHandlers.GenerateIdentityToken.Descriptor.Order + 500)
                             .Build())
+                    .AddEventHandler(
+                        OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ValidateTokenRequestContext>()
+                            .UseScopedHandler<ValidateEdgeCaseTokenScenarioHandler>()
+                            .SetOrder(OpenIddictServerHandlers.Exchange.ValidateGrantType.Descriptor.Order + 500)
+                            .Build())
+                    .AddEventHandler(
+                        OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ProcessSignInContext>()
+                            .UseScopedHandler<PrepareEdgeCaseAccessTokenHandler>()
+                            .SetOrder(OpenIddictServerHandlers.PrepareAccessTokenPrincipal.Descriptor.Order + 500)
+                            .Build())
+                     .AddEventHandler(
+                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ProcessSignInContext>()
+                             .UseScopedHandler<CorruptEdgeCaseAccessTokenSignatureHandler>()
+                             .SetOrder(OpenIddictServerHandlers.GenerateAccessToken.Descriptor.Order + 500)
+                             .Build())
+                     .AddEventHandler(
+                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ProcessSignInContext>()
+                             .UseScopedHandler<RevokeEdgeCaseAccessTokenHandler>()
+                             .SetOrder(OpenIddictServerHandlers.GenerateAccessToken.Descriptor.Order + 1_000)
+                             .Build())
                     .AddEventHandler(
                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ApplyRevocationResponseContext>()
                             .UseScopedHandler<EmptyRevocationResponseHandler>()
