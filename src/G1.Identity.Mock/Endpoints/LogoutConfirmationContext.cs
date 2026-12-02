@@ -62,6 +62,7 @@ namespace G1.Identity.Mock.Endpoints
                 || !HasBrowserBinding(httpContext, confirmation.BrowserBinding)
                 || !confirmation.SessionIds.Contains(sessionId))
             {
+                RemoveExpired();
                 return false;
             }
 
@@ -70,6 +71,7 @@ namespace G1.Identity.Mock.Endpoints
                 return false;
             }
 
+            DeleteBrowserBinding(httpContext, consumed.BrowserBinding);
             clientId = consumed.Request.ClientId;
             hint = consumed.Hint;
             return true;
@@ -83,6 +85,13 @@ namespace G1.Identity.Mock.Endpoints
                 || context.ExpiresAt <= _time.GetUtcNow()
                 || !HasBrowserBinding(httpContext, context.BrowserBinding))
             {
+                if (_contexts.TryGetValue(confirmationId, out var expired)
+                    && expired.ExpiresAt <= _time.GetUtcNow()
+                    && _contexts.TryRemove(confirmationId, out expired)
+                    && HasBrowserBinding(httpContext, expired.BrowserBinding))
+                {
+                    DeleteBrowserBinding(httpContext, expired.BrowserBinding);
+                }
                 return false;
             }
 
@@ -111,6 +120,7 @@ namespace G1.Identity.Mock.Endpoints
                 Secure = true,
                 SameSite = SameSiteMode.Lax,
                 Path = "/connect/logout",
+                Expires = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().Add(Constants.Selector.BindingLifetime),
                 IsEssential = true,
             });
             return value;
@@ -118,6 +128,14 @@ namespace G1.Identity.Mock.Endpoints
 
         private static bool HasBrowserBinding(HttpContext context, string binding) =>
             string.Equals(context.Request.Cookies[$"logout_confirm_{binding}"], binding, StringComparison.Ordinal);
+
+        private static void DeleteBrowserBinding(HttpContext context, string binding) =>
+            context.Response.Cookies.Delete($"logout_confirm_{binding}", new CookieOptions
+            {
+                Path = "/connect/logout",
+                Secure = true,
+                SameSite = SameSiteMode.Lax,
+            });
 
         private sealed record ConfirmationContext(
             string UserId,

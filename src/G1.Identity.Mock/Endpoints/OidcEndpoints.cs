@@ -232,19 +232,38 @@ namespace G1.Identity.Mock.Endpoints
                 return TypedResults.BadRequest();
             }
 
-            var selectedSessionId = hint?.SessionId ?? (sessionsForBrowser.Count == 1
-                ? sessionsForBrowser[0].SessionId
-                : context.Request.Query[LogoutSessionIdField].ToString());
-            if (string.IsNullOrWhiteSpace(selectedSessionId)
-                || (hint is null && (string.IsNullOrWhiteSpace(browserId)
-                    || !sessions.IsSessionOwnedByBrowser(userId, browserId, selectedSessionId)))
-                || (hint is not null && !sessionsForBrowser.Any(session =>
-                    string.Equals(session.SessionId, selectedSessionId, StringComparison.Ordinal)
-                    && string.Equals(session.ClientId, hint.ClientId, StringComparison.Ordinal))))
+            if (!string.IsNullOrWhiteSpace(request.IdTokenHint) && hint is null)
             {
                 return TypedResults.BadRequest();
             }
 
+            if (authentication.Succeeded && string.IsNullOrWhiteSpace(browserId))
+            {
+                return TypedResults.BadRequest();
+            }
+
+            if (hint is null && string.IsNullOrWhiteSpace(browserId))
+            {
+                return TypedResults.BadRequest();
+            }
+
+            if (hint is not null)
+            {
+                sessionsForBrowser = sessionsForBrowser
+                    .Where(session =>
+                        string.Equals(session.SessionId, hint.SessionId, StringComparison.Ordinal)
+                        && string.Equals(session.ClientId, hint.ClientId, StringComparison.Ordinal))
+                    .ToArray();
+            }
+
+            if (sessionsForBrowser.Count == 0)
+            {
+                return TypedResults.BadRequest();
+            }
+
+            var eligibleSessionIds = sessionsForBrowser
+                .Select(static session => session.SessionId)
+                .ToArray();
             var tokens = antiforgery.GetAndStoreTokens(context);
             var confirmationId = confirmations.Create(
                 userId,
@@ -255,12 +274,16 @@ namespace G1.Identity.Mock.Endpoints
                 context);
             var fields = new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                [LogoutSessionIdField] = selectedSessionId,
                 [LogoutConfirmationIdField] = confirmationId,
                 ["__RequestVerificationToken"] = tokens.RequestToken ?? string.Empty,
             };
 
-            return Results.Content(BuildLogoutConfirmation(fields), Constants.ContentTypes.Html, Encoding.UTF8);
+            if (eligibleSessionIds.Length == 1)
+            {
+                fields[LogoutSessionIdField] = eligibleSessionIds[0];
+            }
+
+            return Results.Content(BuildLogoutConfirmation(fields, eligibleSessionIds), Constants.ContentTypes.Html, Encoding.UTF8);
         }
 
         private static async Task<IResult> CompleteLogoutAsync(
@@ -351,21 +374,32 @@ namespace G1.Identity.Mock.Endpoints
                 return TypedResults.BadRequest();
             }
 
+            var closeBrowser = !string.IsNullOrWhiteSpace(pending.BrowserId)
+                && sessions.ListActiveForBrowser(pending.UserId, pending.BrowserId).Count == 0;
+
             if (string.IsNullOrWhiteSpace(request.PostLogoutRedirectUri))
             {
-                await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme).ConfigureAwait(false);
+                await context.SignOutAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme).ConfigureAwait(false);
+                if (closeBrowser)
+                {
+                    await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme).ConfigureAwait(false);
+                }
+
                 return Results.StatusCode(StatusCodes.Status204NoContent);
             }
 
-            return TypedResults.SignOut(
-                authenticationSchemes:
-                [
-                    CookieAuthenticationDefaults.AuthenticationScheme,
-                    OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,
-                ]);
+            return closeBrowser
+                ? TypedResults.SignOut(
+                    authenticationSchemes:
+                    [
+                        CookieAuthenticationDefaults.AuthenticationScheme,
+                        OpenIddictServerAspNetCoreDefaults.AuthenticationScheme,
+                    ])
+                : TypedResults.SignOut(
+                    authenticationSchemes: [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
         }
 
-        private static string BuildLogoutConfirmation(IReadOnlyDictionary<string, string> fields)
+        private static string BuildLogoutConfirmation(IReadOnlyDictionary<string, string> fields, IReadOnlyList<string> sessionIds)
         {
             var inputs = string.Join(
                 string.Empty,
@@ -375,9 +409,12 @@ namespace G1.Identity.Mock.Endpoints
                     "\" value=\"",
                     HtmlEncoder.Default.Encode(field.Value),
                     "\">")));
+            var selection = sessionIds.Count > 1
+                ? string.Concat("<label for=\"sessionId\">Sesión a cerrar</label><select id=\"sessionId\" name=\"sessionId\">", string.Join(string.Empty, sessionIds.Select(sessionId => string.Concat("<option value=\"", HtmlEncoder.Default.Encode(sessionId), "\">", HtmlEncoder.Default.Encode(sessionId), "</option>"))), "</select>")
+                : string.Empty;
             return string.Concat(
                 "<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>Confirmar cierre de sesión</title></head><body><main><h1>Confirmar cierre de sesión</h1><p>Vas a cerrar la sesión seleccionada en este navegador.</p><form method=\"post\" action=\"/connect/logout\">",
-                inputs,
+                inputs, selection,
                 "<button type=\"submit\">Cerrar sesión</button></form></main></body></html>");
         }
 
