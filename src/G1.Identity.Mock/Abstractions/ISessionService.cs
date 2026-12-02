@@ -15,12 +15,28 @@ namespace G1.Identity.Mock.Abstractions
             string userId,
             string clientId,
             IReadOnlyList<string> authenticationMethods,
-            string deviceLabel);
+            string deviceLabel,
+            string? browserId = null);
 
         /// <summary>
         /// Obtiene las sesiones activas de una persona.
         /// </summary>
         IReadOnlyList<SessionSnapshot> ListActive(string userId);
+
+        /// <summary>
+        /// Obtiene únicamente las sesiones activas de una persona vinculadas a un navegador.
+        /// </summary>
+        IReadOnlyList<SessionSnapshot> ListActiveForBrowser(string userId, string browserId);
+
+        /// <summary>
+        /// Comprueba si una sesión activa pertenece a la persona y al navegador indicados.
+        /// </summary>
+        bool IsSessionOwnedByBrowser(string userId, string browserId, string sessionId);
+
+        /// <summary>
+        /// Revoca una sesión solo si pertenece a la persona y al navegador, en una operación atómica.
+        /// </summary>
+        SessionMutationResult RevokeForBrowser(string userId, string browserId, string sessionId, string reason);
 
         /// <summary>
         /// Actualiza la actividad de una sesión activa.
