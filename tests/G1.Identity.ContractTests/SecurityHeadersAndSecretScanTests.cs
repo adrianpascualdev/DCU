@@ -50,7 +50,8 @@ namespace G1.Identity.ContractTests
 
             while (directory is not null)
             {
-                if (Directory.Exists(Path.Combine(directory.FullName, @".git"))
+                var gitPath = Path.Combine(directory.FullName, @".git");
+                if ((Directory.Exists(gitPath) || File.Exists(gitPath))
                     && Directory.Exists(Path.Combine(directory.FullName, @"specs")))
                 {
                     return directory.FullName;
