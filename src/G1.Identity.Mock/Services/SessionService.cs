@@ -32,13 +32,18 @@ namespace G1.Identity.Mock.Services
             string userId,
             string clientId,
             IReadOnlyList<string> authenticationMethods,
-            string deviceLabel)
+            string deviceLabel,
+            string? browserId = null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
             ArgumentException.ThrowIfNullOrWhiteSpace(userId);
             ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
             ArgumentNullException.ThrowIfNull(authenticationMethods);
             ArgumentException.ThrowIfNullOrWhiteSpace(deviceLabel);
+            if (browserId is not null)
+            {
+                ArgumentException.ThrowIfNullOrWhiteSpace(browserId);
+            }
 
             var now = _timeProvider.GetUtcNow();
             var state = new SessionState(
@@ -49,7 +54,8 @@ namespace G1.Identity.Mock.Services
                 now.Add(_options.IdleTimeout),
                 now.Add(_options.AbsoluteTimeout),
                 authenticationMethods.ToArray(),
-                deviceLabel);
+                deviceLabel,
+                browserId);
             if (!_sessions.TryAdd(sessionId, state))
             {
                 throw new InvalidOperationException(@"El identificador de sesión ya existe.");
@@ -70,6 +76,39 @@ namespace G1.Identity.Mock.Services
                 .Where(snapshot => snapshot.Status == SessionStatus.Active)
                 .OrderByDescending(snapshot => snapshot.LastSeenAt)
                 .ToArray();
+        }
+
+        /// <inheritdoc />
+        public IReadOnlyList<SessionSnapshot> ListActiveForBrowser(string userId, string browserId)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(browserId);
+            return ListActive(userId)
+                .Where(session => string.Equals(session.BrowserId, browserId, StringComparison.Ordinal))
+                .ToArray();
+        }
+
+        /// <inheritdoc />
+        public bool IsSessionOwnedByBrowser(string userId, string browserId, string sessionId)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+            ArgumentException.ThrowIfNullOrWhiteSpace(browserId);
+            ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+
+            return _sessions.TryGetValue(sessionId, out var state)
+                && state.IsActiveForBrowser(userId, browserId, _timeProvider.GetUtcNow());
+        }
+
+        /// <inheritdoc />
+        public SessionMutationResult RevokeForBrowser(string userId, string browserId, string sessionId, string reason)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+            ArgumentException.ThrowIfNullOrWhiteSpace(browserId);
+            ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+            ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+            return _sessions.TryGetValue(sessionId, out var state)
+                ? state.RevokeForBrowser(userId, browserId, _timeProvider.GetUtcNow(), reason)
+                : SessionMutationResult.NotFound;
         }
 
         /// <inheritdoc />
@@ -196,7 +235,8 @@ namespace G1.Identity.Mock.Services
                 DateTimeOffset expiresAt,
                 DateTimeOffset absoluteExpiresAt,
                 IReadOnlyList<string> authenticationMethods,
-                string deviceLabel)
+                string deviceLabel,
+                string? browserId)
             {
                 SessionId = sessionId;
                 UserId = userId;
@@ -207,6 +247,7 @@ namespace G1.Identity.Mock.Services
                 AbsoluteExpiresAt = absoluteExpiresAt;
                 AuthenticationMethods = authenticationMethods;
                 DeviceLabel = deviceLabel;
+                BrowserId = browserId;
                 _status = SessionStatus.Active;
             }
 
@@ -223,6 +264,8 @@ namespace G1.Identity.Mock.Services
             private IReadOnlyList<string> AuthenticationMethods { get; }
 
             private string DeviceLabel { get; }
+
+            private string? BrowserId { get; }
 
             internal SessionSnapshot Read(DateTimeOffset now)
             {
@@ -262,18 +305,52 @@ namespace G1.Identity.Mock.Services
             {
                 lock (_lock)
                 {
+                    return RevokeUnsafe(now, reason);
+                }
+            }
+
+            internal bool IsActiveForBrowser(string userId, string browserId, DateTimeOffset now)
+            {
+                lock (_lock)
+                {
                     ExpireIfNeeded(now);
-                    if (_status != SessionStatus.Active)
+                    return _status == SessionStatus.Active && BelongsToBrowser(userId, browserId);
+                }
+            }
+
+            internal SessionMutationResult RevokeForBrowser(
+                string userId, string browserId, DateTimeOffset now, string reason)
+            {
+                lock (_lock)
+                {
+                    if (!BelongsToBrowser(userId, browserId))
                     {
-                        return SessionMutationResult.Unchanged;
+                        return SessionMutationResult.NotFound;
                     }
 
-                    _status = SessionStatus.Revoked;
-                    _revokedAt = now;
-                    _revocationReason = reason;
-                    _activeRefreshTokens.Clear();
-                    return SessionMutationResult.Revoked;
+                    return RevokeUnsafe(now, reason);
                 }
+            }
+
+            private bool BelongsToBrowser(string userId, string browserId)
+            {
+                return string.Equals(UserId, userId, StringComparison.Ordinal)
+                    && string.Equals(BrowserId, browserId, StringComparison.Ordinal);
+            }
+
+            private SessionMutationResult RevokeUnsafe(DateTimeOffset now, string reason)
+            {
+                ExpireIfNeeded(now);
+                if (_status != SessionStatus.Active)
+                {
+                    return SessionMutationResult.Unchanged;
+                }
+
+                _status = SessionStatus.Revoked;
+                _revokedAt = now;
+                _revocationReason = reason;
+                _activeRefreshTokens.Clear();
+                return SessionMutationResult.Revoked;
             }
 
             internal bool LinkRefreshToken(string tokenId, DateTimeOffset now)
@@ -338,7 +415,8 @@ namespace G1.Identity.Mock.Services
                     AuthenticationMethods.ToArray(),
                     DeviceLabel,
                     _revokedAt,
-                    _revocationReason);
+                    _revocationReason,
+                    BrowserId);
             }
         }
     }
