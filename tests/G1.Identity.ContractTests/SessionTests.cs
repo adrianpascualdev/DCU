@@ -142,6 +142,66 @@ namespace G1.Identity.ContractTests
                     @"Navegador"));
         }
 
+        [Fact]
+        public void BrowserSessionsAreFilteredByUserAndBrowserEvenWithMultipleClients()
+        {
+            var fixture = CreateFixture();
+            fixture.Service.Create(@"ses_1", @"usr_1", @"cli_1", [@"mock_persona"], @"Uno", @"browser_a");
+            fixture.Service.Create(@"ses_2", @"usr_1", @"cli_2", [@"mock_persona"], @"Dos", @"browser_a");
+            fixture.Service.Create(@"ses_3", @"usr_1", @"cli_1", [@"mock_persona"], @"Otro", @"browser_b");
+            fixture.Service.Create(@"ses_4", @"usr_2", @"cli_1", [@"mock_persona"], @"Ajeno", @"browser_a");
+            fixture.Service.Create(@"ses_5", @"usr_1", @"cli_1", [@"mock_persona"], @"Sin vínculo");
+
+            var sessions = fixture.Service.ListActiveForBrowser(@"usr_1", @"browser_a");
+            Assert.Equal(2, sessions.Count);
+            Assert.Contains(sessions, session => session.SessionId == @"ses_1" && session.BrowserId == @"browser_a");
+            Assert.Contains(sessions, session => session.SessionId == @"ses_2" && session.ClientId == @"cli_2");
+            Assert.False(fixture.Service.IsSessionOwnedByBrowser(@"usr_1", @"browser_a", @"ses_3"));
+            Assert.False(fixture.Service.IsSessionOwnedByBrowser(@"usr_1", @"browser_a", @"ses_4"));
+            Assert.False(fixture.Service.IsSessionOwnedByBrowser(@"usr_1", @"browser_a", @"ses_5"));
+        }
+
+        [Fact]
+        public void BrowserRevocationCannotAffectAnotherBrowserOrUserAndInvalidatesOnlyItsRefreshToken()
+        {
+            var fixture = CreateFixture();
+            fixture.Service.Create(@"ses_1", @"usr_1", @"cli_1", [@"mock_persona"], @"Uno", @"browser_a");
+            fixture.Service.Create(@"ses_2", @"usr_1", @"cli_1", [@"mock_persona"], @"Dos", @"browser_b");
+            fixture.Service.Create(@"ses_3", @"usr_1", @"cli_1", [@"mock_persona"], @"Tres", @"browser_a");
+            Assert.True(fixture.Service.LinkRefreshToken(@"ses_1", @"rft_1"));
+            Assert.True(fixture.Service.LinkRefreshToken(@"ses_2", @"rft_2"));
+            Assert.True(fixture.Service.LinkRefreshToken(@"ses_3", @"rft_3"));
+
+            Assert.Equal(SessionMutationResult.NotFound,
+                fixture.Service.RevokeForBrowser(@"usr_1", @"browser_a", @"ses_2", @"logout"));
+            Assert.Equal(SessionMutationResult.NotFound,
+                fixture.Service.RevokeForBrowser(@"usr_2", @"browser_a", @"ses_1", @"logout"));
+            Assert.True(fixture.Service.IsRefreshTokenActive(@"ses_1", @"rft_1"));
+            Assert.True(fixture.Service.IsRefreshTokenActive(@"ses_2", @"rft_2"));
+
+            Assert.Equal(SessionMutationResult.Revoked,
+                fixture.Service.RevokeForBrowser(@"usr_1", @"browser_a", @"ses_1", @"logout"));
+            Assert.Equal(SessionMutationResult.Unchanged,
+                fixture.Service.RevokeForBrowser(@"usr_1", @"browser_a", @"ses_1", @"logout"));
+            Assert.False(fixture.Service.IsRefreshTokenActive(@"ses_1", @"rft_1"));
+            Assert.True(fixture.Service.IsRefreshTokenActive(@"ses_2", @"rft_2"));
+            Assert.True(fixture.Service.IsRefreshTokenActive(@"ses_3", @"rft_3"));
+            Assert.Equal(@"ses_3", Assert.Single(fixture.Service.ListActiveForBrowser(@"usr_1", @"browser_a")).SessionId);
+        }
+
+        [Fact]
+        public void ExpiredBrowserSessionCannotBeSelectedOrRevokedAgain()
+        {
+            var fixture = CreateFixture();
+            fixture.Service.Create(@"ses_1", @"usr_1", @"cli_1", [@"mock_persona"], @"Uno", @"browser_a");
+            fixture.Time.Advance(TimeSpan.FromMinutes(31));
+
+            Assert.Empty(fixture.Service.ListActiveForBrowser(@"usr_1", @"browser_a"));
+            Assert.False(fixture.Service.IsSessionOwnedByBrowser(@"usr_1", @"browser_a", @"ses_1"));
+            Assert.Equal(SessionMutationResult.Unchanged,
+                fixture.Service.RevokeForBrowser(@"usr_1", @"browser_a", @"ses_1", @"logout"));
+        }
+
         private static SessionFixture CreateFixture()
         {
             var time = new TestTimeProvider(new DateTimeOffset(2026, 11, 26, 10, 0, 0, TimeSpan.Zero));
