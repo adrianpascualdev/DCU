@@ -620,8 +620,17 @@ namespace G1.Identity.ContractTests
                 _failRotate = failRotate;
             }
 
-            public G1.Identity.Mock.Models.SessionSnapshot Create(string sessionId, string userId, string clientId, IReadOnlyList<string> authenticationMethods, string deviceLabel) => _inner.Create(sessionId, userId, clientId, authenticationMethods, deviceLabel);
+            public G1.Identity.Mock.Models.SessionSnapshot Create(
+                string sessionId,
+                string userId,
+                string clientId,
+                IReadOnlyList<string> authenticationMethods,
+                string deviceLabel,
+                string? browserId = null) => _inner.Create(sessionId, userId, clientId, authenticationMethods, deviceLabel, browserId);
             public IReadOnlyList<G1.Identity.Mock.Models.SessionSnapshot> ListActive(string userId) => _inner.ListActive(userId);
+            public IReadOnlyList<G1.Identity.Mock.Models.SessionSnapshot> ListActiveForBrowser(string userId, string browserId) => _inner.ListActiveForBrowser(userId, browserId);
+            public bool IsSessionOwnedByBrowser(string userId, string browserId, string sessionId) => _inner.IsSessionOwnedByBrowser(userId, browserId, sessionId);
+            public G1.Identity.Mock.Models.SessionMutationResult RevokeForBrowser(string userId, string browserId, string sessionId, string reason) => _inner.RevokeForBrowser(userId, browserId, sessionId, reason);
             public bool Touch(string sessionId) => _inner.Touch(sessionId);
             public G1.Identity.Mock.Models.SessionMutationResult Revoke(string userId, string sessionId, string reason) => _inner.Revoke(userId, sessionId, reason);
             public int RevokeAll(string userId, string currentSessionId, bool keepCurrentSession, string reason) => _inner.RevokeAll(userId, currentSessionId, keepCurrentSession, reason);

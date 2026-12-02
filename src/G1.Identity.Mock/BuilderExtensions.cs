@@ -61,6 +61,7 @@ namespace Microsoft.Extensions.DependencyInjection
                 .AddSingleton<AuthorizationContextBinder>()
                 .AddSingleton<IAuthorizationContextBinder>(provider =>
                     provider.GetRequiredService<AuthorizationContextBinder>())
+                .AddSingleton<ILogoutConfirmationContextStore, LogoutConfirmationContextStore>()
                 .AddScoped<IAuthorizationContextValidator, AuthorizationContextValidator>();
 
             builder.Services

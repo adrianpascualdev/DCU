@@ -14,9 +14,9 @@ namespace Microsoft.Extensions.DependencyInjection
         /// <summary>
         /// Registra el servidor OpenIddict con el flujo y los valores temporales aprobados para la fase A.
         /// </summary>
-        /// <param name="services">Colección de servicios de la aplicación.</param>
+        /// <param name="services">ColecciÃ³n de servicios de la aplicaciÃ³n.</param>
         /// <param name="options">Opciones de identidad previamente validadas.</param>
-        /// <returns>La colección de servicios configurada.</returns>
+        /// <returns>La colecciÃ³n de servicios configurada.</returns>
         /// <exception cref="ArgumentNullException">
         /// Se produce cuando <paramref name="services"/> u <paramref name="options"/> son nulos.
         /// </exception>
@@ -38,9 +38,25 @@ namespace Microsoft.Extensions.DependencyInjection
                     .SetEndSessionEndpointUris("/connect/logout")
                     .SetJsonWebKeySetEndpointUris("/.well-known/jwks.json")
                     .AllowAuthorizationCodeFlow()
-                    .AllowRefreshTokenFlow()
-                    .RequireProofKeyForCodeExchange()
+                     .AllowRefreshTokenFlow()
+                     .RequireProofKeyForCodeExchange()
                      .EnableAuthorizationRequestCaching()
+                     .EnableEndSessionRequestCaching()
+                     .AddEventHandler(
+                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ProcessAuthenticationContext>()
+                             .UseScopedHandler<RejectInvalidLogoutHintHandler>()
+                             .SetOrder(OpenIddictServerHandlers.EvaluateValidatedTokens.Descriptor.Order + 500)
+                             .Build())
+                     .AddEventHandler(
+                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ValidateEndSessionRequestContext>()
+                             .UseScopedHandler<RequireLogoutSubjectHandler>()
+                             .SetOrder(OpenIddictServerHandlers.Session.ValidateRequestUriParameter.Descriptor.Order - 500)
+                             .Build())
+                     .AddEventHandler(
+                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ExtractEndSessionRequestContext>()
+                             .UseScopedHandler<RestoreLogoutConfirmationRequestHandler>()
+                             .SetOrder(OpenIddictServerHandlers.Session.ExtractEndSessionRequest.Descriptor.Order + 500)
+                             .Build())
                     .AddEventHandler(
                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ProcessSignInContext>()
                             .UseScopedHandler<RefreshTokenSessionHandler>()
