@@ -40,28 +40,8 @@ internal sealed record AuthorizationCode(
     public bool Used { get; set; }
 }
 
-internal enum RefreshTokenStatus
-{
-    Active,
-    Used,
-    Revoked,
-}
-
-internal sealed class RefreshTokenEntry
-{
-    public required string Token { get; init; }
-    public required string FamilyId { get; init; }
-    public required string SessionId { get; init; }
-    public required string UserId { get; init; }
-    public required string ClientId { get; init; }
-    public required IReadOnlyList<string> Scopes { get; init; }
-    public required string Nonce { get; init; }
-    public required DateTimeOffset ExpiresAt { get; init; }
-    public RefreshTokenStatus Status { get; set; } = RefreshTokenStatus.Active;
-}
-
 /// <summary>
-/// Estado volátil del mock: sesiones, códigos, refresh tokens y access tokens revocados.
+/// Estado volátil del mock: sesiones, códigos de autorización y access tokens revocados. Sin refresh tokens (acuerdo G1 v1.1).
 /// Se pierde al reiniciar y se vacía con el reset (ADR-0002).
 /// </summary>
 internal sealed class MockStore(TimeProvider timeProvider, IOptions<MockOptions> options, ILogger<MockStore> logger)
@@ -69,7 +49,6 @@ internal sealed class MockStore(TimeProvider timeProvider, IOptions<MockOptions>
     private readonly Lock gate = new();
     private readonly Dictionary<string, MockSession> sessions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AuthorizationCode> codes = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, RefreshTokenEntry> refreshTokens = new(StringComparer.Ordinal);
     private readonly HashSet<string> revokedAccessTokenIds = new(StringComparer.Ordinal);
     private readonly MockLifetimeOptions lifetimes = options.Value.Lifetimes;
 
@@ -121,7 +100,6 @@ internal sealed class MockStore(TimeProvider timeProvider, IOptions<MockOptions>
             if (session.Status == SessionStatus.Active && (now >= session.ExpiresAt || now >= session.AbsoluteExpiresAt))
             {
                 session.Status = SessionStatus.Expired;
-                RevokeRefreshTokensLocked(session.SessionId);
             }
 
             if (session.Status != SessionStatus.Active)
@@ -155,7 +133,7 @@ internal sealed class MockStore(TimeProvider timeProvider, IOptions<MockOptions>
         }
     }
 
-    /// <summary>Revoca una sesión y sus refresh tokens. Es idempotente.</summary>
+    /// <summary>Revoca una sesión. Es idempotente.</summary>
     public void RevokeSession(string sessionId, string reason)
     {
         lock (gate)
@@ -171,8 +149,6 @@ internal sealed class MockStore(TimeProvider timeProvider, IOptions<MockOptions>
                 session.RevokedAt = timeProvider.GetUtcNow();
                 session.RevocationReason = reason;
             }
-
-            RevokeRefreshTokensLocked(sessionId);
         }
 
         logger.LogInformation("Auditoría: sesión {SessionId} revocada ({Reason}).", sessionId, reason);
@@ -216,80 +192,11 @@ internal sealed class MockStore(TimeProvider timeProvider, IOptions<MockOptions>
 
             if (entry.Used)
             {
-                // Reutilización: se revocan los refresh tokens emitidos desde la misma sesión.
-                RevokeRefreshTokensLocked(entry.SessionId);
                 return null;
             }
 
             entry.Used = true;
             return now <= entry.ExpiresAt ? entry : null;
-        }
-    }
-
-    public RefreshTokenEntry IssueRefreshToken(string familyId, string sessionId, string userId, string clientId, IReadOnlyList<string> scopes, string nonce)
-    {
-        var entry = new RefreshTokenEntry
-        {
-            Token = NewId("rt_", 32),
-            FamilyId = familyId,
-            SessionId = sessionId,
-            UserId = userId,
-            ClientId = clientId,
-            Scopes = scopes,
-            Nonce = nonce,
-            ExpiresAt = timeProvider.GetUtcNow() + lifetimes.RefreshToken,
-        };
-
-        lock (gate)
-        {
-            refreshTokens[entry.Token] = entry;
-        }
-
-        return entry;
-    }
-
-    /// <summary>
-    /// Consume un refresh token para rotarlo. Si se reutiliza uno ya rotado, revoca toda la familia.
-    /// </summary>
-    public RefreshTokenEntry? ConsumeRefreshToken(string token, string clientId)
-    {
-        var now = timeProvider.GetUtcNow();
-        lock (gate)
-        {
-            if (!refreshTokens.TryGetValue(token, out var entry) || entry.ClientId != clientId)
-            {
-                return null;
-            }
-
-            if (entry.Status == RefreshTokenStatus.Used)
-            {
-                foreach (var member in refreshTokens.Values.Where(candidate => candidate.FamilyId == entry.FamilyId))
-                {
-                    member.Status = RefreshTokenStatus.Revoked;
-                }
-
-                logger.LogWarning("Auditoría: reutilización de refresh token; familia {FamilyId} revocada.", entry.FamilyId);
-                return null;
-            }
-
-            if (entry.Status != RefreshTokenStatus.Active || now >= entry.ExpiresAt)
-            {
-                return null;
-            }
-
-            entry.Status = RefreshTokenStatus.Used;
-            return entry;
-        }
-    }
-
-    public void RevokeRefreshToken(string token, string clientId)
-    {
-        lock (gate)
-        {
-            if (refreshTokens.TryGetValue(token, out var entry) && entry.ClientId == clientId)
-            {
-                entry.Status = RefreshTokenStatus.Revoked;
-            }
         }
     }
 
@@ -320,19 +227,10 @@ internal sealed class MockStore(TimeProvider timeProvider, IOptions<MockOptions>
         {
             sessions.Clear();
             codes.Clear();
-            refreshTokens.Clear();
             revokedAccessTokenIds.Clear();
         }
 
         logger.LogInformation("Auditoría: mock restaurado a los fixtures iniciales.");
-    }
-
-    private void RevokeRefreshTokensLocked(string sessionId)
-    {
-        foreach (var entry in refreshTokens.Values.Where(entry => entry.SessionId == sessionId))
-        {
-            entry.Status = RefreshTokenStatus.Revoked;
-        }
     }
 
     private static DateTimeOffset Min(DateTimeOffset left, DateTimeOffset right) => left <= right ? left : right;

@@ -1,28 +1,31 @@
 namespace G1.Identity.Client;
 
 /// <summary>
-/// Códigos estables de error de la API de identidad (campo <c>code</c> de <c>application/problem+json</c>).
+/// Códigos estables de error (campo <c>code</c> de <c>application/problem+json</c>, acuerdo G1 v1.1).
 /// </summary>
 public static class G1ErrorCodes
 {
-    /// <summary>401: no se ha enviado credencial.</summary>
-    public const string SessionRequired = "identity.session.required";
+    /// <summary>400: petición mal formada.</summary>
+    public const string InvalidRequest = "INVALID_REQUEST";
 
-    /// <summary>401: credencial caducada, revocada o inválida.</summary>
-    public const string SessionInvalid = "identity.session.invalid";
+    /// <summary>401: token ausente, caducado, revocado, con firma o audiencia incorrectas.</summary>
+    public const string Unauthenticated = "UNAUTHENTICATED";
 
-    /// <summary>403: identidad válida sin permiso suficiente.</summary>
-    public const string PermissionDenied = "identity.permission.denied";
+    /// <summary>403: token válido sin el permiso o scope necesario.</summary>
+    public const string Forbidden = "FORBIDDEN";
 
-    /// <summary>404: usuario o recurso inexistente o no visible.</summary>
-    public const string UserNotFound = "identity.user.not_found";
+    /// <summary>404: la identidad no existe.</summary>
+    public const string UserNotFound = "USER_NOT_FOUND";
 
-    /// <summary>400: cuerpo, parámetros o cabeceras inválidos.</summary>
-    public const string RequestInvalid = "identity.request.invalid";
+    /// <summary>404: el actor no tiene delegación activa sobre el menor.</summary>
+    public const string DelegationNotFound = "DELEGATION_NOT_FOUND";
+
+    /// <summary>404: recurso inexistente.</summary>
+    public const string NotFound = "NOT_FOUND";
 
     /// <summary>429: límite de peticiones superado.</summary>
-    public const string RateLimited = "identity.rate_limited";
+    public const string RateLimited = "RATE_LIMITED";
 
     /// <summary>500: error no expuesto al cliente.</summary>
-    public const string InternalError = "identity.internal_error";
+    public const string InternalError = "INTERNAL_ERROR";
 }

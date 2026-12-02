@@ -1,4 +1,5 @@
 import type {
+  Delegation,
   G1Problem,
   LookupResponse,
   MeResponse,
@@ -23,7 +24,7 @@ export class G1ApiError extends Error {
     this.problem = problem;
   }
 
-  /** Código estable del error (`identity.permission.denied`, …), si existe. */
+  /** Código estable del error (`FORBIDDEN`, `UNAUTHENTICATED`, …), si existe. */
   get code(): string | undefined {
     return this.problem?.code;
   }
@@ -51,9 +52,11 @@ export async function ensureOk(response: Response): Promise<Response> {
   throw new G1ApiError(response.status, problem);
 }
 
-/** Cliente tipado de `/api/v1/identity`. */
+/** Cliente tipado de `/api/v1/identity`. Requiere un access token de `identity.api`. */
 export interface G1IdentityApi {
   getMe(signal?: AbortSignal): Promise<MeResponse>;
+  /** Delegación del usuario autenticado (tutor) sobre un menor; `null` si no existe (404 `DELEGATION_NOT_FOUND`). */
+  getDelegation(subjectUserId: string, signal?: AbortSignal): Promise<Delegation | null>;
   /** Devuelve `null` si el usuario no existe o no es visible (404). Requiere `identity.users.summary.read`. */
   getUserSummary(userId: string, signal?: AbortSignal): Promise<UserSummary | null>;
   /** Deduplica y divide en lotes de 100. Requiere `identity.users.lookup`. */
@@ -89,6 +92,15 @@ export function createG1IdentityApi(authority: string, authorizedFetch: Authoriz
 
   return {
     getMe: (signal) => getJson<MeResponse>('/me', signal),
+
+    async getDelegation(subjectUserId, signal) {
+      const response = await authorizedFetch(url(`/me/delegations/${encodeURIComponent(subjectUserId)}`), signal ? { signal } : {});
+      if (response.status === 404) {
+        return null;
+      }
+
+      return (await (await ensureOk(response)).json()) as Delegation;
+    },
 
     async getUserSummary(userId, signal) {
       const response = await authorizedFetch(url(`/users/${encodeURIComponent(userId)}/summary`), signal ? { signal } : {});

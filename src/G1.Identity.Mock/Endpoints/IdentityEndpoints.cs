@@ -4,39 +4,94 @@ using G1.Identity.Client.Models;
 using G1.Identity.Mock.Fixtures;
 using G1.Identity.Mock.Security;
 using G1.Identity.Mock.State;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 
 namespace G1.Identity.Mock.Endpoints;
 
 /// <summary>
-/// API de identidad v1: <c>/api/v1/identity</c>.
+/// API de identidad: <c>/api/v1/identity</c>. Solo Bearer con audiencia <c>identity-api</c> y scope <c>identity.api</c>.
 /// </summary>
 internal static partial class IdentityEndpoints
 {
-    public const string CsrfHeader = "X-G1-CSRF";
-    private const int MaxLookupBatch = 100;
+    private const int MaxBatch = 100;
 
     public static void MapIdentityEndpoints(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api/v1/identity")
-            .RequireAuthorization()
-            .AddEndpointFilter(RequireCsrfHeaderForCookieWrites);
+        var api = app.MapGroup("/api/v1/identity").RequireAuthorization().AddEndpointFilter(NoStore);
 
-        var identity = api.MapGroup(string.Empty).WithTags("Identity").AddEndpointFilter(NoStore);
-        identity.MapGet("/me", GetCurrentIdentity);
+        // Contratos intergrupales (acuerdo G1 v1.1).
+        var integration = api.MapGroup(string.Empty).WithTags("Integration");
+        integration.MapGet("/users/{userId}/verification", VerifyUser).RequireG1Permission(G1Permissions.UsersVerify);
+        integration.MapGet("/me/delegations/{subjectUserId}", GetDelegation).RequireAuthorization(MockAuthentication.UserPolicy);
+        integration.MapPost("/contacts/lookup", LookupContacts).RequireG1Permission(G1Permissions.ContactsRead);
+
+        var identity = api.MapGroup(string.Empty).WithTags("Identity");
+        identity.MapGet("/me", GetCurrentIdentity).RequireAuthorization(MockAuthentication.UserPolicy);
         identity.MapGet("/users/{userId}/summary", GetUserSummary).RequireG1Permission(G1Permissions.UsersSummaryRead);
         identity.MapPost("/users/lookup", LookupUsers).RequireG1Permission(G1Permissions.UsersLookup);
 
-        var sessions = api.MapGroup(string.Empty).WithTags("Sessions").AddEndpointFilter(NoStore);
+        var sessions = api.MapGroup(string.Empty).WithTags("Sessions").RequireAuthorization(MockAuthentication.UserPolicy);
         sessions.MapGet("/sessions", ListSessions);
         sessions.MapDelete("/sessions/{sessionId}", RevokeSession);
         sessions.MapPost("/sessions/revoke-all", RevokeAllSessions);
-        sessions.MapPost("/logout", LogoutAsync);
+        sessions.MapPost("/logout", Logout);
 
         var catalog = api.MapGroup("/catalog").WithTags("Catalog");
         catalog.MapGet("/roles", (HttpContext context) => WithETag(context, Catalog.Roles, "roles"));
         catalog.MapGet("/permissions", (HttpContext context) => WithETag(context, Catalog.Permissions, "permissions"));
+    }
+
+    private static IResult VerifyUser(HttpContext context, ILoggerFactory loggers, string userId)
+    {
+        if (!UserIdRegex().IsMatch(userId))
+        {
+            return Problem(context, StatusCodes.Status400BadRequest, G1ErrorCodes.InvalidRequest, "El userId debe tener el formato usr_…");
+        }
+
+        var persona = Personas.FindByUserId(userId);
+        Audit(loggers, context, "verificación de identidad", userId, persona is null ? "no encontrada" : persona.VerificationStatus);
+
+        return persona is null
+            ? Problem(context, StatusCodes.Status404NotFound, G1ErrorCodes.UserNotFound)
+            : Results.Ok(new IdentityVerification(persona.UserId, persona.VerificationStatus));
+    }
+
+    private static IResult GetDelegation(HttpContext context, ILoggerFactory loggers, string subjectUserId)
+    {
+        // El actor es siempre el sub del token: no se acepta un guardianUserId del cliente.
+        var actor = Personas.FindByUserId(context.User.GetG1UserId());
+        var delegation = actor?.Delegations.FirstOrDefault(item => item.SubjectUserId == subjectUserId);
+        Audit(loggers, context, "consulta de delegación", subjectUserId, delegation is null ? "sin delegación" : string.Join(",", delegation.Modules));
+
+        return delegation is null
+            ? Problem(context, StatusCodes.Status404NotFound, G1ErrorCodes.DelegationNotFound)
+            : Results.Ok(delegation);
+    }
+
+    private static IResult LookupContacts(HttpContext context, ILoggerFactory loggers, [FromBody] ContactsLookupRequest? request)
+    {
+        if (request?.Purpose != ContactPurposes.ClubNotification)
+        {
+            return Problem(context, StatusCodes.Status400BadRequest, G1ErrorCodes.InvalidRequest,
+                $"purpose debe ser {ContactPurposes.ClubNotification}.",
+                new Dictionary<string, string[]> { ["purpose"] = [$"Valor admitido: {ContactPurposes.ClubNotification}."] });
+        }
+
+        if (ValidateUserIds(context, request.UserIds) is { } invalid)
+        {
+            return invalid;
+        }
+
+        var items = request.UserIds
+            .Distinct(StringComparer.Ordinal)
+            .Select(Personas.FindByUserId)
+            .OfType<MockPersona>()
+            .Select(persona => new ContactEntry(persona.UserId, persona.AuthorizedChannels))
+            .Where(entry => entry.Channels.Count > 0)
+            .ToList();
+
+        Audit(loggers, context, "consulta de contactos", $"{request.UserIds.Count} usuarios", $"{items.Count} con canal autorizado");
+        return Results.Ok(new ContactsLookupResponse(items));
     }
 
     private static IResult GetCurrentIdentity(HttpContext context, MockStore store)
@@ -45,7 +100,7 @@ internal static partial class IdentityEndpoints
         var session = store.FindSession(context.User.GetG1SessionId() ?? string.Empty);
         if (persona is null || session is null)
         {
-            return Problem(context, StatusCodes.Status401Unauthorized, G1ErrorCodes.SessionInvalid);
+            return Problem(context, StatusCodes.Status401Unauthorized, G1ErrorCodes.Unauthenticated);
         }
 
         return Results.Ok(new MeResponse(
@@ -55,7 +110,7 @@ internal static partial class IdentityEndpoints
             persona.EmailVerified,
             persona.PhoneVerified,
             persona.Roles,
-            persona.Permissions,
+            context.User.GetG1Permissions(),
             session.SessionId,
             session.CreatedAt,
             session.ExpiresAt,
@@ -72,31 +127,14 @@ internal static partial class IdentityEndpoints
 
     private static IResult LookupUsers(HttpContext context, [FromBody] LookupRequest? request)
     {
-        if (request?.UserIds is not { Count: > 0 } userIds)
+        if (ValidateUserIds(context, request?.UserIds) is { } invalid)
         {
-            return Problem(context, StatusCodes.Status400BadRequest, G1ErrorCodes.RequestInvalid,
-                "Indica entre 1 y 100 identificadores en userIds.",
-                new Dictionary<string, string[]> { ["userIds"] = ["Debe contener al menos un identificador."] });
-        }
-
-        if (userIds.Count > MaxLookupBatch)
-        {
-            return Problem(context, StatusCodes.Status400BadRequest, G1ErrorCodes.RequestInvalid,
-                "El lote supera el máximo de 100 identificadores.",
-                new Dictionary<string, string[]> { ["userIds"] = ["Máximo 100 identificadores por petición."] });
-        }
-
-        var invalid = userIds.Where(id => id is null || !UserIdRegex().IsMatch(id)).ToList();
-        if (invalid.Count > 0)
-        {
-            return Problem(context, StatusCodes.Status400BadRequest, G1ErrorCodes.RequestInvalid,
-                "Hay identificadores con formato inválido.",
-                new Dictionary<string, string[]> { ["userIds"] = ["Cada identificador debe tener el formato usr_…"] });
+            return invalid;
         }
 
         var users = new List<UserSummary>();
         var missing = new List<string>();
-        foreach (var userId in userIds.Distinct(StringComparer.Ordinal))
+        foreach (var userId in request!.UserIds.Distinct(StringComparer.Ordinal))
         {
             if (Personas.FindByUserId(userId) is { } persona)
             {
@@ -117,7 +155,7 @@ internal static partial class IdentityEndpoints
         var size = pageSize ?? 20;
         if (pageNumber < 1 || size is < 1 or > 100)
         {
-            return Problem(context, StatusCodes.Status400BadRequest, G1ErrorCodes.RequestInvalid,
+            return Problem(context, StatusCodes.Status400BadRequest, G1ErrorCodes.InvalidRequest,
                 "page debe ser mayor que 0 y pageSize estar entre 1 y 100.");
         }
 
@@ -146,7 +184,7 @@ internal static partial class IdentityEndpoints
         // Una sesión ajena responde igual que una inexistente para no permitir enumeración.
         if (session is null || session.UserId != context.User.GetG1UserId())
         {
-            return Problem(context, StatusCodes.Status404NotFound, G1ErrorCodes.UserNotFound, "La sesión no existe o no es visible.");
+            return Problem(context, StatusCodes.Status404NotFound, G1ErrorCodes.NotFound, "La sesión no existe.");
         }
 
         store.RevokeSession(sessionId, "user_revoked");
@@ -160,16 +198,36 @@ internal static partial class IdentityEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> LogoutAsync(HttpContext context, MockStore store)
+    private static IResult Logout(HttpContext context, MockStore store)
     {
         store.RevokeSession(context.User.GetG1SessionId()!, "logout");
-        if (MockAuthentication.IsCookieAuthenticated(context))
-        {
-            await context.SignOutAsync(MockAuthentication.CookieScheme);
-        }
-
         return Results.NoContent();
     }
+
+    private static IResult? ValidateUserIds(HttpContext context, IReadOnlyList<string>? userIds)
+    {
+        if (userIds is not { Count: > 0 and <= MaxBatch })
+        {
+            return Problem(context, StatusCodes.Status400BadRequest, G1ErrorCodes.InvalidRequest,
+                "Indica entre 1 y 100 identificadores en userIds.",
+                new Dictionary<string, string[]> { ["userIds"] = ["Entre 1 y 100 identificadores por petición."] });
+        }
+
+        return userIds.Any(id => id is null || !UserIdRegex().IsMatch(id))
+            ? Problem(context, StatusCodes.Status400BadRequest, G1ErrorCodes.InvalidRequest,
+                "Hay identificadores con formato inválido.",
+                new Dictionary<string, string[]> { ["userIds"] = ["Cada identificador debe tener el formato usr_…"] })
+            : null;
+    }
+
+    private static void Audit(ILoggerFactory loggers, HttpContext context, string operation, string target, string outcome) =>
+        loggers.CreateLogger("G1.Identity.Mock.Audit").LogInformation(
+            "Auditoría: {Operation} por {Actor} (cliente {ClientId}) sobre {Target}: {Outcome}.",
+            operation,
+            context.User.GetG1UserId(),
+            context.User.FindFirst(G1ClaimTypes.ClientId)?.Value,
+            target,
+            outcome);
 
     private static IResult WithETag<T>(HttpContext context, T body, string name)
     {
@@ -185,24 +243,6 @@ internal static partial class IdentityEndpoints
     private static async ValueTask<object?> NoStore(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         context.HttpContext.Response.Headers.CacheControl = "no-store";
-        return await next(context);
-    }
-
-    /// <summary>
-    /// Con cookie, las escrituras exigen la cabecera <c>X-G1-CSRF</c>: un origen ajeno no puede enviarla sin superar CORS.
-    /// </summary>
-    private static async ValueTask<object?> RequireCsrfHeaderForCookieWrites(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
-    {
-        var http = context.HttpContext;
-        if (!HttpMethods.IsGet(http.Request.Method)
-            && !HttpMethods.IsHead(http.Request.Method)
-            && MockAuthentication.IsCookieAuthenticated(http)
-            && !http.Request.Headers.ContainsKey(CsrfHeader))
-        {
-            return Problem(http, StatusCodes.Status400BadRequest, G1ErrorCodes.RequestInvalid,
-                $"Con sesión por cookie, las escrituras requieren la cabecera {CsrfHeader}.");
-        }
-
         return await next(context);
     }
 

@@ -1,46 +1,50 @@
 namespace G1.Identity.Client;
 
 /// <summary>
-/// Códigos estables del catálogo de roles v1 de G1 (provisional, D-002).
+/// Códigos de rol que G1 serializa en el claim <c>roles</c> (acuerdo G1 v1.1).
 /// </summary>
 /// <remarks>
-/// Los consumidores deben tratar cualquier código no listado como desconocido y no conceder nada por él.
+/// Un rol no concede acceso por sí solo: cada módulo decide sus permisos y ámbitos.
+/// Trata cualquier código no listado como desconocido y no concedas nada por él.
 /// </remarks>
 public static class G1Roles
 {
-    /// <summary>Administrador del club.</summary>
+    /// <summary>Administrador del club (común). No recibe permisos deportivos implícitos.</summary>
     public const string ClubAdmin = "club_admin";
 
-    /// <summary>Gestor deportivo; sus permisos de G2 los define G2.</summary>
-    public const string SportsManager = "sports_manager";
-
-    /// <summary>Entrenador de equipo o categoría.</summary>
+    /// <summary>Entrenador (común). El ámbito lo resuelve G2.</summary>
     public const string Coach = "coach";
 
-    /// <summary>Deportista, incluido menor de edad.</summary>
+    /// <summary>Deportista, incluido menor de edad (común).</summary>
     public const string Player = "player";
 
-    /// <summary>Tutor legal o familiar de un deportista.</summary>
+    /// <summary>Tutor (común). Por sí solo no concede acceso: consulta la delegación en G1.</summary>
     public const string Tutor = "tutor";
 
-    /// <summary>Socio del club.</summary>
+    /// <summary>Socio (común).</summary>
     public const string Member = "member";
 
-    /// <summary>Patrocinador del club.</summary>
+    /// <summary>Patrocinador (común).</summary>
     public const string Sponsor = "sponsor";
 
-    /// <summary>Simpatizante sin permisos de identidad.</summary>
+    /// <summary>Simpatizante (común).</summary>
     public const string Supporter = "supporter";
 
-    /// <summary>Personal de material y equipaciones, coordinado con G4.</summary>
+    /// <summary>Gestor deportivo. Rol de módulo asignado por G2.</summary>
+    public const string SportsManager = "sports_manager";
+
+    /// <summary>Personal de material y equipaciones. Rol de módulo asignado por G4.</summary>
     public const string KitStaff = "kit_staff";
 
-    /// <summary>Personal de comunicación, coordinado con G4.</summary>
+    /// <summary>Personal de comunicación. Rol de módulo asignado por G4.</summary>
     public const string CommunicationsStaff = "communications_staff";
 
-    /// <summary>Todos los códigos de rol del catálogo v1.</summary>
-    public static IReadOnlyList<string> All { get; } =
-    [
-        ClubAdmin, SportsManager, Coach, Player, Tutor, Member, Sponsor, Supporter, KitStaff, CommunicationsStaff,
-    ];
+    /// <summary>Roles comunes de G1.</summary>
+    public static IReadOnlyList<string> Common { get; } = [ClubAdmin, Coach, Player, Tutor, Member, Sponsor, Supporter];
+
+    /// <summary>Roles de módulo que G1 serializa cuando su propietario los asigna.</summary>
+    public static IReadOnlyList<string> Module { get; } = [SportsManager, KitStaff, CommunicationsStaff];
+
+    /// <summary>Todos los códigos de rol conocidos.</summary>
+    public static IReadOnlyList<string> All { get; } = [.. Common, .. Module];
 }

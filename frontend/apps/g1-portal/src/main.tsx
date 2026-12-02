@@ -5,9 +5,12 @@ import { G1AuthProvider, type G1AuthConfig } from '@g1/auth-react';
 import { App } from './App';
 import './styles.css';
 
+// El portal llama directamente a la API de identidad, así que pide un token de identity.api.
 const authConfig: G1AuthConfig = {
-  authority: import.meta.env.VITE_G1_AUTHORITY,
+  authority: import.meta.env.VITE_OIDC_AUTHORITY,
   clientId: import.meta.env.VITE_G1_CLIENT_ID,
+  apiScope: 'identity.api',
+  requestEmail: true,
 };
 
 const container = document.getElementById('root');

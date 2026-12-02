@@ -1,7 +1,7 @@
 {
   "name": "@g1/auth-react",
-  "version": "1.0.0",
-  "description": "Autenticación de G1 para los frontends React + TypeScript del club: login OIDC con PKCE, identidad, roles, permisos y cliente de la API de identidad.",
+  "version": "2.0.0",
+  "description": "Login con G1 para los frontends React + TypeScript (g2-web, g3-web, g4-web): Authorization Code + PKCE S256, identidad, roles, permisos y token para la API del módulo (acuerdo G1 v1.1).",
   "license": "UNLICENSED",
   "type": "module",
   "main": "./dist/index.js",

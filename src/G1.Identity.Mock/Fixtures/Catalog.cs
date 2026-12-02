@@ -4,46 +4,35 @@ using G1.Identity.Client.Models;
 namespace G1.Identity.Mock.Fixtures;
 
 /// <summary>
-/// Catálogo provisional v1 de roles y permisos de G1 y matriz deny-by-default (spec 5.5, D-002).
+/// Catálogo de roles y permisos de G1 (acuerdo G1 v1.1). Los permisos no se deducen de los roles.
 /// </summary>
 internal static class Catalog
 {
-    public const string Version = "1.0.0-provisional";
-    public const bool Provisional = true;
+    public const string Version = "2.0.0";
+    public const bool Provisional = false;
+
+    private const string Common = "common";
+    private const string Module = "module";
 
     public static RoleCatalog Roles { get; } = new(Version, Provisional,
     [
-        new(G1Roles.ClubAdmin, "Administrador del club", "Administración de identidad y configuración de G1.", true),
-        new(G1Roles.SportsManager, "Gestor deportivo", "Coordinación deportiva; sus permisos de G2 los define G2.", true),
-        new(G1Roles.Coach, "Entrenador", "Entrenador de equipo o categoría.", true),
-        new(G1Roles.Player, "Deportista", "Deportista, incluido menor de edad.", true),
-        new(G1Roles.Tutor, "Familia o tutor", "Tutor legal o familiar de un deportista.", true),
-        new(G1Roles.Member, "Socio", "Socio del club.", true),
-        new(G1Roles.Sponsor, "Patrocinador", "Patrocinador del club.", true),
-        new(G1Roles.Supporter, "Simpatizante", "Simpatizante sin permisos de identidad.", true),
-        new(G1Roles.KitStaff, "Personal de material", "Equipaciones y material, coordinado con G4.", true),
-        new(G1Roles.CommunicationsStaff, "Personal de comunicación", "Comunicaciones, coordinado con G4.", true),
+        new(G1Roles.ClubAdmin, "Administrador del club", "Administración del club. No recibe permisos deportivos implícitos.", Common, "G1"),
+        new(G1Roles.Coach, "Entrenador", "Entrenador; los equipos asignados los resuelve G2.", Common, "G1"),
+        new(G1Roles.Player, "Deportista", "Deportista, incluido menor de edad.", Common, "G1"),
+        new(G1Roles.Tutor, "Tutor", "Tutor de un menor. Por sí solo no concede acceso: se consulta la delegación.", Common, "G1"),
+        new(G1Roles.Member, "Socio", "Socio del club.", Common, "G1"),
+        new(G1Roles.Sponsor, "Patrocinador", "Patrocinador del club.", Common, "G1"),
+        new(G1Roles.Supporter, "Simpatizante", "Simpatizante del club.", Common, "G1"),
+        new(G1Roles.SportsManager, "Gestor deportivo", "Rol de módulo asignado por G2; alcance deportivo global.", Module, "G2"),
+        new(G1Roles.KitStaff, "Personal de material", "Rol de módulo asignado por G4.", Module, "G4"),
+        new(G1Roles.CommunicationsStaff, "Personal de comunicación", "Rol de módulo asignado por G4.", Module, "G4"),
     ]);
 
     public static PermissionCatalog Permissions { get; } = new(Version, Provisional,
     [
-        new(G1Permissions.UsersSummaryRead, "Leer resumen de usuarios", "G1", "Consultar el resumen mínimo de otro usuario."),
-        new(G1Permissions.UsersLookup, "Resolver usuarios por lote", "G1", "Resolver hasta 100 identificadores por petición."),
-        new(G1Permissions.Admin, "Administrar identidad", "G1", "Reservado para operaciones administrativas futuras; no habilita endpoints de la fase A."),
+        new(G1Permissions.UsersVerify, "Verificar identidad", "G1", "Comprobar si una identidad existe y está activa. Cliente de servicio g3-service."),
+        new(G1Permissions.ContactsRead, "Leer contactos consentidos", "G1", "Obtener canales verificados y consentidos para club-notification. Cliente de servicio g4-service."),
+        new(G1Permissions.UsersSummaryRead, "Leer resumen de usuarios", "G1", "Consultar el resumen mínimo de otro usuario. Uso interno de G1."),
+        new(G1Permissions.UsersLookup, "Resolver usuarios por lote", "G1", "Resolver hasta 100 identificadores. Uso interno de G1."),
     ]);
-
-    /// <summary>Matriz rol-permiso. Lo que no aparece se deniega.</summary>
-    private static readonly Dictionary<string, string[]> Matrix = new(StringComparer.Ordinal)
-    {
-        [G1Roles.ClubAdmin] = [G1Permissions.UsersSummaryRead, G1Permissions.UsersLookup, G1Permissions.Admin],
-        [G1Roles.SportsManager] = [G1Permissions.UsersSummaryRead, G1Permissions.UsersLookup],
-        [G1Roles.CommunicationsStaff] = [G1Permissions.UsersLookup],
-    };
-
-    public static IReadOnlyList<string> PermissionsFor(IEnumerable<string> roles) =>
-        roles
-            .SelectMany(role => Matrix.TryGetValue(role, out var permissions) ? permissions : [])
-            .Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal)
-            .ToList();
 }

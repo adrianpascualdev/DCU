@@ -3,29 +3,39 @@ jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 
 info:
   title: G1 Identity API
-  version: 1.1.0
-  summary: Contrato de identidad y mock para G2, G3 y G4 (fase A)
+  version: 2.0.0
+  summary: Contrato de identidad de G1 según los acuerdos de integración G1–G4 v1.1
   description: |
-    Contrato OpenAPI 3.1 de la API de identidad de G1 y de la superficie OIDC/OAuth
-    observable del mock de la fase A.
+    Contrato OpenAPI 3.1 de la API de identidad de G1 y de la superficie OIDC/OAuth del
+    mock, alineado con el acuerdo de integración G1 v1.1 (2 de diciembre de 2026).
 
-    Reglas principales:
-    - Authorization Code + PKCE S256 exclusivamente.
-    - Sin implicit flow, password grant, client_credentials para identidad de usuario
-      ni introspección en v1.
-    - `/me` devuelve roles y permisos efectivos; G1 no interpreta ámbitos de negocio.
-    - No existe endpoint de contacto de terceros.
-    - Audiencias provisionales (D-016): el access token incluye `identity-api` y, en el
-      mock, también `g2-api`, `g3-api` y `g4-api`. Cada API valida solo la suya.
-    - Fechas en ISO 8601 UTC con sufijo `Z`. Los consumidores ignoran campos desconocidos
-      y tratan códigos de rol o permiso desconocidos como no concedidos.
+    Flujos y clientes:
+    - Frontends (`g2-web`, `g3-web`, `g4-web`): clientes públicos con Authorization Code +
+      PKCE S256 y `token_endpoint_auth_method=none`.
+    - Backends (`g3-service`, `g4-service`): clientes confidenciales con Client Credentials.
+      El secreto nunca llega al navegador.
+    - Sin refresh tokens ni `offline_access` en esta versión.
 
-    Herramientas para consumidores:
-    - .NET: paquete NuGet `G1.Identity.Client` (DTOs, cliente tipado y validación JWT).
-    - React + TypeScript: paquete npm `@g1/auth-react` (login PKCE, `useG1Auth`, guards).
+    Tokens:
+    - JWT RS256. Cada access token tiene una sola audiencia, la del scope de recurso pedido:
+      `identity.api` → `identity-api`, `deportiva.api` → `deportiva-api`,
+      `socios.api` → `socios-api`, `g4.api` → `g4-api`.
+    - `sub` es el `userId` opaco y estable de la persona; en un token de servicio es el
+      `client_id` del servicio.
+    - `permissions` contiene concesiones explícitas, solo las de la audiencia del token. No se
+      deducen de los roles.
+    - El ID token no se acepta como bearer de API.
 
-    El mock se ejecuta solo en desarrollo y pruebas. Los datos son ficticios y se
-    pierden al reiniciar.
+    Contratos intergrupales: verificación de identidad (G3), delegación de tutoría (G2 y G3)
+    y contactos consentidos (G4).
+
+    Errores en `application/problem+json` con `type`, `title`, `status`, `detail`, `instance`
+    y `code`. Fechas en ISO 8601 UTC con sufijo `Z`. Los consumidores ignoran campos
+    desconocidos y tratan roles o permisos desconocidos como no concedidos.
+
+    El emisor, el JWKS y los dominios reales se configuran por entorno
+    (`Identity:Authority` u `OIDC_AUTHORITY`). El mock se ejecuta solo en desarrollo y
+    pruebas; sus datos son ficticios y se pierden al reiniciar.
   contact:
     name: Equipo G1 (Infraestructura)
   license:
@@ -46,8 +56,10 @@ servers:
 tags:
   - name: OIDC
     description: Descubrimiento, JWKS, autorización, token, userinfo, revocación y logout.
+  - name: Integration
+    description: Contratos intergrupales del acuerdo G1 v1.1 (verificación, delegación y contactos).
   - name: Identity
-    description: Identidad del usuario autenticado y consulta mínima de otros usuarios.
+    description: Identidad del usuario autenticado y consulta mínima de otros usuarios (uso interno de G1).
   - name: Sessions
     description: Sesiones propias, logout y revocación.
   - name: Catalog
@@ -81,14 +93,14 @@ paths:
                     revocation_endpoint: https://localhost:7180/connect/revoke
                     end_session_endpoint: https://localhost:7180/connect/logout
                     response_types_supported: [code]
-                    grant_types_supported: [authorization_code, refresh_token]
+                    grant_types_supported: [authorization_code, client_credentials]
                     code_challenge_methods_supported: [S256]
-                    scopes_supported: [openid, profile, email, offline_access, identity.api]
+                    scopes_supported: [openid, profile, email, identity.api, deportiva.api, socios.api, g4.api]
                     response_modes_supported: [query]
-                    token_endpoint_auth_methods_supported: [none]
+                    token_endpoint_auth_methods_supported: [none, client_secret_basic, client_secret_post]
                     subject_types_supported: [public]
                     id_token_signing_alg_values_supported: [RS256]
-                    claims_supported: [sub, name, email, email_verified, phone_verified, sid, roles, permissions, auth_time, nonce, amr]
+                    claims_supported: [sub, name, email, email_verified, phone_verified, sid, roles, permissions, scope, client_id, auth_time, nonce, amr]
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -125,9 +137,9 @@ paths:
       operationId: authorize
       summary: Autorización interactiva con PKCE
       description: |
-        Inicia Authorization Code + PKCE S256. Si no hay sesión de persona, redirige
-        al selector de personas del mock. El parámetro `mock_persona` solo se acepta
-        en desarrollo y pruebas y no emite tokens por sí mismo.
+        Inicia Authorization Code + PKCE S256 para un cliente público. Si no hay sesión de
+        persona, redirige al selector de personas del mock. El parámetro `mock_persona` solo
+        se acepta en desarrollo y pruebas y no emite tokens por sí mismo.
       security: []
       parameters:
         - name: response_type
@@ -141,19 +153,26 @@ paths:
           required: true
           schema:
             type: string
+            enum: [g2-web, g3-web, g4-web]
+          description: Cliente público del frontend. Los clientes de servicio no pueden usar este endpoint.
         - name: redirect_uri
           in: query
           required: true
           schema:
             type: string
             format: uri
-          description: Debe coincidir exactamente con una URI registrada.
+          example: https://localhost:5173/auth/callback
+          description: Debe coincidir exactamente con la URI registrada; sin comodines.
         - name: scope
           in: query
           required: true
           schema:
             type: string
-          example: openid profile email identity.api
+          example: openid profile socios.api
+          description: |
+            `openid` obligatorio, `profile` y `email` opcionales y como máximo un scope de
+            recurso permitido al cliente (su API o `identity.api`). `offline_access` se
+            rechaza con `invalid_scope`.
         - name: state
           in: query
           required: true
@@ -228,18 +247,35 @@ paths:
     post:
       tags: [OIDC]
       operationId: exchangeToken
-      summary: Canje de código o de refresh token
+      summary: Emisión de tokens
       description: |
-        Única vía de emisión de tokens. Acepta `authorization_code` con PKCE S256 y
-        `refresh_token` rotativo. Rechaza implicit, password, client_credentials y
-        cualquier concesión no prevista.
-      security: []
+        Acepta `authorization_code` con PKCE S256 (clientes públicos, solo `client_id`) y
+        `client_credentials` (clientes confidenciales con `client_secret_basic` o
+        `client_secret_post`). Con `client_credentials`, `scope` debe contener exactamente un
+        scope de recurso permitido al cliente. No emite refresh tokens y rechaza
+        `refresh_token`, implicit y password.
+      security:
+        - {}
+        - clientSecretBasic: []
       requestBody:
         required: true
         content:
           application/x-www-form-urlencoded:
             schema:
               $ref: '#/components/schemas/TokenRequest'
+            examples:
+              authorizationCode:
+                value:
+                  grant_type: authorization_code
+                  client_id: g3-web
+                  code: ac_Vd3...
+                  redirect_uri: https://localhost:5173/auth/callback
+                  code_verifier: 4c9f6b2e...
+              clientCredentials:
+                summary: Con client_secret_basic, el cliente y el secreto van en Authorization
+                value:
+                  grant_type: client_credentials
+                  scope: socios.api
       responses:
         '200':
           description: Tokens emitidos.
@@ -255,12 +291,17 @@ paths:
               examples:
                 authorizationCode:
                   value:
-                    access_token: eyJhbGciOiJSUzI1NiIsImtpZCI6ImRldi0yMDI2LTExIn0...
+                    access_token: eyJhbGciOiJSUzI1NiIsImtpZCI6ImRldi0yMDI2LTEyIn0...
                     token_type: Bearer
                     expires_in: 300
-                    refresh_token: 7f4c2a9e...
-                    id_token: eyJhbGciOiJSUzI1NiIsImtpZCI6ImRldi0yMDI2LTExIn0...
-                    scope: openid profile email identity.api
+                    id_token: eyJhbGciOiJSUzI1NiIsImtpZCI6ImRldi0yMDI2LTEyIn0...
+                    scope: openid profile socios.api
+                clientCredentials:
+                  value:
+                    access_token: eyJhbGciOiJSUzI1NiIsImtpZCI6ImRldi0yMDI2LTEyIn0...
+                    token_type: Bearer
+                    expires_in: 300
+                    scope: socios.api
         '400':
           $ref: '#/components/responses/OAuthBadRequest'
         '401':
@@ -274,9 +315,9 @@ paths:
       operationId: getUserInfo
       summary: Claims del usuario autenticado
       description: |
-        Devuelve solo los datos del usuario autenticado. Con scope `email` incluye
-        `email` y `email_verified`. No existe scope `phone` en v1 y no se devuelve
-        contacto de terceros (D-017).
+        Devuelve solo los datos de la persona autenticada. Acepta cualquier access token de
+        usuario emitido por G1, sea cual sea su audiencia. Con `profile` incluye `name` y
+        `roles`; con `email`, `email` y `email_verified`. Un token de servicio responde 401.
       security:
         - bearerAuth: []
       responses:
@@ -296,10 +337,11 @@ paths:
                   value:
                     sub: usr_01HXCOACHANA
                     name: Ana Entrenadora
+                    roles: [coach]
                     email: ana.entrenadora@example.test
                     email_verified: true
         '401':
-          description: Token ausente, caducado o inválido.
+          description: Token ausente, caducado, inválido o de servicio.
           headers:
             WWW-Authenticate:
               schema:
@@ -317,8 +359,12 @@ paths:
       tags: [OIDC]
       operationId: revokeToken
       summary: Revocación de token (RFC 7009)
-      description: Revoca un refresh token o un access token. Es idempotente y no revela si el token ya estaba revocado.
-      security: []
+      description: |
+        Revoca un access token emitido al cliente que lo pide. Es idempotente y no revela si
+        el token ya estaba revocado. Los clientes confidenciales se autentican como en `/connect/token`.
+      security:
+        - {}
+        - clientSecretBasic: []
       requestBody:
         required: true
         content:
@@ -406,17 +452,164 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  /api/v1/identity/users/{userId}/verification:
+    get:
+      tags: [Integration]
+      operationId: verifyUser
+      summary: Verificar una identidad (G3)
+      description: |
+        Indica si la identidad existe y está activa, sin perfil ni contacto. Requiere un token
+        de servicio con audiencia `identity-api`, scope `identity.api` y permiso
+        `identity.users.verify` (`g3-service`). G3 crea la membresía solo con
+        `status=active`; ante 401, 403, 5xx o un fallo de red no la crea y reintenta.
+        Queda auditado.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+      responses:
+        '200':
+          description: La identidad existe.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityVerification'
+              examples:
+                active:
+                  value:
+                    userId: usr_01HXMEMBERACTIVE
+                    status: active
+                inactive:
+                  value:
+                    userId: usr_01HXINACTIVE
+                    status: inactive
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/UserNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/identity/me/delegations/{subjectUserId}:
+    get:
+      tags: [Integration]
+      operationId: getDelegation
+      summary: Delegación del tutor autenticado (G2, G3)
+      description: |
+        Usa el token del tutor (audiencia `identity-api`, scope `identity.api`). El actor es
+        siempre el `sub` del token; no se acepta un `guardianUserId` del cliente. Sin
+        delegación activa responde 404 `DELEGATION_NOT_FOUND`. El rol `tutor` por sí solo no
+        concede acceso: G2 y G3 aplican además sus permisos y ámbitos. Queda auditado.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/SubjectUserIdPath'
+      responses:
+        '200':
+          description: Delegación activa.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delegation'
+              examples:
+                default:
+                  value:
+                    subjectUserId: usr_01HXPLAYERMINOR
+                    status: active
+                    modules: [deportiva, socios]
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/DelegationNotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /api/v1/identity/contacts/lookup:
+    post:
+      tags: [Integration]
+      operationId: lookupContacts
+      summary: Contactos verificados y consentidos (G4)
+      description: |
+        Requiere un token de servicio con audiencia `identity-api`, scope `identity.api` y
+        permiso `identity.contacts.read` (`g4-service`). Devuelve solo canales verificados y
+        consentidos para el propósito indicado; una persona sin canal autorizado, inactiva o
+        inexistente no aparece en `items`. G4 no conserva copias. Queda auditado.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContactsLookupRequest'
+            examples:
+              default:
+                value:
+                  purpose: club-notification
+                  userIds: [usr_01HXMEMBERACTIVE, usr_01HXMEMBERNOCONSENT]
+      responses:
+        '200':
+          description: Canales autorizados.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContactsLookupResponse'
+              examples:
+                default:
+                  value:
+                    items:
+                      - userId: usr_01HXMEMBERACTIVE
+                        channels:
+                          - type: email
+                            address: luis.socio@example.test
+                            verified: true
+                            consentedAt: '2026-09-01T00:00:00Z'
+                          - type: phone
+                            address: '+34600000201'
+                            verified: true
+                            consentedAt: '2026-09-01T00:00:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
   /api/v1/identity/me:
     get:
       tags: [Identity]
       operationId: getCurrentIdentity
       summary: Identidad y permisos efectivos
       description: |
-        Devuelve la identidad del usuario autenticado, sus roles y permisos efectivos.
-        Acepta cookie o Bearer y produce la misma respuesta. No incluye datos de otros
-        usuarios ni contacto de terceros.
+        Devuelve la identidad de la persona autenticada, sus roles y los permisos de G1 del
+        token. Requiere un token de usuario con audiencia `identity-api`; un token de servicio
+        responde 403.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '200':
@@ -448,6 +641,8 @@ paths:
                     authenticationMethods: [mock_persona]
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -459,11 +654,10 @@ paths:
       operationId: getUserSummary
       summary: Resumen mínimo de otro usuario
       description: |
-        Devuelve solo `userId`, `displayName`, `roles` y `active`. Excluye correo,
-        teléfono, datos del tutor y cualquier dato sensible. Un usuario inexistente o
-        no visible devuelve 404 para no permitir enumeración.
+        Uso interno de G1. Requiere el permiso explícito `identity.users.summary.read`.
+        Devuelve solo `userId`, `displayName`, `roles` y `active`, sin contacto ni datos del
+        tutor.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/UserIdPath'
@@ -486,7 +680,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
-          $ref: '#/components/responses/NotFound'
+          $ref: '#/components/responses/UserNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -495,9 +689,8 @@ paths:
       tags: [Identity]
       operationId: lookupUsers
       summary: Resumen por lote
-      description: Resuelve hasta 100 identificadores por petición, deduplica y separa `users` y `missing`.
+      description: Uso interno de G1. Requiere `identity.users.lookup`. Resuelve hasta 100 identificadores, deduplica y separa `users` y `missing`.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       requestBody:
         required: true
@@ -539,9 +732,8 @@ paths:
       tags: [Sessions]
       operationId: listSessions
       summary: Sesiones propias
-      description: Lista solo las sesiones del usuario autenticado, sin IP ni secretos.
+      description: Lista solo las sesiones de la persona autenticada, sin IP ni secretos. Requiere un token de usuario.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/Page'
@@ -567,7 +759,7 @@ paths:
                         createdAt: '2026-11-24T09:00:00Z'
                         lastSeenAt: '2026-11-24T09:20:00Z'
                         expiresAt: '2026-11-24T09:50:00Z'
-                        clientId: cli_mock_spa
+                        clientId: g3-web
                         deviceLabel: Navegador de desarrollo
                     page: 1
                     pageSize: 20
@@ -584,17 +776,14 @@ paths:
       tags: [Sessions]
       operationId: revokeSession
       summary: Revocar una sesión propia
-      description: Revoca la sesión y sus refresh tokens. Una sesión ajena o inexistente devuelve 404.
+      description: Revoca la sesión. Una sesión ajena o inexistente devuelve 404 `NOT_FOUND`.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/SessionIdPath'
       responses:
         '204':
-          description: Sesión revocada o ya inexistente.
-        '400':
-          $ref: '#/components/responses/BadRequest'
+          description: Sesión revocada o ya revocada.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -607,9 +796,8 @@ paths:
       tags: [Sessions]
       operationId: revokeAllSessions
       summary: Revocar otras sesiones
-      description: Revoca todas las sesiones del usuario y sus refresh tokens. Es idempotente.
+      description: Revoca las sesiones de la persona autenticada. Es idempotente.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       requestBody:
         required: false
@@ -637,16 +825,13 @@ paths:
       operationId: logoutCurrentSession
       summary: Cerrar la sesión actual
       description: |
-        Revoca la sesión actual y sus refresh tokens. Los access tokens ya emitidos
-        siguen válidos hasta su `exp`; no se promete revocación inmediata del JWT.
+        Revoca la sesión actual. En otras APIs, los access tokens ya emitidos siguen
+        válidos hasta su `exp` (como máximo 5 minutos).
       security:
-        - cookieAuth: []
         - bearerAuth: []
       responses:
         '204':
           description: Sesión cerrada.
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '429':
@@ -657,9 +842,8 @@ paths:
       tags: [Catalog]
       operationId: listRoles
       summary: Catálogo de roles
-      description: Publica los roles con etiqueta en castellano, descripción y si son asignables.
+      description: Publica los roles comunes de G1 y los roles de módulo que G1 serializa, con su propietario.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
@@ -678,17 +862,19 @@ paths:
               examples:
                 default:
                   value:
-                    catalogVersion: 1.0.0-provisional
-                    provisional: true
+                    catalogVersion: 2.0.0
+                    provisional: false
                     items:
                       - code: club_admin
                         label: Administrador del club
-                        description: Administración de identidad y configuración de G1.
-                        assignable: true
-                      - code: coach
-                        label: Entrenador
-                        description: Entrenador de equipo o categoría.
-                        assignable: true
+                        description: Administración del club. No recibe permisos deportivos implícitos.
+                        kind: common
+                        ownerModule: G1
+                      - code: sports_manager
+                        label: Gestor deportivo
+                        description: Rol de módulo asignado por G2; alcance deportivo global.
+                        kind: module
+                        ownerModule: G2
         '401':
           $ref: '#/components/responses/Unauthorized'
         '429':
@@ -699,9 +885,8 @@ paths:
       tags: [Catalog]
       operationId: listPermissions
       summary: Catálogo de permisos
-      description: Publica solo los permisos propiedad de G1. Los permisos de G2, G3 y G4 los publican sus propietarios.
+      description: Publica los permisos propiedad de G1. Los permisos de G2, G3 y G4 los publican sus propietarios.
       security:
-        - cookieAuth: []
         - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
@@ -720,17 +905,17 @@ paths:
               examples:
                 default:
                   value:
-                    catalogVersion: 1.0.0-provisional
-                    provisional: true
+                    catalogVersion: 2.0.0
+                    provisional: false
                     items:
-                      - code: identity.users.summary.read
-                        label: Leer resumen de usuarios
+                      - code: identity.users.verify
+                        label: Verificar identidad
                         ownerModule: G1
-                        description: Consultar el resumen mínimo de otro usuario.
-                      - code: identity.users.lookup
-                        label: Resolver usuarios por lote
+                        description: Comprobar si una identidad existe y está activa. Cliente de servicio g3-service.
+                      - code: identity.contacts.read
+                        label: Leer contactos consentidos
                         ownerModule: G1
-                        description: Resolver hasta 100 identificadores por petición.
+                        description: Obtener canales verificados y consentidos para club-notification. Cliente de servicio g4-service.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '429':
@@ -742,8 +927,9 @@ paths:
       operationId: listMockPersonas
       summary: Personas ficticias disponibles
       description: |
-        Solo en desarrollo y pruebas. Publica las personas, sus roles, permisos y
-        estados para que las pruebas sean deterministas. Fuera de ese entorno devuelve 404.
+        Solo en desarrollo y pruebas. Publica las personas con sus roles, permisos, estado de
+        verificación, canales de contacto y delegaciones, para que las pruebas sean
+        deterministas. Fuera de ese entorno devuelve 404.
       security: []
       parameters:
         - $ref: '#/components/parameters/Page'
@@ -758,20 +944,30 @@ paths:
               examples:
                 default:
                   value:
-                    fixtureVersion: 1.0.0
+                    fixtureVersion: 2.0.0
                     items:
-                      - key: coach.ana
-                        userId: usr_01HXCOACHANA
-                        displayName: Ana Entrenadora
-                        email: ana.entrenadora@example.test
+                      - key: tutor.familiar
+                        userId: usr_01HXTUTORFAMILIAR
+                        displayName: Javier Tutor
+                        email: javier.tutor@example.test
                         emailVerified: true
                         phoneVerified: true
                         status: active
+                        verificationStatus: active
                         isMinor: false
-                        roles: [coach]
+                        roles: [tutor, member]
                         permissions: []
+                        channels:
+                          - type: email
+                            address: javier.tutor@example.test
+                            verified: true
+                            consented: true
+                        delegations:
+                          - subjectUserId: usr_01HXPLAYERMINOR
+                            status: active
+                            modules: [deportiva, socios]
                         authenticationMethods: [mock_persona]
-                        labels: [restricted-scope]
+                        labels: [tutor, delegation]
                     page: 1
                     pageSize: 20
                     total: 1
@@ -807,19 +1003,19 @@ paths:
 
 components:
   securitySchemes:
-    cookieAuth:
-      type: apiKey
-      in: cookie
-      name: __Host-g1.session
-      description: |
-        Cookie de sesión HttpOnly, Secure y SameSite=Lax del emisor. Con esta cookie, las
-        escrituras (POST, DELETE) requieren la cabecera `X-G1-CSRF` con cualquier valor; sin
-        ella responden 400 `identity.request.invalid`. Con Bearer no se exige.
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Token de acceso emitido por `/connect/token`.
+      description: |
+        Access token RS256 emitido por `/connect/token` con audiencia `identity-api` y scope
+        `identity.api`. Un token de otra audiencia responde 401.
+    clientSecretBasic:
+      type: http
+      scheme: basic
+      description: |
+        Autenticación de clientes confidenciales (`g3-service`, `g4-service`) en
+        `/connect/token` y `/connect/revoke`. También se admite `client_secret_post`.
 
   parameters:
     UserIdPath:
@@ -827,6 +1023,14 @@ components:
       in: path
       required: true
       description: Identificador opaco del usuario.
+      schema:
+        type: string
+        pattern: '^usr_[A-Za-z0-9_-]+$'
+    SubjectUserIdPath:
+      name: subjectUserId
+      in: path
+      required: true
+      description: Menor sobre el que se consulta la delegación.
       schema:
         type: string
         pattern: '^usr_[A-Za-z0-9_-]+$'
@@ -875,7 +1079,7 @@ components:
 
   responses:
     BadRequest:
-      description: Petición inválida.
+      description: Petición mal formada.
       content:
         application/problem+json:
           schema:
@@ -883,56 +1087,52 @@ components:
           examples:
             invalid:
               value:
-                type: https://identity.example.test/errors/request-invalid
+                type: https://identity.example.test/errors/invalid-request
                 title: Petición inválida
                 status: 400
-                detail: El lote supera el máximo de 100 identificadores.
-                instance: /api/v1/identity/users/lookup
-                code: identity.request.invalid
+                detail: Indica entre 1 y 100 identificadores en userIds.
+                instance: /api/v1/identity/contacts/lookup
+                code: INVALID_REQUEST
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     Unauthorized:
-      description: Identidad ausente o inválida.
+      description: Token ausente, caducado, revocado, con firma o audiencia incorrectas.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer error="invalid_token"
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
           examples:
-            required:
+            unauthenticated:
               value:
-                type: https://identity.example.test/errors/session-required
-                title: Sesión requerida
+                type: https://identity.example.test/errors/unauthenticated
+                title: No autenticado
                 status: 401
-                detail: Debes iniciar sesión para acceder a este recurso.
-                instance: /api/v1/identity/me
-                code: identity.session.required
-                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
-            invalid:
-              value:
-                type: https://identity.example.test/errors/session-invalid
-                title: Sesión inválida
-                status: 401
-                detail: La credencial ha caducado o no es válida.
-                instance: /api/v1/identity/me
-                code: identity.session.invalid
+                detail: Falta el token o no es válido para este recurso.
+                instance: /api/v1/identity/users/usr_01HXMEMBERACTIVE/verification
+                code: UNAUTHENTICATED
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     Forbidden:
-      description: Identidad válida sin permiso suficiente.
+      description: Token válido sin el permiso necesario.
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/ProblemDetails'
           examples:
-            denied:
+            forbidden:
               value:
-                type: https://identity.example.test/errors/permission-denied
+                type: https://identity.example.test/errors/forbidden
                 title: Permiso insuficiente
                 status: 403
-                detail: No tienes permiso para consultar este recurso.
-                instance: /api/v1/identity/users/usr_01HXPLAYERMINOR/summary
-                code: identity.permission.denied
+                detail: El token no concede el permiso necesario.
+                instance: /api/v1/identity/contacts/lookup
+                code: FORBIDDEN
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
-    NotFound:
-      description: Recurso inexistente o no visible.
+    UserNotFound:
+      description: La identidad no existe.
       content:
         application/problem+json:
           schema:
@@ -941,11 +1141,43 @@ components:
             notFound:
               value:
                 type: https://identity.example.test/errors/user-not-found
+                title: Identidad no encontrada
+                status: 404
+                detail: La identidad no existe.
+                instance: /api/v1/identity/users/usr_01HXDESCONOCIDO/verification
+                code: USER_NOT_FOUND
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    DelegationNotFound:
+      description: El actor no tiene delegación activa sobre esa persona.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            notFound:
+              value:
+                type: https://identity.example.test/errors/delegation-not-found
+                title: Delegación no encontrada
+                status: 404
+                detail: No hay una delegación activa sobre esa persona.
+                instance: /api/v1/identity/me/delegations/usr_01HXMEMBERACTIVE
+                code: DELEGATION_NOT_FOUND
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    NotFound:
+      description: Recurso inexistente.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            notFound:
+              value:
+                type: https://identity.example.test/errors/not-found
                 title: Recurso no encontrado
                 status: 404
-                detail: El recurso solicitado no existe o no es visible.
-                instance: /api/v1/identity/users/usr_01HXDESCONOCIDO/summary
-                code: identity.user.not_found
+                detail: El recurso no existe.
+                instance: /api/v1/identity/sessions/ses_01HXDESCONOCIDA
+                code: NOT_FOUND
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     TooManyRequests:
       description: Límite de peticiones superado.
@@ -965,8 +1197,8 @@ components:
                 title: Demasiadas peticiones
                 status: 429
                 detail: Inténtalo de nuevo más tarde.
-                instance: /api/v1/identity/me
-                code: identity.rate_limited
+                instance: /api/v1/identity/contacts/lookup
+                code: RATE_LIMITED
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     InternalError:
       description: Error interno no expuesto.
@@ -977,12 +1209,12 @@ components:
           examples:
             internal:
               value:
-                type: https://identity.example.test/errors/internal
+                type: https://identity.example.test/errors/internal-error
                 title: Error interno
                 status: 500
                 detail: Se ha producido un error inesperado.
                 instance: /api/v1/identity/me
-                code: identity.internal_error
+                code: INTERNAL_ERROR
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     OAuthBadRequest:
       description: Error OAuth estándar.
@@ -1006,12 +1238,12 @@ components:
             invalidClient:
               value:
                 error: invalid_client
-                error_description: El cliente no es válido.
+                error_description: La autenticación del cliente no es válida.
 
   schemas:
     ProblemDetails:
       type: object
-      required: [type, title, status, code, traceId]
+      required: [type, title, status, detail, instance, code]
       properties:
         type:
           type: string
@@ -1028,7 +1260,16 @@ components:
           type: string
         code:
           type: string
-          description: Código estable de error de la API de identidad.
+          description: Código estable. Trata los desconocidos como error genérico.
+          enum:
+            - INVALID_REQUEST
+            - UNAUTHENTICATED
+            - FORBIDDEN
+            - USER_NOT_FOUND
+            - DELEGATION_NOT_FOUND
+            - NOT_FOUND
+            - RATE_LIMITED
+            - INTERNAL_ERROR
         traceId:
           type: string
           description: Identificador de traza distribuida.
@@ -1100,7 +1341,7 @@ components:
           type: array
           items:
             type: string
-          description: Permisos efectivos; no es la matriz completa.
+          description: Permisos de G1 del token; son concesiones explícitas, no se deducen de los roles.
         sessionId:
           type: string
           pattern: '^ses_'
@@ -1215,7 +1456,7 @@ components:
 
     Role:
       type: object
-      required: [code, label, description, assignable]
+      required: [code, label, description, kind, ownerModule]
       properties:
         code:
           type: string
@@ -1224,8 +1465,13 @@ components:
           type: string
         description:
           type: string
-        assignable:
-          type: boolean
+        kind:
+          type: string
+          enum: [common, module]
+          description: '`common`: rol común de G1. `module`: lo asigna el módulo propietario.'
+        ownerModule:
+          type: string
+          enum: [G1, G2, G3, G4]
 
     Permission:
       type: object
@@ -1278,9 +1524,12 @@ components:
         - emailVerified
         - phoneVerified
         - status
+        - verificationStatus
         - isMinor
         - roles
         - permissions
+        - channels
+        - delegations
         - authenticationMethods
       properties:
         key:
@@ -1301,6 +1550,10 @@ components:
         status:
           type: string
           enum: [active, inactive, locked]
+        verificationStatus:
+          type: string
+          enum: [active, inactive]
+          description: Lo que responde `/users/{userId}/verification`.
         isMinor:
           type: boolean
         roles:
@@ -1311,6 +1564,15 @@ components:
           type: array
           items:
             type: string
+        channels:
+          type: array
+          description: Todos los canales, incluidos los no verificados o sin consentimiento.
+          items:
+            $ref: '#/components/schemas/PersonaChannel'
+        delegations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delegation'
         authenticationMethods:
           type: array
           items:
@@ -1341,13 +1603,113 @@ components:
           type: integer
           minimum: 0
 
+    PersonaChannel:
+      type: object
+      required: [type, address, verified, consented]
+      properties:
+        type:
+          type: string
+          enum: [email, phone]
+        address:
+          type: string
+        verified:
+          type: boolean
+        consented:
+          type: boolean
+          description: Consentimiento para `club-notification`.
+
+    IdentityVerification:
+      type: object
+      required: [userId, status]
+      additionalProperties: false
+      properties:
+        userId:
+          type: string
+          pattern: '^usr_'
+        status:
+          type: string
+          enum: [active, inactive]
+
+    Delegation:
+      type: object
+      required: [subjectUserId, status, modules]
+      properties:
+        subjectUserId:
+          type: string
+          pattern: '^usr_'
+        status:
+          type: string
+          const: active
+        modules:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            enum: [deportiva, socios]
+
+    ContactsLookupRequest:
+      type: object
+      required: [purpose, userIds]
+      properties:
+        purpose:
+          type: string
+          enum: [club-notification]
+        userIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            pattern: '^usr_'
+
+    ContactsLookupResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Solo personas con al menos un canal autorizado.
+          items:
+            $ref: '#/components/schemas/ContactEntry'
+
+    ContactEntry:
+      type: object
+      required: [userId, channels]
+      properties:
+        userId:
+          type: string
+          pattern: '^usr_'
+        channels:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ContactChannel'
+
+    ContactChannel:
+      type: object
+      required: [type, address, verified, consentedAt]
+      properties:
+        type:
+          type: string
+          enum: [email, phone]
+        address:
+          type: string
+          description: Correo o teléfono en formato E.164.
+        verified:
+          type: boolean
+          const: true
+        consentedAt:
+          type: string
+          format: date-time
+
     TokenRequest:
       type: object
       required: [grant_type]
       properties:
         grant_type:
           type: string
-          enum: [authorization_code, refresh_token]
+          enum: [authorization_code, client_credentials]
         code:
           type: string
           description: Obligatorio con `authorization_code`.
@@ -1360,16 +1722,15 @@ components:
           minLength: 43
           maxLength: 128
           description: Obligatorio con `authorization_code`; PKCE S256.
-        refresh_token:
-          type: string
-          description: Obligatorio con `refresh_token`.
         client_id:
           type: string
+          description: Obligatorio salvo con `client_secret_basic`.
         client_secret:
           type: string
-          description: Solo para clientes confidenciales; nunca se registra.
+          description: Solo clientes confidenciales con `client_secret_post`; nunca se registra.
         scope:
           type: string
+          description: Con `client_credentials`, exactamente un scope de recurso permitido al cliente.
 
     TokenResponse:
       type: object
@@ -1383,8 +1744,6 @@ components:
         expires_in:
           type: integer
           minimum: 1
-        refresh_token:
-          type: string
         id_token:
           type: string
         scope:
@@ -1398,7 +1757,7 @@ components:
           type: string
         token_type_hint:
           type: string
-          enum: [access_token, refresh_token]
+          enum: [access_token]
         client_id:
           type: string
         client_secret:
@@ -1426,6 +1785,10 @@ components:
           pattern: '^usr_'
         name:
           type: string
+        roles:
+          type: array
+          items:
+            type: string
         email:
           type: string
           format: email

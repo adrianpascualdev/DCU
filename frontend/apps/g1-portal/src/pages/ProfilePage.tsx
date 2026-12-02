@@ -1,13 +1,24 @@
 import { useEffect, useState } from 'react';
-import { useG1Auth, type PermissionDefinition } from '@g1/auth-react';
+import { useG1Auth, type MeResponse, type PermissionDefinition } from '@g1/auth-react';
+import { StatusMessage } from '../components/StatusMessage';
 import { formatDateTime, roleLabel } from '../format';
 
 export function ProfilePage() {
-  const { identity, api } = useG1Auth();
+  const { api } = useG1Auth();
+  const [me, setMe] = useState<MeResponse | null>(null);
+  const [failed, setFailed] = useState(false);
   const [permissionCatalog, setPermissionCatalog] = useState<PermissionDefinition[]>([]);
 
   useEffect(() => {
     const controller = new AbortController();
+    api
+      .getMe(controller.signal)
+      .then(setMe)
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setFailed(true);
+        }
+      });
     api
       .getPermissionCatalog(controller.signal)
       .then((catalog) => setPermissionCatalog(catalog.items))
@@ -15,8 +26,16 @@ export function ProfilePage() {
     return () => controller.abort();
   }, [api]);
 
-  if (!identity) {
-    return null;
+  if (failed) {
+    return (
+      <StatusMessage tone="error" title="No se ha podido cargar el perfil">
+        Vuelve a intentarlo en unos segundos.
+      </StatusMessage>
+    );
+  }
+
+  if (!me) {
+    return <StatusMessage>Cargando el perfil…</StatusMessage>;
   }
 
   const permissionLabel = (code: string) => permissionCatalog.find((permission) => permission.code === code)?.label ?? code;
@@ -27,38 +46,38 @@ export function ProfilePage() {
       <dl className="details">
         <div>
           <dt>Nombre</dt>
-          <dd>{identity.displayName}</dd>
+          <dd>{me.displayName}</dd>
         </div>
         <div>
           <dt>Correo</dt>
           <dd>
-            {identity.email} <Badge ok={identity.emailVerified} />
+            {me.email} <Badge ok={me.emailVerified} />
           </dd>
         </div>
         <div>
           <dt>Teléfono</dt>
           <dd>
-            <Badge ok={identity.phoneVerified} />
+            <Badge ok={me.phoneVerified} />
           </dd>
         </div>
         <div>
           <dt>Identificador</dt>
           <dd>
-            <code>{identity.userId}</code>
+            <code>{me.userId}</code>
           </dd>
         </div>
         <div>
           <dt>Roles</dt>
-          <dd>{identity.roles.length === 0 ? 'Sin rol asignado' : identity.roles.map(roleLabel).join(', ')}</dd>
+          <dd>{me.roles.length === 0 ? 'Sin rol asignado' : me.roles.map(roleLabel).join(', ')}</dd>
         </div>
         <div>
           <dt>Permisos de identidad</dt>
           <dd>
-            {identity.permissions.length === 0 ? (
+            {me.permissions.length === 0 ? (
               'Ninguno'
             ) : (
               <ul className="plain-list">
-                {identity.permissions.map((permission) => (
+                {me.permissions.map((permission) => (
                   <li key={permission}>
                     {permissionLabel(permission)} <code>{permission}</code>
                   </li>
@@ -69,11 +88,11 @@ export function ProfilePage() {
         </div>
         <div>
           <dt>Sesión iniciada</dt>
-          <dd>{formatDateTime(identity.authenticatedAt)}</dd>
+          <dd>{formatDateTime(me.authenticatedAt)}</dd>
         </div>
         <div>
           <dt>La sesión caduca por inactividad</dt>
-          <dd>{formatDateTime(identity.expiresAt)}</dd>
+          <dd>{formatDateTime(me.expiresAt)}</dd>
         </div>
       </dl>
     </section>

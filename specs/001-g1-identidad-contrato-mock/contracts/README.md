@@ -1,104 +1,105 @@
-# Contrato de identidad G1 — v1 (fase A)
+# Contrato de identidad G1 — versión 2.0.0
 
 - **Propietario**: equipo G1 (Infraestructura).
 - **Consumidores**: G2 (Gestión Deportiva), G3 (Socios y Cuotas) y G4 (Comunicaciones y Equipaciones).
-- **Estado**: contrato de la fase A, versión `1.1.0`, ejecutado por el mock de identidad (`src/G1.Identity.Mock`). No es todavía el servidor OAuth real.
-- **Herramientas para consumidores**: paquete NuGet `G1.Identity.Client` (`src/G1.Identity.Client`) y paquete npm `@g1/auth-react` (`frontend/packages/g1-auth-react`).
-- **Guía de consumo**: [`docs/g1/guia-consumo-identidad.md`](../../../docs/g1/guia-consumo-identidad.md). Cambios: [`docs/g1/CHANGELOG-contrato.md`](../../../docs/g1/CHANGELOG-contrato.md).
-- **Especificación**: [`../spec.md`](../spec.md).
+- **Base**: acuerdo de integración G1 v1.1 (2 de diciembre de 2026). Si este contrato y el acuerdo no coinciden, manda el acuerdo y se corrige el contrato.
+- **Estado**: lo ejecuta el mock de identidad (`src/G1.Identity.Mock`). No es todavía el servidor OAuth real.
 - **Documento normativo**: [`openapi.v1.yaml`](./openapi.v1.yaml), OpenAPI 3.1.
+- **Guía de consumo**: [`docs/g1/guia-consumo-identidad.md`](../../../docs/g1/guia-consumo-identidad.md). Cambios: [`docs/g1/CHANGELOG-contrato.md`](../../../docs/g1/CHANGELOG-contrato.md).
 
-## 1. Qué cubre este contrato
+## 1. Qué cubre
 
-1. La superficie OIDC/OAuth observable: descubrimiento, JWKS, autorización, token, userinfo, revocación y logout.
-2. La API de identidad que consumen G2, G3 y G4: `/me`, resumen y lote de usuarios, sesiones, logout y catálogos.
-3. Los endpoints exclusivos de desarrollo: personas y reset del mock.
+1. La superficie OIDC/OAuth: descubrimiento, JWKS, autorización, token, userinfo, revocación y logout.
+2. Los contratos intergrupales del acuerdo: verificación de identidad (G3), delegación de tutoría (G2 y G3) y contactos consentidos (G4).
+3. Endpoints de uso interno de G1: `/me`, resumen y lote de usuarios, sesiones, logout y catálogos.
+4. Endpoints exclusivos de desarrollo: personas y reset del mock.
 
-No cubre: registro real, contraseñas, verificación real, recuperación, 2FA, administración de usuarios, introspección, datos de negocio de otros módulos ni contacto de terceros.
+## 2. Clientes
 
-## 2. Reglas de uso
+| Cliente | Tipo | Flujo | Callback | Retorno post-logout |
+| --- | --- | --- | --- | --- |
+| `g2-web` | Público | Authorization Code + PKCE S256 | `https://localhost:5173/auth/callback` | `https://localhost:5173/auth/logout-callback` |
+| `g3-web` | Público | Authorization Code + PKCE S256 | ídem | ídem |
+| `g4-web` | Público | Authorization Code + PKCE S256 | ídem | ídem |
+| `g3-service` | Confidencial | Client Credentials | — | — |
+| `g4-service` | Confidencial | Client Credentials | — | — |
 
-- **Autenticación**: Authorization Code + PKCE S256 exclusivamente. Prohibidos implicit flow, password grant, `client_credentials` para identidad de usuario y `code_challenge_method=plain`.
-- **Audiencia (provisional, D-016)**: `identity-api` identifica la API de G1. El mock añade `g2-api`, `g3-api` y `g4-api` para que cada módulo pueda validar su propia audiencia. Cada API consumidora DEBE validar `aud` (solo la suya) y aplicar su propia política de autorización.
-- **Scopes**: `openid`, `profile`, `email`, `offline_access` e `identity.api`. El teléfono no se publica en v1 porque no existe scope `phone`.
-- **Roles y permisos**: `/me` devuelve `roles` y `permissions` efectivos. G1 no interpreta ámbitos de negocio; cada módulo resuelve su ámbito con `userId` y sus propios datos (D-003).
-- **Contacto**: no existe endpoint de contacto de terceros. `/connect/userinfo` solo devuelve datos del usuario autenticado; G4 obtiene los contactos de G3 (D-017).
-- **Revocación**: la sesión y los refresh tokens se revocan de inmediato en G1. Un access token JWT sigue siendo aceptado por otros módulos hasta su `exp` (5 min por defecto). No se promete revocación inmediata del JWT.
-- **Introspección**: `/connect/introspect` no forma parte de v1.
-- **Datos**: todos los fixtures son ficticios. El mock se ejecuta solo en desarrollo y pruebas.
+Los clientes web usan `token_endpoint_auth_method=none`. Las URI son exactas, sin comodines. El mock registra además `g1-portal` (mismo origen) para el portal de ejemplo de G1.
 
-## 3. Versionado y cambios
+## 3. Audiencias, scopes y permisos
 
-- La versión funcional vive en la ruta (`/api/v1/...`) y en `info.version`.
-- Los cambios aditivos compatibles se publican dentro de `v1` y se anuncian en el CHANGELOG.
-- Un cambio incompatible requiere `/api/v2`, nota de migración y periodo de convivencia (D-014 pendiente de ratificación; mínimo recomendado: un semestre o la duración del curso).
-- Los consumidores DEBEN ignorar campos desconocidos y tratar códigos de permiso desconocidos como no concedidos.
-- La copia versionada `openapi.v1.yaml` se compara en CI con `oasdiff`; una ruptura sin versión nueva o nota de migración hace fallar el pipeline.
-
-## 4. Códigos de error de la API
-
-Formato `application/problem+json` (RFC 9457):
-
-| Código | HTTP | Significado |
+| Recurso | Audiencia | Scope |
 | --- | --- | --- |
-| `identity.session.required` | 401 | No se ha enviado credencial. |
-| `identity.session.invalid` | 401 | Credencial caducada, revocada o inválida. |
-| `identity.permission.denied` | 403 | Identidad válida sin permiso suficiente. |
-| `identity.user.not_found` | 404 | Usuario inexistente o no visible. |
-| `identity.request.invalid` | 400 | Cuerpo, parámetros o cabeceras inválidos. |
-| `identity.rate_limited` | 429 | Límite de peticiones superado. |
-| `identity.internal_error` | 500 | Error no expuesto al cliente. |
+| API de identidad G1 | `identity-api` | `identity.api` |
+| API deportiva G2 | `deportiva-api` | `deportiva.api` |
+| API de socios G3 | `socios-api` | `socios.api` |
+| API de G4 | `g4-api` | `g4.api` |
 
-Los errores OAuth usan el formato estándar y no reutilizan estos códigos:
+- Cada access token tiene **una sola audiencia**: la del único scope de recurso pedido. Pedir dos scopes de recurso devuelve `invalid_scope`.
+- Scopes OIDC: `openid profile`; `email` solo si una función lo necesita. `offline_access` está deshabilitado: no hay refresh tokens.
+- `permissions` son concesiones explícitas, no se deducen de los roles, y cada token solo lleva las de su audiencia.
 
-`invalid_request`, `invalid_client`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`, `access_denied`, `server_error`, `temporarily_unavailable`.
+| Cliente de servicio | Audiencia | Permisos |
+| --- | --- | --- |
+| `g3-service` | `identity-api` | `identity.users.verify` |
+| `g4-service` | `identity-api` | `identity.contacts.read` |
+| `g4-service` | `deportiva-api` | `deportiva.scope.read`, `deportiva.integration.read` |
+| `g4-service` | `socios-api` | `socios.events.read`, `socios.quota.status.read`, `socios.recipients.resolve` |
 
-## 5. Cabeceras
+Roles comunes: `club_admin`, `coach`, `player`, `tutor`, `member`, `sponsor`, `supporter`. G1 serializa también los roles de módulo cuando su propietario los asigna: `sports_manager` (G2), `kit_staff` y `communications_staff` (G4). Ningún rol concede acceso por sí solo.
 
-- `X-Correlation-ID`: se acepta y se devuelve; si falta, el servidor genera uno.
-- `Cache-Control: no-store` en identidad, sesiones y userinfo.
-- `ETag` en catálogos, con validación por el cliente.
-- `Retry-After` en respuestas `429`.
-- `WWW-Authenticate: Bearer` en `401` de userinfo y de la API cuando corresponda.
-- `X-G1-CSRF`: obligatoria en escrituras (POST, DELETE) autenticadas con la cookie `__Host-g1.session`. Un origen ajeno no puede enviarla sin superar CORS, que solo admite los orígenes de los clientes registrados. Con Bearer no se exige.
-- `X-Mock-Reset-Token`: solo en `POST /api/v1/identity/mock/reset` si el mock tiene `G1Mock:ResetToken` configurado.
+## 4. Contratos intergrupales
 
-## 6. Proceso de cambio
+| Operación | Token | Respuesta |
+| --- | --- | --- |
+| `GET /api/v1/identity/users/{userId}/verification` | Servicio con `identity.users.verify` | `200 {userId, status: active\|inactive}`, `404 USER_NOT_FOUND` |
+| `GET /api/v1/identity/me/delegations/{subjectUserId}` | Usuario (tutor), audiencia `identity-api` | `200 {subjectUserId, status: active, modules}`, `404 DELEGATION_NOT_FOUND` |
+| `POST /api/v1/identity/contacts/lookup` | Servicio con `identity.contacts.read` | `200 {items: [{userId, channels}]}`; solo canales verificados y consentidos |
 
-1. Proponer el cambio en la especificación y en este contrato.
-2. Ejecutar validación OpenAPI 3.1, pruebas de contrato y `oasdiff`.
-3. Si es incompatible, abrir `v2`, escribir la nota de migración y avisar a G2, G3 y G4.
-4. Actualizar la guía de consumo, el CHANGELOG y los ejemplos.
-5. Aprobar con el propietario de G1 y los consumidores afectados.
+Las tres operaciones quedan auditadas en el registro del mock.
 
-## 7. Generación y verificación
+## 5. Errores
 
-- `openapi.v1.yaml` es el documento normativo. El mock lo sirve tal cual en `/openapi/v1.yaml` y Swagger UI lo muestra en `/swagger`, ambos solo en desarrollo y pruebas.
-- La prueba `Contract_DocumentsExactlyTheMappedRoutes` falla si el mock expone una ruta de API que no está en el contrato o al revés.
-- Las pruebas de `tests/G1.Identity.Tests` validan códigos HTTP, formato `problem+json`, códigos de error, claims y cabeceras de cada operación.
+`application/problem+json` con `type`, `title`, `status`, `detail`, `instance` y `code` (más `traceId` y, cuando es seguro, `errors`).
 
-## 8. Claims de los tokens
+| `code` | HTTP | Cuándo |
+| --- | --- | --- |
+| `INVALID_REQUEST` | 400 | Petición mal formada. |
+| `UNAUTHENTICATED` | 401 | Token ausente, caducado, revocado, con firma o audiencia incorrectas. |
+| `FORBIDDEN` | 403 | Token válido sin el permiso necesario, o de servicio donde se exige uno de usuario. |
+| `USER_NOT_FOUND` | 404 | La identidad no existe. |
+| `DELEGATION_NOT_FOUND` | 404 | No hay delegación activa. |
+| `NOT_FOUND` | 404 | Otro recurso inexistente. |
+| `RATE_LIMITED` | 429 | Límite superado; ver `Retry-After`. |
+| `INTERNAL_ERROR` | 500 | Error no expuesto. |
 
-El contrato no decodifica los JWT, pero los consumidores necesitan conocer sus claims.
+Los errores OAuth de `/connect/*` usan el formato estándar (`invalid_request`, `invalid_client`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`, `access_denied`).
 
-**Access token**:
+## 6. Claims
 
-| Claim | Contenido |
-| --- | --- |
-| `iss` | Emisor OIDC del mock. |
-| `aud` | `identity-api`, `g2-api`, `g3-api` y `g4-api` (provisional, D-016). |
-| `sub` | `userId` opaco. |
-| `client_id` | Cliente que obtuvo el token. |
-| `scope` | Scopes concedidos. |
-| `exp`, `iat`, `nbf` | Vigencia y tolerancia de reloj. |
-| `jti` | Identificador único del token. |
-| `sid` | `sessionId` de la sesión. |
-| `name` | Nombre visible del usuario. |
-| `roles` | Códigos de rol efectivos. |
-| `permissions` | Códigos de permiso efectivos. |
-| `email_verified` | Estado de verificación del correo. |
-| `phone_verified` | Estado de verificación del teléfono. |
+**Access token de usuario**: `iss`, `aud` (una), `sub` (`userId`), `client_id`, `scope`, `exp`, `iat`, `nbf`, `jti`, `sid`, `name`, `roles`, `permissions`, `email_verified`, `phone_verified`.
 
-**ID token**: `iss`, `aud` (el `client_id`), `sub`, `exp`, `iat`, `auth_time`, `nonce`, `amr` y `sid`; además `name` con el scope `profile`, y `email` y `email_verified` con el scope `email`. No incluye datos de terceros.
+**Access token de servicio**: `iss`, `aud` (una), `sub` (el `client_id`; no representa a una persona), `client_id`, `scope`, `exp`, `iat`, `nbf`, `jti`, `permissions`. Sin `sid` ni `roles`.
 
-Los claims de rol y permiso son una fotografía del momento de emisión: si el usuario pierde un rol, el token anterior sigue vigente hasta su `exp`. La ventana máxima es el TTL del access token (5 min por defecto).
+**ID token**: `iss`, `aud` (el `client_id`), `sub`, `exp`, `iat`, `auth_time`, `nonce`, `amr`, `sid`; con `profile`, `name` y `roles`; con `email`, `email` y `email_verified`. No se acepta como bearer de API.
+
+Los roles y permisos son una fotografía del momento de emisión. La ventana máxima es la vida del access token: 5 minutos.
+
+## 7. Cabeceras y CORS
+
+- `X-Correlation-ID`: se acepta y se devuelve.
+- `Cache-Control: no-store` en identidad, contratos intergrupales, sesiones y userinfo.
+- `ETag` en catálogos; `Retry-After` en `429`; `WWW-Authenticate: Bearer` en `401`.
+- CORS: solo orígenes HTTPS exactos de los clientes registrados (`https://localhost:5173` en desarrollo), sin comodines ni credenciales.
+
+## 8. Versionado
+
+- `info.version` sigue SemVer. La 2.0.0 rompe la 1.x porque aplica el acuerdo; como nadie integraba aún contra la 1.x, las rutas siguen en `/api/v1` según el acuerdo.
+- A partir de aquí, los cambios compatibles se publican dentro de `v1`; los incompatibles requieren `/api/v2`, nota de migración y periodo de convivencia.
+- Los consumidores ignoran campos desconocidos y tratan roles o permisos desconocidos como no concedidos.
+
+## 9. Verificación
+
+- El mock sirve este documento en `/openapi/v1.yaml` y en Swagger UI (`/swagger`), solo en desarrollo y pruebas.
+- La prueba `Contract_DocumentsExactlyTheMappedRoutes` falla si el mock expone una ruta que no está en el contrato o al revés.
+- `tests/G1.Identity.Tests` comprueba códigos HTTP, `problem+json`, claims, audiencias, permisos y los casos del acuerdo.

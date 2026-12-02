@@ -2,16 +2,18 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using G1.Identity.Client;
+using G1.Identity.Client.Models;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace G1.Identity.Tests;
 
 /// <summary>
-/// Simula la API de un módulo consumidor (G2) que usa el paquete contra el mock.
+/// Simula el backend de G3 (API <c>socios-api</c>, cliente de servicio <c>g3-service</c>) usando el paquete contra el mock.
 /// </summary>
 public sealed class ClientPackageTests(MockFactory mock) : IClassFixture<MockFactory>, IAsyncLifetime
 {
@@ -22,15 +24,23 @@ public sealed class ClientPackageTests(MockFactory mock) : IClassFixture<MockFac
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
-
-        builder.Services.AddG1Authentication(options =>
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
-            options.Authority = new Uri("https://localhost:7180");
-            options.Audience = G1Audiences.G2Api;
-            options.BackchannelHttpHandler = mock.Server.CreateHandler();
+            ["OIDC_AUTHORITY"] = "https://localhost:7180",
+            ["Identity:Audience"] = G1Audiences.SociosApi,
+            ["Identity:ServiceClient:ClientId"] = G1Clients.G3Service,
+            ["Identity:ServiceClient:ClientSecret"] = MockFactory.G3ServiceSecret,
         });
-        builder.Services.AddG1IdentityClient(new Uri("https://localhost:7180"))
-            .ForwardCurrentUserAccessToken()
+
+        builder.Services.AddG1Authentication(builder.Configuration).Services
+            .Configure<Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerOptions>(
+                Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme,
+                jwt => jwt.BackchannelHttpHandler = mock.Server.CreateHandler());
+
+        builder.Services.AddG1IdentityClient(builder.Configuration)
+            .UseG1ServiceCredentials()
+            .ConfigurePrimaryHttpMessageHandler(() => mock.Server.CreateHandler());
+        builder.Services.AddHttpClient(G1ServiceTokenProvider.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(() => mock.Server.CreateHandler());
 
         consumer = builder.Build();
@@ -40,31 +50,41 @@ public sealed class ClientPackageTests(MockFactory mock) : IClassFixture<MockFac
         consumer.MapGet("/whoami", (ClaimsPrincipal user) => new
         {
             userId = user.GetG1UserId(),
-            sessionId = user.GetG1SessionId(),
             roles = user.GetG1Roles(),
             name = user.Identity?.Name,
         }).RequireAuthorization();
-        consumer.MapGet("/coaches-only", () => "ok").RequireG1Role(G1Roles.Coach, G1Roles.SportsManager);
-        consumer.MapGet("/lookup-only", () => "ok").RequireG1Permission(G1Permissions.UsersLookup);
-        consumer.MapGet("/g1/me", async (IG1IdentityClient g1, CancellationToken ct) => await g1.GetCurrentIdentityAsync(ct)).RequireAuthorization();
-        consumer.MapGet("/g1/lookup", async (IG1IdentityClient g1, CancellationToken ct) =>
-        {
-            var ids = Enumerable.Range(0, 150).Select(index => $"usr_missing{index}").Append("usr_01HXCOACHANA").Append("usr_01HXCOACHANA");
-            var result = await g1.LookupUsersAsync(ids, ct);
-            return new { users = result.Users.Count, missing = result.Missing.Count };
-        }).RequireAuthorization();
-        consumer.MapGet("/g1/summary/{userId}", async (string userId, IG1IdentityClient g1, CancellationToken ct) =>
+        consumer.MapGet("/coaches-only", () => "ok").RequireG1Role(G1Roles.Coach);
+        consumer.MapGet("/recipients", () => "ok").RequireG1Permission(G1ModulePermissions.SociosRecipientsResolve);
+
+        // Regla de G3: crear la membresía solo con una identidad activa; si G1 falla, no crearla.
+        consumer.MapPost("/memberships/{userId}", async (string userId, IG1IdentityClient g1, CancellationToken ct) =>
         {
             try
             {
-                var summary = await g1.GetUserSummaryAsync(userId, ct);
-                return summary is null ? Results.Text("missing") : Results.Text(summary.DisplayName);
+                var verification = await g1.VerifyUserAsync(userId, ct);
+                return verification switch
+                {
+                    null => Results.Text("422 IDENTITY_NOT_FOUND"),
+                    { IsActive: false } => Results.Text("403 IDENTITY_INACTIVE"),
+                    _ => Results.Text("201"),
+                };
             }
             catch (G1IdentityApiException exception)
             {
-                return Results.Text($"{(int)exception.StatusCode}:{exception.ErrorCode}");
+                return Results.Text($"retry {(int)exception.StatusCode} {exception.ErrorCode}");
             }
-        }).RequireAuthorization();
+        });
+        consumer.MapPost("/contacts", async (IG1IdentityClient g1, CancellationToken ct) =>
+        {
+            try
+            {
+                return Results.Ok(await g1.LookupContactsAsync(["usr_01HXMEMBERACTIVE"], ct));
+            }
+            catch (G1IdentityApiException exception)
+            {
+                return Results.Text($"{(int)exception.StatusCode} {exception.ErrorCode}");
+            }
+        });
 
         await consumer.StartAsync(cancellationToken);
     }
@@ -78,9 +98,9 @@ public sealed class ClientPackageTests(MockFactory mock) : IClassFixture<MockFac
     }
 
     [Fact]
-    public async Task ValidToken_IsAcceptedWithG1Claims()
+    public async Task UserTokenForTheApiAudience_IsAcceptedWithG1Claims()
     {
-        var tokens = await mock.LoginAsync("coach.ana");
+        var tokens = await mock.LoginAsync("coach.ana", "openid profile socios.api");
         using var client = CreateConsumerClient(tokens.AccessToken);
 
         var response = await client.GetAsync("/whoami", cancellationToken);
@@ -93,52 +113,71 @@ public sealed class ClientPackageTests(MockFactory mock) : IClassFixture<MockFac
     }
 
     [Fact]
-    public async Task MissingOrInvalidToken_Returns401ProblemDetails()
+    public async Task MissingInvalidOrOtherAudienceToken_Returns401()
     {
         using var anonymous = CreateConsumerClient(accessToken: null);
-        await (await anonymous.GetAsync("/whoami", cancellationToken)).AssertProblemAsync(HttpStatusCode.Unauthorized, G1ErrorCodes.SessionRequired);
+        await (await anonymous.GetAsync("/whoami", cancellationToken)).AssertProblemAsync(HttpStatusCode.Unauthorized, G1ErrorCodes.Unauthenticated);
 
         foreach (var persona in new[] { "token.expired", "token.wrong-audience", "token.invalid-signature" })
         {
-            var tokens = await mock.LoginAsync(persona);
+            var tokens = await mock.LoginAsync(persona, "openid profile socios.api");
             using var client = CreateConsumerClient(tokens.AccessToken);
-            await (await client.GetAsync("/whoami", cancellationToken)).AssertProblemAsync(HttpStatusCode.Unauthorized, G1ErrorCodes.SessionInvalid);
+            await (await client.GetAsync("/whoami", cancellationToken)).AssertProblemAsync(HttpStatusCode.Unauthorized, G1ErrorCodes.Unauthenticated);
         }
+
+        // Un token de identity-api no autoriza socios-api.
+        var identityToken = await mock.LoginAsync("coach.ana");
+        using var identityClient = CreateConsumerClient(identityToken.AccessToken);
+        await (await identityClient.GetAsync("/whoami", cancellationToken)).AssertProblemAsync(HttpStatusCode.Unauthorized, G1ErrorCodes.Unauthenticated);
     }
 
     [Fact]
     public async Task RoleAndPermissionPolicies_DenyByDefault()
     {
-        var coach = await mock.LoginAsync("coach.ana");
+        var coach = await mock.LoginAsync("coach.ana", "openid profile socios.api");
         using var coachClient = CreateConsumerClient(coach.AccessToken);
         Assert.Equal(HttpStatusCode.OK, (await coachClient.GetAsync("/coaches-only", cancellationToken)).StatusCode);
-        await (await coachClient.GetAsync("/lookup-only", cancellationToken)).AssertProblemAsync(HttpStatusCode.Forbidden, G1ErrorCodes.PermissionDenied);
+        await (await coachClient.GetAsync("/recipients", cancellationToken)).AssertProblemAsync(HttpStatusCode.Forbidden, G1ErrorCodes.Forbidden);
 
-        var comms = await mock.LoginAsync("comms.staff");
-        using var commsClient = CreateConsumerClient(comms.AccessToken);
-        Assert.Equal(HttpStatusCode.OK, (await commsClient.GetAsync("/lookup-only", cancellationToken)).StatusCode);
-        await (await commsClient.GetAsync("/coaches-only", cancellationToken)).AssertProblemAsync(HttpStatusCode.Forbidden, G1ErrorCodes.PermissionDenied);
+        // g4-service con audiencia socios-api sí tiene socios.recipients.resolve.
+        using var g4 = CreateConsumerClient(await mock.GetServiceTokenAsync("g4-service", "socios.api"));
+        Assert.Equal(HttpStatusCode.OK, (await g4.GetAsync("/recipients", cancellationToken)).StatusCode);
+        await (await g4.GetAsync("/coaches-only", cancellationToken)).AssertProblemAsync(HttpStatusCode.Forbidden, G1ErrorCodes.Forbidden);
+    }
+
+    [Theory]
+    [InlineData("usr_01HXMEMBERACTIVE", "201")]
+    [InlineData("usr_01HXINACTIVE", "403 IDENTITY_INACTIVE")]
+    [InlineData("usr_01HXDESCONOCIDO", "422 IDENTITY_NOT_FOUND")]
+    public async Task ServiceCredentials_VerifyIdentityBeforeCreatingMembership(string userId, string expected)
+    {
+        using var client = CreateConsumerClient(accessToken: null);
+
+        var response = await client.PostAsync($"/memberships/{userId}", content: null, cancellationToken);
+
+        Assert.Equal(expected, await response.Content.ReadAsStringAsync(cancellationToken));
     }
 
     [Fact]
-    public async Task TypedClient_ForwardsTokenChunksLookupAndMapsErrors()
+    public async Task ServiceCredentials_WithoutPermission_SurfaceForbidden()
     {
-        var admin = await mock.LoginAsync("admin.club");
-        using var adminClient = CreateConsumerClient(admin.AccessToken);
+        using var client = CreateConsumerClient(accessToken: null);
 
-        var me = await (await adminClient.GetAsync("/g1/me", cancellationToken)).ReadJsonAsync();
-        Assert.Equal("usr_01HXADMINCLUB", me.GetProperty("userId").GetString());
+        var response = await client.PostAsync("/contacts", content: null, cancellationToken);
 
-        var lookup = await (await adminClient.GetAsync("/g1/lookup", cancellationToken)).ReadJsonAsync();
-        Assert.Equal(1, lookup.GetProperty("users").GetInt32());
-        Assert.Equal(150, lookup.GetProperty("missing").GetInt32());
+        Assert.Equal("403 FORBIDDEN", await response.Content.ReadAsStringAsync(cancellationToken));
+    }
 
-        Assert.Equal("Ana Entrenadora", await adminClient.GetStringAsync("/g1/summary/usr_01HXCOACHANA", cancellationToken));
-        Assert.Equal("missing", await adminClient.GetStringAsync("/g1/summary/usr_01HXDESCONOCIDO", cancellationToken));
+    [Fact]
+    public void Options_ReadAuthorityFromEnvironmentAndRequireAudience()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["OIDC_AUTHORITY"] = "https://localhost:7180",
+        }).Build();
 
-        var coach = await mock.LoginAsync("coach.ana");
-        using var coachClient = CreateConsumerClient(coach.AccessToken);
-        Assert.Equal("403:identity.permission.denied", await coachClient.GetStringAsync("/g1/summary/usr_01HXADMINCLUB", cancellationToken));
+        var exception = Assert.Throws<InvalidOperationException>(() => new ServiceCollection().AddG1Authentication(configuration));
+        Assert.Contains("Identity:Audience", exception.Message);
     }
 
     private HttpClient CreateConsumerClient(string? accessToken)

@@ -10,7 +10,7 @@ interface G1AuthCallbackProps {
   renderError?: (error: Error) => ReactNode;
 }
 
-/** Monta este componente en la ruta `redirectUri` (por defecto, `/callback`). */
+/** Monta este componente en la ruta `redirectUri` (por defecto, `/auth/callback`). */
 export function G1AuthCallback({ onComplete, children = null, renderError }: G1AuthCallbackProps) {
   const { completeLogin } = useG1Auth();
   const [error, setError] = useState<Error | null>(null);
@@ -37,6 +37,32 @@ export function G1AuthCallback({ onComplete, children = null, renderError }: G1A
   if (error) {
     return <>{renderError ? renderError(error) : <p role="alert">No se ha podido iniciar sesión: {error.message}</p>}</>;
   }
+
+  return <>{children}</>;
+}
+
+interface G1LogoutCallbackProps {
+  /** Se llama al terminar; normalmente se navega a la página de inicio. */
+  onComplete: () => void;
+  children?: ReactNode;
+}
+
+/** Monta este componente en la ruta `postLogoutRedirectUri` (por defecto, `/auth/logout-callback`). */
+export function G1LogoutCallback({ onComplete, children = null }: G1LogoutCallbackProps) {
+  const { completeLogout } = useG1Auth();
+
+  useEffect(() => {
+    let active = true;
+    void completeLogout().finally(() => {
+      if (active) {
+        onComplete();
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [completeLogout, onComplete]);
 
   return <>{children}</>;
 }

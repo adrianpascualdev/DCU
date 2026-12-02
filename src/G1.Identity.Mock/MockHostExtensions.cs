@@ -25,8 +25,10 @@ internal static partial class MockHostExtensions
             .AddOptions<MockOptions>()
             .Bind(builder.Configuration.GetSection(MockOptions.SectionName))
             .ValidateDataAnnotations()
-            .Validate(options => options.Audiences.FirstOrDefault() == G1Audiences.IdentityApi,
-                $"La primera audiencia de {MockOptions.SectionName}:Audiences debe ser {G1Audiences.IdentityApi}.")
+            .Validate(options => options.Clients.All(client => client.IsValid(options.ClientSecrets)),
+                $"Revisa {MockOptions.SectionName}:Clients: los públicos necesitan RedirectUris y ningún secreto; los confidenciales, un secreto de al menos 16 caracteres en {MockOptions.SectionName}:ClientSecrets.")
+            .Validate(options => options.Clients.Select(client => client.ClientId).Distinct(StringComparer.Ordinal).Count() == options.Clients.Count,
+                "Hay client_id repetidos.")
             .ValidateOnStart();
 
         var options = builder.Configuration.GetSection(MockOptions.SectionName).Get<MockOptions>() ?? new MockOptions();
@@ -42,9 +44,8 @@ internal static partial class MockHostExtensions
 
         builder.Services.AddCors(cors => cors.AddPolicy(CorsPolicy, policy => policy
             .WithOrigins(GetClientOrigins(options))
-            .AllowCredentials()
             .WithMethods("GET", "POST", "DELETE")
-            .WithHeaders("Authorization", "Content-Type", CorrelationHeader, IdentityEndpoints.CsrfHeader, "If-None-Match")
+            .WithHeaders("Authorization", "Content-Type", CorrelationHeader, "If-None-Match")
             .WithExposedHeaders(CorrelationHeader, "ETag", "Retry-After", "WWW-Authenticate")));
 
         builder.Services.AddRateLimiter(limiter =>
@@ -74,7 +75,7 @@ internal static partial class MockHostExtensions
         {
             var error = context.Features.Get<IExceptionHandlerFeature>()?.Error;
             return error is BadHttpRequestException
-                ? G1Problems.WriteAsync(context, StatusCodes.Status400BadRequest, G1ErrorCodes.RequestInvalid, "El cuerpo o los parámetros de la petición no son válidos.")
+                ? G1Problems.WriteAsync(context, StatusCodes.Status400BadRequest, G1ErrorCodes.InvalidRequest, "El cuerpo o los parámetros de la petición no son válidos.")
                 : G1Problems.WriteAsync(context, StatusCodes.Status500InternalServerError, G1ErrorCodes.InternalError);
         }));
 

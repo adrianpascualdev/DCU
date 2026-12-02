@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { Route, Routes, useNavigate } from 'react-router';
-import { G1AuthCallback, G1Permissions, RequireAuth, RequirePermission } from '@g1/auth-react';
+import { G1AuthCallback, G1LogoutCallback, G1Permissions, RequireAuth, RequirePermission } from '@g1/auth-react';
 import { Layout } from './components/Layout';
 import { StatusMessage } from './components/StatusMessage';
 import { HomePage } from './pages/HomePage';
@@ -11,6 +11,7 @@ import { UsersPage } from './pages/UsersPage';
 export function App() {
   const navigate = useNavigate();
   const handleLoginComplete = useCallback((returnTo: string) => navigate(returnTo, { replace: true }), [navigate]);
+  const handleLogoutComplete = useCallback(() => navigate('/', { replace: true }), [navigate]);
 
   const checkingSession = <StatusMessage>Comprobando la sesión…</StatusMessage>;
   const forbidden = (
@@ -22,7 +23,7 @@ export function App() {
   return (
     <Routes>
       <Route
-        path="/callback"
+        path="/auth/callback"
         element={
           <G1AuthCallback
             onComplete={handleLoginComplete}
@@ -34,6 +35,14 @@ export function App() {
           >
             <StatusMessage>Completando el inicio de sesión…</StatusMessage>
           </G1AuthCallback>
+        }
+      />
+      <Route
+        path="/auth/logout-callback"
+        element={
+          <G1LogoutCallback onComplete={handleLogoutComplete}>
+            <StatusMessage>Cerrando la sesión…</StatusMessage>
+          </G1LogoutCallback>
         }
       />
       <Route element={<Layout />}>

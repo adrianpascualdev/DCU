@@ -3,8 +3,8 @@
   <PropertyGroup>
     <PackageId>G1.Identity.Client</PackageId>
     <RootNamespace>G1.Identity.Client</RootNamespace>
-    <Version>1.0.0</Version>
-    <Description>SDK de G1 para consumir la API de identidad del club: DTOs del contrato v1, cliente HTTP tipado, validación JWT de los tokens de G1 y políticas de autorización por rol y permiso para G2, G3 y G4.</Description>
+    <Version>2.0.0</Version>
+    <Description>SDK de G1 para G2, G3 y G4 (acuerdo G1 v1.1): validación JWT RS256 de los tokens de G1 por audiencia y scope, políticas por permiso, tokens de servicio con Client Credentials, DTOs y cliente opcional de verificación de identidad, delegación de tutoría y contactos consentidos.</Description>
     <PackageTags>g1;identity;oidc;jwt;authorization;rugby;club</PackageTags>
     <RepositoryUrl>https://github.com/adrianpascualdev/DCU</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

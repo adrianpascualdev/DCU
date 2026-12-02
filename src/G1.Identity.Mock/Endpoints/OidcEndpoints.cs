@@ -14,12 +14,13 @@ using Microsoft.IdentityModel.JsonWebTokens;
 namespace G1.Identity.Mock.Endpoints;
 
 /// <summary>
-/// Superficie OIDC/OAuth del mock: solo Authorization Code + PKCE S256 y refresh rotativo.
+/// Superficie OIDC/OAuth del mock (acuerdo G1 v1.1): Authorization Code + PKCE S256 para clientes públicos y
+/// Client Credentials para clientes de servicio. Sin refresh tokens ni <c>offline_access</c>.
 /// </summary>
 internal static partial class OidcEndpoints
 {
     private static readonly string[] SupportedScopes =
-        [G1Scopes.OpenId, G1Scopes.Profile, G1Scopes.Email, G1Scopes.OfflineAccess, G1Scopes.IdentityApi];
+        [G1Scopes.OpenId, G1Scopes.Profile, G1Scopes.Email, G1Scopes.IdentityApi, G1Scopes.DeportivaApi, G1Scopes.SociosApi, G1Scopes.G4Api];
 
     public static void MapOidcEndpoints(this IEndpointRouteBuilder app)
     {
@@ -30,7 +31,7 @@ internal static partial class OidcEndpoints
         oidc.MapGet("/connect/authorize", AuthorizeAsync);
         oidc.MapPost("/connect/token", ExchangeTokenAsync).DisableAntiforgery();
         oidc.MapGet("/connect/userinfo", GetUserInfo).RequireAuthorization(policy =>
-            policy.AddAuthenticationSchemes(MockAuthentication.BearerScheme).RequireAuthenticatedUser());
+            policy.AddAuthenticationSchemes(MockAuthentication.UserInfoScheme).RequireAuthenticatedUser());
         oidc.MapPost("/connect/revoke", RevokeAsync).DisableAntiforgery();
         oidc.MapGet("/connect/logout", context => LogoutAsync(context, context.Request.Query));
         oidc.MapPost("/connect/logout", async context =>
@@ -54,15 +55,15 @@ internal static partial class OidcEndpoints
             end_session_endpoint = $"{issuer}/connect/logout",
             response_types_supported = new[] { "code" },
             response_modes_supported = new[] { "query" },
-            grant_types_supported = new[] { "authorization_code", "refresh_token" },
+            grant_types_supported = new[] { "authorization_code", "client_credentials" },
             code_challenge_methods_supported = new[] { "S256" },
             scopes_supported = SupportedScopes,
-            token_endpoint_auth_methods_supported = new[] { "none" },
+            token_endpoint_auth_methods_supported = new[] { "none", "client_secret_basic", "client_secret_post" },
             subject_types_supported = new[] { "public" },
             id_token_signing_alg_values_supported = new[] { "RS256" },
             claims_supported = new[]
             {
-                "sub", "name", "email", "email_verified", "phone_verified", "sid", "roles", "permissions", "auth_time", "nonce", "amr",
+                "sub", "name", "email", "email_verified", "phone_verified", "sid", "roles", "permissions", "scope", "client_id", "auth_time", "nonce", "amr",
             },
         });
     }
@@ -74,9 +75,9 @@ internal static partial class OidcEndpoints
 
         // Sin cliente o URI de redirección válidos no se redirige nunca (RFC 6749, 4.1.2.1).
         var client = FindClient(options.Value, query["client_id"]);
-        if (client is null)
+        if (client is null || client.Type != MockClientType.Public)
         {
-            return OAuthError(StatusCodes.Status400BadRequest, "invalid_client", "El cliente no está registrado.");
+            return OAuthError(StatusCodes.Status400BadRequest, "invalid_client", "El cliente no está registrado como cliente público.");
         }
 
         string redirectUri = query["redirect_uri"].ToString();
@@ -97,9 +98,9 @@ internal static partial class OidcEndpoints
         }
 
         var scopes = query["scope"].ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal).ToList();
-        if (!scopes.Contains(G1Scopes.OpenId) || scopes.Any(scope => !SupportedScopes.Contains(scope)))
+        if (ValidateUserScopes(scopes, client) is { } scopeError)
         {
-            return RedirectError(redirectUri, state, "invalid_scope", "Los scopes no son válidos; openid es obligatorio.");
+            return RedirectError(redirectUri, state, "invalid_scope", scopeError);
         }
 
         string nonce = query["nonce"].ToString();
@@ -184,20 +185,28 @@ internal static partial class OidcEndpoints
             return OAuthError(StatusCodes.Status400BadRequest, "invalid_request", "Falta grant_type.");
         }
 
-        if (grantType is not ("authorization_code" or "refresh_token"))
+        if (grantType is not ("authorization_code" or "client_credentials"))
         {
-            return OAuthError(StatusCodes.Status400BadRequest, "unsupported_grant_type", "Solo se admiten authorization_code y refresh_token.");
+            return OAuthError(StatusCodes.Status400BadRequest, "unsupported_grant_type", "Solo se admiten authorization_code y client_credentials.");
         }
 
-        var client = FindClient(options.Value, form["client_id"]);
+        var client = AuthenticateClient(context, form, options.Value);
         if (client is null)
         {
-            return OAuthError(StatusCodes.Status401Unauthorized, "invalid_client", "El cliente no es válido.");
+            context.Response.Headers.WWWAuthenticate = "Basic realm=\"g1\"";
+            return OAuthError(StatusCodes.Status401Unauthorized, "invalid_client", "La autenticación del cliente no es válida.");
         }
 
-        return grantType == "authorization_code"
-            ? ExchangeCode(form, client, store, issuer)
-            : ExchangeRefreshToken(form, client, store, issuer);
+        if (grantType == "authorization_code")
+        {
+            return client.Type == MockClientType.Public
+                ? ExchangeCode(form, client, store, issuer)
+                : OAuthError(StatusCodes.Status400BadRequest, "unauthorized_client", "Un cliente de servicio solo puede usar client_credentials.");
+        }
+
+        return client.Type == MockClientType.Confidential
+            ? ExchangeClientCredentials(form, client, issuer)
+            : OAuthError(StatusCodes.Status400BadRequest, "unauthorized_client", "Un cliente público no puede usar client_credentials.");
     }
 
     private static IResult ExchangeCode(IFormCollection form, MockClientOptions client, MockStore store, TokenIssuer issuer)
@@ -232,46 +241,20 @@ internal static partial class OidcEndpoints
             return OAuthError(StatusCodes.Status400BadRequest, "invalid_grant", "La sesión ya no es válida.");
         }
 
-        var tokens = issuer.Issue(persona, session, client.ClientId, entry.Scopes, entry.Nonce, MockStore.NewId("fam_"));
+        var tokens = issuer.IssueForUser(persona, session, client.ClientId, entry.Scopes, entry.Nonce);
         return TokenResponse(tokens);
     }
 
-    private static IResult ExchangeRefreshToken(IFormCollection form, MockClientOptions client, MockStore store, TokenIssuer issuer)
+    private static IResult ExchangeClientCredentials(IFormCollection form, MockClientOptions client, TokenIssuer issuer)
     {
-        string refreshToken = form["refresh_token"].ToString();
-        if (refreshToken.Length == 0)
+        var scopes = form["scope"].ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).ToList();
+        if (scopes.Count != 1 || !G1Scopes.ResourceAudiences.ContainsKey(scopes[0]) || !client.AllowedScopes.Contains(scopes[0], StringComparer.Ordinal))
         {
-            return OAuthError(StatusCodes.Status400BadRequest, "invalid_request", "Falta refresh_token.");
+            return OAuthError(StatusCodes.Status400BadRequest, "invalid_scope",
+                $"Pide un solo scope de recurso permitido para {client.ClientId}: {string.Join(", ", client.AllowedScopes)}. Cada token tiene una sola audiencia.");
         }
 
-        var entry = store.ConsumeRefreshToken(refreshToken, client.ClientId);
-        if (entry is null)
-        {
-            return OAuthError(StatusCodes.Status400BadRequest, "invalid_grant", "El refresh token no es válido.");
-        }
-
-        var scopes = entry.Scopes;
-        string requested = form["scope"].ToString();
-        if (requested.Length > 0)
-        {
-            var requestedScopes = requested.Split(' ', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).ToList();
-            if (requestedScopes.Any(scope => !entry.Scopes.Contains(scope)))
-            {
-                return OAuthError(StatusCodes.Status400BadRequest, "invalid_scope", "No se pueden ampliar los scopes al refrescar.");
-            }
-
-            scopes = requestedScopes;
-        }
-
-        var persona = Personas.FindByUserId(entry.UserId);
-        var session = store.TouchActiveSession(entry.SessionId, entry.UserId);
-        if (persona is null || !persona.CanAuthenticate || session is null)
-        {
-            return OAuthError(StatusCodes.Status400BadRequest, "invalid_grant", "La sesión ya no es válida.");
-        }
-
-        var tokens = issuer.Issue(persona, session, client.ClientId, scopes, entry.Nonce, entry.FamilyId);
-        return TokenResponse(tokens);
+        return TokenResponse(issuer.IssueForService(client, scopes[0]));
     }
 
     private static IResult GetUserInfo(HttpContext context)
@@ -281,7 +264,9 @@ internal static partial class OidcEndpoints
         var persona = Personas.FindByUserId(context.User.GetG1UserId());
         if (persona is null)
         {
-            return Results.Problem(statusCode: StatusCodes.Status401Unauthorized);
+            // Un token de servicio no representa a una persona.
+            return Results.Json(G1Problems.Create(context, StatusCodes.Status401Unauthorized, G1ErrorCodes.Unauthenticated),
+                statusCode: StatusCodes.Status401Unauthorized, contentType: G1Problems.ContentType);
         }
 
         var scopes = (context.User.FindFirst(G1ClaimTypes.Scope)?.Value ?? string.Empty).Split(' ');
@@ -290,6 +275,7 @@ internal static partial class OidcEndpoints
         if (scopes.Contains(G1Scopes.Profile))
         {
             claims["name"] = persona.DisplayName;
+            claims["roles"] = persona.Roles;
         }
 
         if (scopes.Contains(G1Scopes.Email))
@@ -309,10 +295,10 @@ internal static partial class OidcEndpoints
         }
 
         var form = await context.Request.ReadFormAsync();
-        var client = FindClient(options.Value, form["client_id"]);
+        var client = AuthenticateClient(context, form, options.Value);
         if (client is null)
         {
-            return OAuthError(StatusCodes.Status401Unauthorized, "invalid_client", "El cliente no es válido.");
+            return OAuthError(StatusCodes.Status401Unauthorized, "invalid_client", "La autenticación del cliente no es válida.");
         }
 
         string token = form["token"].ToString();
@@ -331,10 +317,6 @@ internal static partial class OidcEndpoints
             {
                 store.RevokeAccessToken(tokenId);
             }
-        }
-        else
-        {
-            store.RevokeRefreshToken(token, client.ClientId);
         }
 
         // RFC 7009: misma respuesta aunque el token no exista o ya estuviera revocado.
@@ -398,6 +380,81 @@ internal static partial class OidcEndpoints
         context.Response.Redirect(target);
     }
 
+    /// <summary>
+    /// Valida los scopes de un login: <c>openid</c> obligatorio, solo scopes permitidos al cliente, como máximo uno de recurso
+    /// y nunca <c>offline_access</c>.
+    /// </summary>
+    private static string? ValidateUserScopes(IReadOnlyList<string> scopes, MockClientOptions client)
+    {
+        if (!scopes.Contains(G1Scopes.OpenId))
+        {
+            return "El scope openid es obligatorio.";
+        }
+
+        if (scopes.Contains("offline_access"))
+        {
+            return "offline_access no está habilitado: G1 no emite refresh tokens en la v1.";
+        }
+
+        var notAllowed = scopes.Where(scope => !SupportedScopes.Contains(scope) || !client.AllowedScopes.Contains(scope, StringComparer.Ordinal)).ToList();
+        if (notAllowed.Count > 0)
+        {
+            return $"Scopes no permitidos para {client.ClientId}: {string.Join(", ", notAllowed)}.";
+        }
+
+        return scopes.Count(G1Scopes.ResourceAudiences.ContainsKey) > 1
+            ? "Pide un solo scope de recurso por token: cada access token tiene una sola audiencia."
+            : null;
+    }
+
+    /// <summary>
+    /// Autentica al cliente en <c>/connect/token</c> y <c>/connect/revoke</c>: los públicos con <c>client_id</c> y sin secreto;
+    /// los confidenciales con <c>client_secret_basic</c> o <c>client_secret_post</c>.
+    /// </summary>
+    private static MockClientOptions? AuthenticateClient(HttpContext context, IFormCollection form, MockOptions options)
+    {
+        string? clientId = form["client_id"];
+        string? secret = form["client_secret"];
+
+        var authorization = context.Request.Headers.Authorization.ToString();
+        if (authorization.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var decoded = Encoding.UTF8.GetString(Convert.FromBase64String(authorization["Basic ".Length..].Trim()));
+                var separator = decoded.IndexOf(':', StringComparison.Ordinal);
+                if (separator <= 0 || !string.IsNullOrEmpty(secret))
+                {
+                    return null;
+                }
+
+                clientId = Uri.UnescapeDataString(decoded[..separator]);
+                secret = Uri.UnescapeDataString(decoded[(separator + 1)..]);
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
+        }
+
+        var client = FindClient(options, clientId);
+        if (client is null)
+        {
+            return null;
+        }
+
+        if (client.Type == MockClientType.Public)
+        {
+            return string.IsNullOrEmpty(secret) ? client : null;
+        }
+
+        return !string.IsNullOrEmpty(secret)
+            && options.ClientSecrets.TryGetValue(client.ClientId, out var expected)
+            && FixedTimeEquals(secret, expected)
+                ? client
+                : null;
+    }
+
     private static MockClientOptions? FindClient(MockOptions options, string? clientId) =>
         string.IsNullOrEmpty(clientId)
             ? null
@@ -416,11 +473,6 @@ internal static partial class OidcEndpoints
         if (tokens.IdToken is not null)
         {
             body["id_token"] = tokens.IdToken;
-        }
-
-        if (tokens.RefreshToken is not null)
-        {
-            body["refresh_token"] = tokens.RefreshToken;
         }
 
         return Results.Json(body);
@@ -449,7 +501,7 @@ internal static partial class OidcEndpoints
     private static string ComputeS256(string verifier) => MockStore.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
 
     private static bool FixedTimeEquals(string left, string right) =>
-        CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(left), Encoding.ASCII.GetBytes(right));
+        CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(left), Encoding.UTF8.GetBytes(right));
 
     /// <summary>Valores PKCE válidos (RFC 7636): 43 a 128 caracteres no reservados.</summary>
     [GeneratedRegex("^[A-Za-z0-9._~-]{43,128}$")]

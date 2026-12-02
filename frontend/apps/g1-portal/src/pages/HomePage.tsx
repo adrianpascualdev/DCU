@@ -53,7 +53,7 @@ export function HomePage() {
           ))
         )}
       </ul>
-      {!identity.emailVerified && (
+      {identity.emailVerified === false && (
         <StatusMessage tone="error" title="Correo sin verificar">
           Hasta que verifiques tu correo, tu cuenta tiene permisos limitados.
         </StatusMessage>

@@ -1,170 +1,232 @@
 # Guía de consumo de la identidad de G1
 
-Guía para los equipos G2 (Gestión Deportiva), G3 (Socios y Cuotas) y G4 (Comunicaciones y Equipaciones). Explica cómo arrancar el mock de identidad, cómo proteger vuestra API con el paquete NuGet y cómo añadir login a vuestro frontend React con el paquete npm.
+Guía para G2 (Gestión Deportiva), G3 (Socios y Cuotas) y G4 (Comunicaciones y Equipaciones). Aplica el acuerdo de integración G1 v1.1 y explica cómo probar contra el mock de G1: login en vuestro frontend, validación de tokens en vuestra API y llamadas de servicio a G1.
 
 Ningún módulo implementa login, usuarios, contraseñas ni roles propios: todo eso lo da G1.
 
 ## Qué entrega G1
 
-| Pieza | Ubicación | Para qué |
-| --- | --- | --- |
-| Contrato OpenAPI 3.1 | [`specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml`](../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml) | Forma exacta de rutas, respuestas, errores y claims. |
-| Mock de identidad | [`src/G1.Identity.Mock`](../../src/G1.Identity.Mock) | Servidor OIDC de desarrollo con personas ficticias. |
-| Paquete NuGet `G1.Identity.Client` | [`src/G1.Identity.Client`](../../src/G1.Identity.Client) | Validar tokens de G1 en vuestra API, exigir roles y permisos, y llamar a la API de identidad. |
-| Paquete npm `@g1/auth-react` | [`frontend/packages/g1-auth-react`](../../frontend/packages/g1-auth-react) | Login con PKCE, sesión, roles y permisos en vuestro frontend React + TypeScript. |
-| Portal de ejemplo | [`frontend/apps/g1-portal`](../../frontend/apps/g1-portal) | Aplicación React que usa el paquete npm: perfil, sesiones y búsqueda de usuarios. |
+| Pieza | Para qué |
+| --- | --- |
+| Contrato `openapi.v1.yaml` (2.0.0) | Rutas, respuestas, errores y claims exactos. |
+| Mock de identidad | Servidor OIDC de desarrollo con discovery, JWKS RS256 y personas ficticias. |
+| Paquete NuGet `G1.Identity.Client` 2.0.0 | Validar tokens de G1 en vuestra API, exigir permisos y obtener tokens de servicio. |
+| Paquete npm `@g1/auth-react` 2.0.0 | Login con PKCE en vuestro frontend React + TypeScript. |
+| Scripts `get-mock-token` y `get-service-token` | Obtener tokens sin navegador para curl, Postman o pruebas. |
 
 ## 1. Arrancar el mock
 
-Requisitos: SDK de .NET 10 y el certificado HTTPS de desarrollo de confianza.
+Requisitos: runtime de ASP.NET Core 10 y el certificado HTTPS de desarrollo de confianza (`dotnet dev-certs https --trust`).
 
-```bash
-dotnet dev-certs https --trust
-dotnet run --project src/G1.Identity.Mock --launch-profile https
+```powershell
+./mock/arrancar-mock.ps1      # o mock/arrancar-mock.sh
 ```
+
+Desde el repositorio de G1: `dotnet run --project src/G1.Identity.Mock --launch-profile https`.
 
 | URL | Contenido |
 | --- | --- |
 | `https://localhost:7180/swagger` | Swagger UI con el contrato. |
-| `https://localhost:7180/.well-known/openid-configuration` | Descubrimiento OIDC. |
-| `https://localhost:7180/api/v1/identity/mock/personas` | Personas ficticias con sus roles y permisos. |
+| `https://localhost:7180/.well-known/openid-configuration` | Discovery. |
+| `https://localhost:7180/api/v1/identity/mock/personas` | Personas con roles, canales, delegaciones y estado. |
 
-Los datos son ficticios y se pierden al reiniciar. `POST /api/v1/identity/mock/reset` los restaura sin reiniciar.
+Los datos son ficticios y se pierden al reiniciar. `POST /api/v1/identity/mock/reset` los restaura.
 
-## 2. Personas de prueba
+No fijéis el host en el código: leedlo de `Identity:Authority` u `OIDC_AUTHORITY` (backend) y de una variable de Vite (frontend). En otros entornos G1 os dará el issuer real.
 
-Los `userId` son estables: podéis usarlos en vuestros datos de prueba (por ejemplo, para asignar a `usr_01HXCOACHANA` como entrenadora de un equipo en G2).
+## 2. Clientes, audiencias y permisos
+
+| Módulo | Frontend (público, PKCE) | Scope de vuestra API | Audiencia que valida vuestra API | Cliente de servicio |
+| --- | --- | --- | --- | --- |
+| G2 | `g2-web` | `deportiva.api` | `deportiva-api` | — |
+| G3 | `g3-web` | `socios.api` | `socios-api` | `g3-service` |
+| G4 | `g4-web` | `g4.api` | `g4-api` | `g4-service` |
+
+- Los tres frontends usan `https://localhost:5173`, con callback `/auth/callback` y retorno `/auth/logout-callback`. Se ejecutan por separado.
+- Cada access token tiene una sola audiencia. Un token de `identity-api` no sirve en `socios-api`, ni al revés.
+- No hay refresh tokens (`offline_access` está deshabilitado). Cuando el token caduca (5 minutos), se vuelve a iniciar sesión; con la sesión del mock abierta es inmediato.
+- Permisos de servicio que emite G1:
+  - `g3-service` → `identity-api`: `identity.users.verify`.
+  - `g4-service` → `identity-api`: `identity.contacts.read`; `deportiva-api`: `deportiva.scope.read`, `deportiva.integration.read`; `socios-api`: `socios.events.read`, `socios.quota.status.read`, `socios.recipients.resolve`.
+- Secretos del mock (solo desarrollo): `g3-service` → `mock-solo-desarrollo-g3-service`; `g4-service` → `mock-solo-desarrollo-g4-service`. En vuestro código, el secreto se lee de configuración (user-secrets o variables de entorno), nunca del repositorio ni del navegador.
+
+## 3. Personas de prueba
+
+Los `userId` son estables: usadlos en vuestros datos de prueba.
 
 | Persona | `userId` | Roles | Caso |
 | --- | --- | --- | --- |
-| `admin.club` | `usr_01HXADMINCLUB` | `club_admin` | Todos los permisos de G1. |
-| `sports.manager` | `usr_01HXSPORTSMANAGER` | `sports_manager` | Gestión deportiva. |
-| `coach.ana` | `usr_01HXCOACHANA` | `coach` | Entrenadora; el ámbito lo resuelve G2. |
-| `player.minor` | `usr_01HXPLAYERMINOR` | `player` | Deportista menor de edad. |
-| `tutor.familiar` | `usr_01HXTUTORFAMILIAR` | `tutor` | Tutor de `player.minor` (la relación la gestiona G3). |
-| `member.active` | `usr_01HXMEMBERACTIVE` | `member` | Socio. |
-| `member.phone-unverified` | `usr_01HXMEMBERPHONE` | `member` | Teléfono sin verificar. |
-| `sponsor.acme` | `usr_01HXSPONSORACME` | `sponsor` | Patrocinador. |
-| `supporter.fan` | `usr_01HXSUPPORTERFAN` | `supporter` | Simpatizante. |
-| `kit.staff` | `usr_01HXKITSTAFF` | `kit_staff` | Material y equipaciones (G4). |
-| `comms.staff` | `usr_01HXCOMMSSTAFF` | `communications_staff` | Comunicaciones (G4). |
-| `user.no-role` | `usr_01HXNOROLE` | Ninguno | Estado vacío, sin permisos. |
-| `user.unverified` | `usr_01HXUNVERIFIED` | `member` | Correo sin verificar: sin permisos. |
-| `user.inactive`, `user.locked` | — | `member` | No pueden iniciar sesión (error genérico). |
-| `token.expired` | `usr_01HXTOKENEXPIRED` | `coach` | Recibe un token ya caducado. |
-| `token.revoked` | `usr_01HXTOKENREVOKED` | `coach` | Su sesión se revoca al emitir el token. |
-| `token.wrong-audience` | `usr_01HXTOKENWRONGAUD` | `coach` | Token con `aud=unknown-api`. |
-| `token.invalid-signature` | `usr_01HXTOKENBADSIGNATURE` | `coach` | Token con firma corrupta. |
+| `admin.club` | `usr_01HXADMINCLUB` | `club_admin` | Sin permisos deportivos implícitos. |
+| `sports.manager` | `usr_01HXSPORTSMANAGER` | `sports_manager` | Rol de módulo de G2. |
+| `coach.ana` | `usr_01HXCOACHANA` | `coach` | Entrenadora; los equipos los resuelve G2. |
+| `player.minor` | `usr_01HXPLAYERMINOR` | `player` | Menor con delegación en `deportiva` y `socios`. |
+| `player.minor-sport` | `usr_01HXPLAYERMINORSPORT` | `player` | Menor con delegación solo en `deportiva`. |
+| `tutor.familiar` | `usr_01HXTUTORFAMILIAR` | `tutor`, `member` | Tutor con delegaciones sobre los dos menores. |
+| `tutor.no-delegation` | `usr_01HXTUTORNODELEGATION` | `tutor` | Rol `tutor` sin delegación: debe ser denegado. |
+| `member.active` | `usr_01HXMEMBERACTIVE` | `member` | Identidad activa; correo y teléfono consentidos. |
+| `member.phone-unverified` | `usr_01HXMEMBERPHONE` | `member` | Solo el correo es canal autorizado. |
+| `member.no-consent` | `usr_01HXMEMBERNOCONSENT` | `member` | Sin consentimiento: no aparece en contactos. |
+| `user.inactive`, `user.locked` | `usr_01HXINACTIVE`, `usr_01HXLOCKED` | `member` | Identidad inactiva; no pueden iniciar sesión. |
+| `sponsor.acme`, `supporter.fan` | — | `sponsor`, `supporter` | Roles comunes sin acceso por sí solos. |
+| `kit.staff`, `comms.staff` | — | `kit_staff`, `communications_staff` | Roles de módulo de G4. |
+| `user.no-role`, `user.unverified` | — | —, `member` | Sin rol; correo sin verificar. |
+| `token.expired` | — | `coach` | Recibe un token caducado. |
+| `token.revoked` | — | `coach` | Su sesión se revoca al emitir el token. |
+| `token.wrong-audience` | — | `coach` | Token con `aud=unknown-api`. |
+| `token.invalid-signature` | — | `coach` | Token con firma corrupta. |
 
-Las cuatro personas `token.*` sirven para comprobar que vuestra API rechaza con 401 los tokens inválidos.
+Un `userId` como `usr_01HXDESCONOCIDO` sirve para el caso de identidad inexistente. Vuestra API debe rechazar con 401 los cuatro `token.*`.
 
-## 3. Obtener un token sin navegador
+## 4. Obtener tokens sin navegador
 
-Para probar vuestra API con curl, Postman o pruebas automáticas:
+En el zip, los scripts están en la raíz; en el repositorio de G1, en `scripts/`.
 
 ```powershell
-$token = (./scripts/get-mock-token.ps1 -Persona coach.ana).access_token
+# Usuario: token para vuestra API (una sola audiencia)
+$user = (./scripts/get-mock-token.ps1 -Persona coach.ana -ClientId g2-web -Scope 'openid profile deportiva.api').access_token
+
+# Servicio: token de g4-service para la API de socios
+$service = (./scripts/get-service-token.ps1 -ClientId g4-service -Scope socios.api).access_token
 ```
 
 ```bash
-TOKEN=$(scripts/get-mock-token.sh coach.ana | jq -r .access_token)
+TOKEN=$(scripts/get-mock-token.sh coach.ana g2-web "openid profile deportiva.api" | jq -r .access_token)
+SERVICE=$(scripts/get-service-token.sh g4-service socios.api | jq -r .access_token)
 ```
 
-Los scripts recorren el flujo real (Authorization Code + PKCE S256) con el parámetro de desarrollo `mock_persona`. El token dura 5 minutos.
+## 5. Proteger vuestra API (.NET)
 
-## 4. Proteger vuestra API (.NET)
-
-Compilad el paquete (`dotnet build src/G1.Identity.Client`); se genera en `artifacts/packages`. Añadid esa carpeta como origen en el `nuget.config` de vuestra solución y luego:
+Añadid la carpeta de paquetes del zip como origen en el `nuget.config` de vuestra solución y luego:
 
 ```bash
-dotnet add package G1.Identity.Client --version 1.0.0
+dotnet add package G1.Identity.Client --version 2.0.0
 ```
 
-`appsettings.Development.json` (cambiad la audiencia por la vuestra):
+`appsettings.Development.json` (ejemplo de G3):
 
 ```json
-"G1Identity": {
+"Identity": {
   "Authority": "https://localhost:7180",
-  "Audience": "g2-api"
+  "Audience": "socios-api"
 }
 ```
-
-`Program.cs`:
 
 ```csharp
 using G1.Identity.Client;
 
-builder.Services.AddG1Authentication(builder.Configuration);
-builder.Services.AddG1IdentityClient(builder.Configuration).ForwardCurrentUserAccessToken();
+builder.Services.AddG1Authentication(builder.Configuration);   // valida RS256, iss, aud, exp, nbf y el scope socios.api
 
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGet("/api/v1/teams/mine", (ClaimsPrincipal user) => /* filtrar por user.GetG1UserId() */)
-   .RequireAuthorization();
+app.MapGet("/api/v1/socios/me", (ClaimsPrincipal user) => user.GetG1UserId()).RequireAuthorization();
 
-app.MapPost("/api/v1/callups", handler)
-   .RequireG1Role(G1Roles.Coach, G1Roles.SportsManager);
+// Endpoint para G4: exige el permiso de servicio.
+app.MapPost("/api/v1/socios/integration/recipients/resolve", handler)
+   .RequireG1Permission(G1ModulePermissions.SociosRecipientsResolve);
 ```
 
-Más ejemplos (controladores, claims y errores) en el [README del paquete](../../src/G1.Identity.Client/README.md).
+Sin audiencia o sin el scope de vuestra API, el token se rechaza con 401 `UNAUTHENTICATED`; sin permiso, 403 `FORBIDDEN`, ambos en `application/problem+json`.
 
-## 5. Login en vuestro frontend (React + TypeScript)
+## 6. Llamar a G1 desde vuestro backend
 
-Cada frontend tiene un cliente registrado en el mock:
-
-| Módulo | `clientId` | Puerto de Vite | URI de retorno |
-| --- | --- | --- | --- |
-| G1 (portal) | `cli_mock_spa` | 5173 | `http://localhost:5173/callback` |
-| G2 | `cli_g2_web` | 5174 | `http://localhost:5174/callback` |
-| G3 | `cli_g3_web` | 5175 | `http://localhost:5175/callback` |
-| G4 | `cli_g4_web` | 5176 | `http://localhost:5176/callback` |
-
-Si necesitáis otro puerto o ruta, pedidlo a G1: se añade en `G1Mock:Clients` de `src/G1.Identity.Mock/appsettings.json`.
-
-Generad el paquete con `npm run pack:auth` en `frontend/` (deja el `.tgz` en `artifacts/npm`) e instaladlo:
+Configurad el cliente de servicio con el secreto fuera del repositorio:
 
 ```bash
-npm install ../ruta-al-repo-g1/artifacts/npm/g1-auth-react-1.0.0.tgz
+dotnet user-secrets set "Identity:ServiceClient:ClientId" "g3-service"
+dotnet user-secrets set "Identity:ServiceClient:ClientSecret" "mock-solo-desarrollo-g3-service"
+```
+
+### G3: verificar la identidad antes de crear una membresía
+
+```csharp
+builder.Services.AddG1IdentityClient(builder.Configuration).UseG1ServiceCredentials();
+
+var verification = await g1.VerifyUserAsync(userId, ct);   // null si 404
+if (verification is null) return Problem(422, "IDENTITY_NOT_FOUND");
+if (!verification.IsActive) return Problem(403, "IDENTITY_INACTIVE");
+// 401, 403 o error de red lanzan excepción: no creéis la membresía y permitid reintentar.
+```
+
+### G4: contactos consentidos y tokens para G2 y G3
+
+```csharp
+builder.Services.AddG1IdentityClient(builder.Configuration).UseG1ServiceCredentials();   // identity.api
+builder.Services.AddHttpClient("socios", c => c.BaseAddress = new(sociosUrl)).UseG1ServiceCredentials(G1Scopes.SociosApi);
+builder.Services.AddHttpClient("deportiva", c => c.BaseAddress = new(deportivaUrl)).UseG1ServiceCredentials(G1Scopes.DeportivaApi);
+
+var contacts = await g1.LookupContactsAsync(recipientUserIds, ct);   // solo canales verificados y consentidos; no los guardéis
+```
+
+El paquete pide un token por audiencia, lo guarda en memoria y lo renueva antes de que caduque.
+
+### G2 y G3: delegación del tutor
+
+`GET /api/v1/identity/me/delegations/{subjectUserId}` usa el **token del tutor** con audiencia `identity-api`. El actor es el `sub` del token: no enviéis un `guardianUserId`. Si no hay delegación, 404 `DELEGATION_NOT_FOUND`. Después aplicad vuestros permisos y ámbitos; el rol `tutor` no basta.
+
+Punto abierto: el token que llega a vuestra API tiene la audiencia de vuestra API, no `identity-api`. Mientras el acuerdo no defina cómo obtener el de G1 (por ejemplo, un segundo login silencioso del frontend con `identity.api`), probad la delegación con un token obtenido con `get-mock-token -Scope 'openid profile identity.api'`.
+
+## 7. Login en vuestro frontend (React + TypeScript)
+
+```bash
+npm install ./g1-auth-react-2.0.0.tgz
+```
+
+`.env.development`:
+
+```
+VITE_OIDC_AUTHORITY=https://localhost:7180
 ```
 
 ```tsx
-import { G1AuthProvider, G1AuthCallback, RequireAuth, useG1Auth, G1Roles } from '@g1/auth-react';
+import { G1AuthProvider, G1AuthCallback, G1LogoutCallback, RequireAuth, useG1Auth } from '@g1/auth-react';
 
-<G1AuthProvider config={{ authority: 'https://localhost:7180', clientId: 'cli_g2_web' }}>
+<G1AuthProvider config={{ authority: import.meta.env.VITE_OIDC_AUTHORITY, clientId: 'g3-web', apiScope: 'socios.api' }}>
   <App />
 </G1AuthProvider>
 
-// En la ruta /callback:
-<G1AuthCallback onComplete={(returnTo) => navigate(returnTo, { replace: true })} />
+// Rutas:
+<Route path="/auth/callback" element={<G1AuthCallback onComplete={(to) => navigate(to, { replace: true })} />} />
+<Route path="/auth/logout-callback" element={<G1LogoutCallback onComplete={() => navigate('/')} />} />
 
-// En cualquier componente:
+// En un componente:
 const { identity, hasRole, authFetch, logout } = useG1Auth();
-const response = await authFetch('https://localhost:7280/api/v1/teams/mine');
+const response = await authFetch('https://localhost:7280/api/v1/socios/me');
 ```
 
-`authFetch` añade el token, lo renueva si caduca y reintenta una vez ante un 401. Más detalle en el [README del paquete npm](../../frontend/packages/g1-auth-react/README.md).
+Vite debe servir en `https://localhost:5173`. Con el certificado de desarrollo de .NET:
 
-## 6. Reglas que debéis cumplir
+```bash
+dotnet dev-certs https --export-path ./.cert/localhost.pem --format Pem --no-password
+```
 
-- Guardad solo el `userId` (`usr_…`) como referencia al usuario. No lo interpretéis ni lo generéis.
-- Los ámbitos (equipos, categorías, colectivos) los resolvéis vosotros con el `userId` y vuestros datos. G1 no sabe qué equipo entrena `coach.ana`.
-- Tratad los roles y permisos desconocidos como no concedidos, e ignorad los campos JSON que no conozcáis.
-- Comprobad los permisos siempre en la API. Los guards del frontend solo ocultan interfaz.
-- G1 no da correos ni teléfonos de terceros. Los contactos de socios y familias los da G3.
-- Un token sigue siendo válido en vuestra API hasta su `exp` (como máximo 5 minutos) aunque el usuario cierre sesión o pierda un rol.
+```ts
+// vite.config.ts
+server: { port: 5173, strictPort: true, https: { cert: readFileSync('.cert/localhost.pem'), key: readFileSync('.cert/localhost.key') } }
+```
 
-## 7. Errores
+No metáis `.cert/` en el repositorio.
 
-Todas las APIs de identidad responden con `application/problem+json` y un `code` estable:
+## 8. Reglas del acuerdo
+
+- Guardad solo el `userId` (`sub`) como referencia a la persona. Es opaco y estable.
+- Validad en servidor `iss`, `aud`, firma, `exp`, `nbf`, scope y permiso; denegad por defecto. Los guards del frontend solo ocultan interfaz.
+- El ID token no es un token de API. Los roles o permisos que envíe el navegador no son autoridad.
+- No accedáis a la persistencia de otro grupo ni copiéis sus datos: G4 no guarda contactos ni cuotas.
+- Sin secretos en el frontend, el repositorio, los paquetes o la documentación (los del mock son valores de prueba).
+- Un token sigue siendo válido en vuestra API hasta su `exp` (como máximo 5 minutos) aunque el usuario cierre sesión.
+- La integración no termina porque el mock funcione: cada consumidor ejecuta sus pruebas de contrato y confirma la aceptación.
+
+## 9. Errores
 
 | `code` | HTTP | Cuándo |
 | --- | --- | --- |
-| `identity.session.required` | 401 | No se envió token. |
-| `identity.session.invalid` | 401 | Token caducado, revocado, con firma o audiencia incorrectas. |
-| `identity.permission.denied` | 403 | Falta el rol o el permiso. |
-| `identity.user.not_found` | 404 | Usuario o sesión inexistente o no visible. |
-| `identity.request.invalid` | 400 | Petición inválida (por ejemplo, lote de más de 100). |
-| `identity.rate_limited` | 429 | Demasiadas peticiones; ver `Retry-After`. |
+| `INVALID_REQUEST` | 400 | Petición mal formada (por ejemplo, más de 100 `userIds`). |
+| `UNAUTHENTICATED` | 401 | Token ausente, caducado, revocado, con firma o audiencia incorrectas. |
+| `FORBIDDEN` | 403 | Falta el permiso. |
+| `USER_NOT_FOUND` | 404 | La identidad no existe. |
+| `DELEGATION_NOT_FOUND` | 404 | No hay delegación activa. |
+| `NOT_FOUND` | 404 | Otro recurso inexistente. |
+| `RATE_LIMITED` | 429 | Demasiadas peticiones; ver `Retry-After`. |
 
 `AddG1Authentication()` hace que vuestra API devuelva los 401 y 403 con este mismo formato.

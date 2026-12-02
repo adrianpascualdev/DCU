@@ -484,3 +484,6 @@ terraform.rc
 # Frontend de G1: el código de los paquetes npm sí se versiona; sus builds no.
 !frontend/packages/*
 frontend/**/dist/
+
+# Certificado HTTPS de desarrollo exportado para Vite.
+frontend/**/.cert/

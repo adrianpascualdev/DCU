@@ -13,14 +13,41 @@ namespace G1.Identity.Tests;
 /// <summary>Mock de identidad en memoria con entorno Testing.</summary>
 public sealed class MockFactory : WebApplicationFactory<Program>
 {
-    public const string ClientId = "cli_mock_spa";
-    public const string RedirectUri = "http://localhost:5173/callback";
-    public const string PostLogoutRedirectUri = "http://localhost:5173/";
-    public const string AllScopes = "openid profile email offline_access identity.api";
+    public const string ClientId = "g3-web";
+    public const string RedirectUri = "https://localhost:5173/auth/callback";
+    public const string PostLogoutRedirectUri = "https://localhost:5173/auth/logout-callback";
+    public const string AllScopes = "openid profile email identity.api";
+    public const string G3ServiceSecret = "secreto-de-prueba-g3-service";
+    public const string G4ServiceSecret = "secreto-de-prueba-g4-service";
 
     public string Environment { get; init; } = "Testing";
 
-    protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.UseEnvironment(Environment);
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment(Environment);
+        builder.UseSetting("G1Mock:ClientSecrets:g3-service", G3ServiceSecret);
+        builder.UseSetting("G1Mock:ClientSecrets:g4-service", G4ServiceSecret);
+    }
+
+    /// <summary>Pide un token de servicio con Client Credentials (<c>client_secret_basic</c>).</summary>
+    public async Task<HttpResponseMessage> RequestServiceTokenAsync(string clientId, string secret, string scope)
+    {
+        using var client = CreateApiClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/connect/token")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["grant_type"] = "client_credentials", ["scope"] = scope }),
+        };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{clientId}:{secret}")));
+        return await client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
+
+    public async Task<string> GetServiceTokenAsync(string clientId, string scope)
+    {
+        var secret = clientId == "g3-service" ? G3ServiceSecret : G4ServiceSecret;
+        using var response = await RequestServiceTokenAsync(clientId, secret, scope);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.ReadJsonAsync()).GetProperty("access_token").GetString()!;
+    }
 
     public HttpClient CreateApiClient() =>
         CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = false });
@@ -33,16 +60,16 @@ public sealed class MockFactory : WebApplicationFactory<Program>
     }
 
     /// <summary>Recorre Authorization Code + PKCE S256 con <c>mock_persona</c> y canjea el código.</summary>
-    public async Task<TokenSet> LoginAsync(string persona, string scope = AllScopes)
+    public async Task<TokenSet> LoginAsync(string persona, string scope = AllScopes, string clientId = ClientId)
     {
-        var authorization = await AuthorizeAsync(persona, scope);
+        var authorization = await AuthorizeAsync(persona, scope, clientId: clientId);
         Assert.NotNull(authorization.Code);
 
         using var client = CreateApiClient();
         using var response = await client.PostAsync("/connect/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["grant_type"] = "authorization_code",
-            ["client_id"] = ClientId,
+            ["client_id"] = clientId,
             ["code"] = authorization.Code!,
             ["redirect_uri"] = RedirectUri,
             ["code_verifier"] = authorization.Verifier,
@@ -53,7 +80,7 @@ public sealed class MockFactory : WebApplicationFactory<Program>
         return new TokenSet(
             body.GetProperty("access_token").GetString()!,
             body.TryGetProperty("id_token", out var idToken) ? idToken.GetString() : null,
-            body.TryGetProperty("refresh_token", out var refreshToken) ? refreshToken.GetString() : null,
+            body.TryGetProperty("refresh_token", out _),
             authorization.SessionCookie);
     }
 
@@ -63,7 +90,8 @@ public sealed class MockFactory : WebApplicationFactory<Program>
         string method = "S256",
         string redirectUri = RedirectUri,
         bool includeNonce = true,
-        string? cookie = null)
+        string? cookie = null,
+        string clientId = ClientId)
     {
         var verifier = MockStoreTestHelpers.Base64Url(RandomNumberGenerator.GetBytes(32));
         var challenge = MockStoreTestHelpers.Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
@@ -71,7 +99,7 @@ public sealed class MockFactory : WebApplicationFactory<Program>
         var parameters = new Dictionary<string, string?>
         {
             ["response_type"] = "code",
-            ["client_id"] = ClientId,
+            ["client_id"] = clientId,
             ["redirect_uri"] = redirectUri,
             ["scope"] = scope,
             ["state"] = "state-12345678",
@@ -114,7 +142,7 @@ public sealed class MockFactory : WebApplicationFactory<Program>
     }
 }
 
-public sealed record TokenSet(string AccessToken, string? IdToken, string? RefreshToken, string? SessionCookie);
+public sealed record TokenSet(string AccessToken, string? IdToken, bool HasRefreshToken, string? SessionCookie);
 
 public sealed record AuthorizationResult(HttpStatusCode Status, Uri? Location, string? Code, string? Error, string Verifier, string? SessionCookie);
 
@@ -140,6 +168,9 @@ internal static class MockStoreTestHelpers
         Assert.Equal(code, problem.GetProperty("code").GetString());
         Assert.Equal((int)status, problem.GetProperty("status").GetInt32());
         Assert.False(string.IsNullOrEmpty(problem.GetProperty("traceId").GetString()));
+        Assert.False(string.IsNullOrEmpty(problem.GetProperty("title").GetString()));
+        Assert.False(string.IsNullOrEmpty(problem.GetProperty("detail").GetString()));
+        Assert.False(string.IsNullOrEmpty(problem.GetProperty("instance").GetString()));
         Assert.StartsWith("https://identity.example.test/errors/", problem.GetProperty("type").GetString());
     }
 }

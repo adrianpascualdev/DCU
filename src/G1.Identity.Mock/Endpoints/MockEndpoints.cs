@@ -44,7 +44,7 @@ internal static class MockEndpoints
         if (pageNumber < 1 || size is < 1 or > 100)
         {
             return Results.Json(
-                G1Problems.Create(context, StatusCodes.Status400BadRequest, G1ErrorCodes.RequestInvalid, "page debe ser mayor que 0 y pageSize estar entre 1 y 100."),
+                G1Problems.Create(context, StatusCodes.Status400BadRequest, G1ErrorCodes.InvalidRequest, "page debe ser mayor que 0 y pageSize estar entre 1 y 100."),
                 statusCode: StatusCodes.Status400BadRequest,
                 contentType: G1Problems.ContentType);
         }
@@ -62,7 +62,7 @@ internal static class MockEndpoints
             if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(provided), Encoding.UTF8.GetBytes(expected)))
             {
                 return Results.Json(
-                    G1Problems.Create(context, StatusCodes.Status401Unauthorized, G1ErrorCodes.SessionRequired, $"El reset requiere la cabecera {ResetTokenHeader}."),
+                    G1Problems.Create(context, StatusCodes.Status401Unauthorized, G1ErrorCodes.Unauthenticated, $"El reset requiere la cabecera {ResetTokenHeader}."),
                     statusCode: StatusCodes.Status401Unauthorized,
                     contentType: G1Problems.ContentType);
             }
@@ -119,7 +119,7 @@ internal static class MockEndpoints
         if (!environment.IsDevelopmentOrTesting())
         {
             return Results.Json(
-                G1Problems.Create(context.HttpContext, StatusCodes.Status404NotFound, G1ErrorCodes.UserNotFound),
+                G1Problems.Create(context.HttpContext, StatusCodes.Status404NotFound, G1ErrorCodes.NotFound),
                 statusCode: StatusCodes.Status404NotFound,
                 contentType: G1Problems.ContentType);
         }

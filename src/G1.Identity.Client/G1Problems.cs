@@ -58,13 +58,14 @@ public static class G1Problems
 
     private static (string Slug, string Title, string Detail) Describe(string code) => code switch
     {
-        G1ErrorCodes.SessionRequired => ("session-required", "Sesión requerida", "Debes iniciar sesión para acceder a este recurso."),
-        G1ErrorCodes.SessionInvalid => ("session-invalid", "Sesión inválida", "La credencial ha caducado o no es válida."),
-        G1ErrorCodes.PermissionDenied => ("permission-denied", "Permiso insuficiente", "No tienes permiso para consultar este recurso."),
-        G1ErrorCodes.UserNotFound => ("user-not-found", "Recurso no encontrado", "El recurso solicitado no existe o no es visible."),
-        G1ErrorCodes.RequestInvalid => ("request-invalid", "Petición inválida", "La petición no es válida."),
+        G1ErrorCodes.InvalidRequest => ("invalid-request", "Petición inválida", "La petición no es válida."),
+        G1ErrorCodes.Unauthenticated => ("unauthenticated", "No autenticado", "Falta el token o no es válido para este recurso."),
+        G1ErrorCodes.Forbidden => ("forbidden", "Permiso insuficiente", "El token no concede el permiso necesario."),
+        G1ErrorCodes.UserNotFound => ("user-not-found", "Identidad no encontrada", "La identidad no existe."),
+        G1ErrorCodes.DelegationNotFound => ("delegation-not-found", "Delegación no encontrada", "No hay una delegación activa sobre esa persona."),
+        G1ErrorCodes.NotFound => ("not-found", "Recurso no encontrado", "El recurso no existe."),
         G1ErrorCodes.RateLimited => ("rate-limited", "Demasiadas peticiones", "Inténtalo de nuevo más tarde."),
-        G1ErrorCodes.InternalError => ("internal", "Error interno", "Se ha producido un error inesperado."),
+        G1ErrorCodes.InternalError => ("internal-error", "Error interno", "Se ha producido un error inesperado."),
         _ => ("unknown", "Error", "Se ha producido un error."),
     };
 }

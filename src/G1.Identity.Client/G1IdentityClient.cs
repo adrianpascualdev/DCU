@@ -15,6 +15,53 @@ public sealed class G1IdentityClient(HttpClient httpClient) : IG1IdentityClient
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
     /// <inheritdoc />
+    public async Task<IdentityVerification?> VerifyUserAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+
+        using var response = await httpClient
+            .GetAsync($"{BasePath}/users/{Uri.EscapeDataString(userId)}/verification", cancellationToken)
+            .ConfigureAwait(false);
+
+        return response.StatusCode == HttpStatusCode.NotFound
+            ? null
+            : await ReadAsync<IdentityVerification>(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<Delegation?> GetDelegationAsync(string subjectUserId, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(subjectUserId);
+
+        using var response = await httpClient
+            .GetAsync($"{BasePath}/me/delegations/{Uri.EscapeDataString(subjectUserId)}", cancellationToken)
+            .ConfigureAwait(false);
+
+        return response.StatusCode == HttpStatusCode.NotFound
+            ? null
+            : await ReadAsync<Delegation>(response, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<ContactsLookupResponse> LookupContactsAsync(IEnumerable<string> userIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(userIds);
+
+        var items = new List<ContactEntry>();
+        foreach (var batch in userIds.Distinct(StringComparer.Ordinal).Chunk(MaxLookupBatchSize))
+        {
+            using var response = await httpClient
+                .PostAsJsonAsync($"{BasePath}/contacts/lookup", new ContactsLookupRequest(ContactPurposes.ClubNotification, batch), SerializerOptions, cancellationToken)
+                .ConfigureAwait(false);
+
+            var result = await ReadAsync<ContactsLookupResponse>(response, cancellationToken).ConfigureAwait(false);
+            items.AddRange(result.Items);
+        }
+
+        return new ContactsLookupResponse(items);
+    }
+
+    /// <inheritdoc />
     public async Task<MeResponse> GetCurrentIdentityAsync(CancellationToken cancellationToken = default)
     {
         using var response = await httpClient.GetAsync($"{BasePath}/me", cancellationToken).ConfigureAwait(false);

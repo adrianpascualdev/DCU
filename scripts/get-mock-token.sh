@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
-# Obtiene un access token del mock de identidad G1 para una persona ficticia, sin navegador.
-# Recorre el mismo flujo Authorization Code + PKCE S256 que una aplicación real.
+# Obtiene un token de usuario del mock de identidad G1 para una persona ficticia, sin navegador.
+# Recorre el mismo flujo Authorization Code + PKCE S256 que un frontend. No hay refresh token.
 #
-# Uso: scripts/get-mock-token.sh [persona] [authority]
-#   persona   Clave de la persona (por defecto, coach.ana). Lista: GET /api/v1/identity/mock/personas
-#   authority Emisor del mock (por defecto, https://localhost:7180)
+# Uso: scripts/get-mock-token.sh [persona] [client_id] [scope]
+#   persona    Clave de la persona (por defecto, coach.ana). Lista: GET /api/v1/identity/mock/personas
+#   client_id  g2-web, g3-web o g4-web (por defecto, g3-web)
+#   scope      Un solo scope de recurso (por defecto, "openid profile socios.api")
 #
-# Variables opcionales: G1_CLIENT_ID (cli_mock_spa), G1_REDIRECT_URI (http://localhost:5173/callback),
+# Variables opcionales: G1_AUTHORITY (https://localhost:7180),
+# G1_REDIRECT_URI (https://localhost:5173/auth/callback),
 # G1_INSECURE=1 para aceptar el certificado de desarrollo sin confiar en él.
 set -euo pipefail
 
 persona="${1:-coach.ana}"
-authority="${2:-https://localhost:7180}"
-client_id="${G1_CLIENT_ID:-cli_mock_spa}"
-redirect_uri="${G1_REDIRECT_URI:-http://localhost:5173/callback}"
+client_id="${2:-g3-web}"
+scope="${3:-openid profile socios.api}"
+authority="${G1_AUTHORITY:-https://localhost:7180}"
+redirect_uri="${G1_REDIRECT_URI:-https://localhost:5173/auth/callback}"
 curl_options=(--silent --show-error)
 if [[ "${G1_INSECURE:-0}" == "1" ]]; then
   curl_options+=(--insecure)
@@ -30,7 +33,7 @@ location="$(curl "${curl_options[@]}" --output /dev/null --write-out '%{redirect
   --data-urlencode "response_type=code" \
   --data-urlencode "client_id=$client_id" \
   --data-urlencode "redirect_uri=$redirect_uri" \
-  --data-urlencode "scope=openid profile email offline_access identity.api" \
+  --data-urlencode "scope=$scope" \
   --data-urlencode "state=$state" \
   --data-urlencode "nonce=$nonce" \
   --data-urlencode "code_challenge=$challenge" \

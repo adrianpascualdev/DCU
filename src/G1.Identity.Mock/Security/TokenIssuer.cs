@@ -8,10 +8,11 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace G1.Identity.Mock.Security;
 
-internal sealed record IssuedTokens(string AccessToken, string? IdToken, string? RefreshToken, int ExpiresIn, string Scope);
+internal sealed record IssuedTokens(string AccessToken, string? IdToken, int ExpiresIn, string Scope);
 
 /// <summary>
-/// Emite los access e ID tokens firmados con la clave de desarrollo. Solo lo invoca <c>/connect/token</c>.
+/// Emite access e ID tokens RS256 firmados con la clave de desarrollo. Cada access token tiene una sola audiencia,
+/// la del scope de recurso pedido, y solo los permisos de esa audiencia (acuerdo G1 v1.1).
 /// </summary>
 internal sealed class TokenIssuer(
     SigningKeys keys,
@@ -22,17 +23,34 @@ internal sealed class TokenIssuer(
 {
     public const string WrongAudience = "unknown-api";
 
+    private static readonly Dictionary<string, string> PermissionPrefixes = new(StringComparer.Ordinal)
+    {
+        [G1Audiences.IdentityApi] = "identity.",
+        [G1Audiences.DeportivaApi] = "deportiva.",
+        [G1Audiences.SociosApi] = "socios.",
+        [G1Audiences.G4Api] = "g4.",
+    };
+
     private readonly JsonWebTokenHandler handler = new() { SetDefaultTimesOnTokenCreation = false };
     private readonly MockOptions settings = options.Value;
 
-    public IssuedTokens Issue(MockPersona persona, MockSession session, string clientId, IReadOnlyList<string> scopes, string nonce, string refreshFamilyId)
+    /// <summary>Audiencia del access token: la del único scope de recurso o, sin él, el propio cliente (solo sirve para userinfo).</summary>
+    public static string AudienceFor(IEnumerable<string> scopes, string clientId) =>
+        scopes.Select(scope => G1Scopes.ResourceAudiences.GetValueOrDefault(scope)).FirstOrDefault(audience => audience is not null) ?? clientId;
+
+    public static IReadOnlyList<string> FilterPermissions(IEnumerable<string> permissions, string audience) =>
+        PermissionPrefixes.TryGetValue(audience, out var prefix)
+            ? permissions.Where(permission => permission.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToList()
+            : [];
+
+    public IssuedTokens IssueForUser(MockPersona persona, MockSession session, string clientId, IReadOnlyList<string> scopes, string nonce)
     {
         var now = timeProvider.GetUtcNow();
         var lifetime = settings.Lifetimes.AccessToken;
         var accessTokenId = MockStore.NewId("at_");
 
         var issuedAt = now;
-        IReadOnlyList<string> audiences = settings.Audiences;
+        var audience = AudienceFor(scopes, clientId);
         if (persona.TokenVariant == TokenVariant.Expired)
         {
             // Caducado fuera de la tolerancia de reloj.
@@ -40,12 +58,12 @@ internal sealed class TokenIssuer(
         }
         else if (persona.TokenVariant == TokenVariant.WrongAudience)
         {
-            audiences = [WrongAudience];
+            audience = WrongAudience;
         }
 
         var accessClaims = new Dictionary<string, object>(StringComparer.Ordinal)
         {
-            [JwtRegisteredClaimNames.Aud] = audiences.ToArray(),
+            [JwtRegisteredClaimNames.Aud] = audience,
             [JwtRegisteredClaimNames.Sub] = persona.UserId,
             [JwtRegisteredClaimNames.Jti] = accessTokenId,
             [G1ClaimTypes.ClientId] = clientId,
@@ -53,22 +71,12 @@ internal sealed class TokenIssuer(
             [G1ClaimTypes.SessionId] = session.SessionId,
             [G1ClaimTypes.Name] = persona.DisplayName,
             [G1ClaimTypes.Roles] = persona.Roles.ToArray(),
-            [G1ClaimTypes.Permissions] = persona.Permissions.ToArray(),
+            [G1ClaimTypes.Permissions] = FilterPermissions(persona.Permissions, audience).ToArray(),
             [G1ClaimTypes.EmailVerified] = persona.EmailVerified,
             [G1ClaimTypes.PhoneVerified] = persona.PhoneVerified,
         };
 
-        var accessToken = handler.CreateToken(new SecurityTokenDescriptor
-        {
-            Issuer = settings.Issuer,
-            Claims = accessClaims,
-            IssuedAt = issuedAt.UtcDateTime,
-            NotBefore = issuedAt.UtcDateTime,
-            Expires = (issuedAt + lifetime).UtcDateTime,
-            SigningCredentials = keys.SigningCredentials,
-            TokenType = "at+jwt",
-        });
-
+        var accessToken = CreateAccessToken(accessClaims, issuedAt, lifetime);
         if (persona.TokenVariant == TokenVariant.InvalidSignature)
         {
             accessToken = CorruptSignature(accessToken);
@@ -90,6 +98,7 @@ internal sealed class TokenIssuer(
             if (scopes.Contains(G1Scopes.Profile))
             {
                 idClaims[G1ClaimTypes.Name] = persona.DisplayName;
+                idClaims[G1ClaimTypes.Roles] = persona.Roles.ToArray();
             }
 
             if (scopes.Contains(G1Scopes.Email))
@@ -109,12 +118,6 @@ internal sealed class TokenIssuer(
             });
         }
 
-        string? refreshToken = null;
-        if (scopes.Contains(G1Scopes.OfflineAccess))
-        {
-            refreshToken = store.IssueRefreshToken(refreshFamilyId, session.SessionId, persona.UserId, clientId, scopes, nonce).Token;
-        }
-
         if (persona.TokenVariant == TokenVariant.Revoked)
         {
             // Revocación simulada: la sesión y el access token quedan revocados en G1.
@@ -123,10 +126,31 @@ internal sealed class TokenIssuer(
         }
 
         logger.LogInformation(
-            "Auditoría: tokens emitidos para {UserId} en la sesión {SessionId} (cliente {ClientId}).",
-            persona.UserId, session.SessionId, clientId);
+            "Auditoría: token de usuario emitido para {UserId} (sesión {SessionId}, cliente {ClientId}, audiencia {Audience}).",
+            persona.UserId, session.SessionId, clientId, audience);
 
-        return new IssuedTokens(accessToken, idToken, refreshToken, (int)lifetime.TotalSeconds, string.Join(' ', scopes));
+        return new IssuedTokens(accessToken, idToken, (int)lifetime.TotalSeconds, string.Join(' ', scopes));
+    }
+
+    /// <summary>Token de servicio (Client Credentials): <c>sub</c> es el cliente y no representa a una persona.</summary>
+    public IssuedTokens IssueForService(MockClientOptions client, string scope)
+    {
+        var now = timeProvider.GetUtcNow();
+        var lifetime = settings.Lifetimes.AccessToken;
+        var audience = G1Scopes.ResourceAudiences[scope];
+
+        var claims = new Dictionary<string, object>(StringComparer.Ordinal)
+        {
+            [JwtRegisteredClaimNames.Aud] = audience,
+            [JwtRegisteredClaimNames.Sub] = client.ClientId,
+            [JwtRegisteredClaimNames.Jti] = MockStore.NewId("at_"),
+            [G1ClaimTypes.ClientId] = client.ClientId,
+            [G1ClaimTypes.Scope] = scope,
+            [G1ClaimTypes.Permissions] = FilterPermissions(client.Permissions, audience).ToArray(),
+        };
+
+        logger.LogInformation("Auditoría: token de servicio emitido para {ClientId} (audiencia {Audience}).", client.ClientId, audience);
+        return new IssuedTokens(CreateAccessToken(claims, now, lifetime), null, (int)lifetime.TotalSeconds, scope);
     }
 
     /// <summary>Valida un JWT emitido por el mock ignorando su caducidad (para <c>id_token_hint</c> y revocación).</summary>
@@ -143,6 +167,18 @@ internal sealed class TokenIssuer(
 
         return result.IsValid ? result.SecurityToken as JsonWebToken : null;
     }
+
+    private string CreateAccessToken(Dictionary<string, object> claims, DateTimeOffset issuedAt, TimeSpan lifetime) =>
+        handler.CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = settings.Issuer,
+            Claims = claims,
+            IssuedAt = issuedAt.UtcDateTime,
+            NotBefore = issuedAt.UtcDateTime,
+            Expires = (issuedAt + lifetime).UtcDateTime,
+            SigningCredentials = keys.SigningCredentials,
+            TokenType = "at+jwt",
+        });
 
     private static string CorruptSignature(string token)
     {

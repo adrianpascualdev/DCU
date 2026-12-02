@@ -7,31 +7,29 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
 namespace G1.Identity.Mock.Security;
 
 /// <summary>
-/// Esquemas de autenticación del mock: cookie de sesión de persona y Bearer, combinados en un esquema por defecto.
+/// Esquemas de autenticación del mock. La API de identidad solo acepta Bearer con audiencia <c>identity-api</c> y scope
+/// <c>identity.api</c>; la cookie de sesión solo se usa en <c>/connect/authorize</c> y <c>/connect/logout</c>.
 /// </summary>
 internal static class MockAuthentication
 {
-    public const string DefaultScheme = "G1";
     public const string CookieScheme = "G1Session";
     public const string BearerScheme = JwtBearerDefaults.AuthenticationScheme;
+    public const string UserInfoScheme = "G1UserInfo";
     public const string CookieName = "__Host-g1.session";
+
+    /// <summary>Política para endpoints que actúan sobre la persona autenticada (no admiten tokens de servicio).</summary>
+    public const string UserPolicy = "g1-user";
 
     public static IServiceCollection AddMockAuthentication(this IServiceCollection services, MockOptions options)
     {
         services
-            .AddAuthentication(DefaultScheme)
-            .AddPolicyScheme(DefaultScheme, "Cookie o Bearer", policy =>
-            {
-                policy.ForwardDefaultSelector = context =>
-                    context.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
-                        ? BearerScheme
-                        : CookieScheme;
-            })
+            .AddAuthentication(BearerScheme)
             .AddCookie(CookieScheme, cookie =>
             {
                 cookie.Cookie.Name = CookieName;
@@ -41,47 +39,50 @@ internal static class MockAuthentication
                 cookie.Cookie.Path = "/";
                 cookie.ExpireTimeSpan = options.Lifetimes.SessionAbsolute;
                 cookie.SlidingExpiration = false;
-                cookie.Events = new CookieAuthenticationEvents
-                {
-                    OnValidatePrincipal = ValidateCookieSessionAsync,
-                    OnRedirectToLogin = context => WriteUnauthorizedAsync(context.HttpContext),
-                    OnRedirectToAccessDenied = context => WriteForbiddenAsync(context.HttpContext),
-                };
+                cookie.Events = new CookieAuthenticationEvents { OnValidatePrincipal = ValidateCookieSessionAsync };
             })
-            .AddJwtBearer(BearerScheme, jwt =>
-            {
-                jwt.MapInboundClaims = false;
-                jwt.Events = new JwtBearerEvents
-                {
-                    OnTokenValidated = ValidateBearerSession,
-                    OnChallenge = context =>
-                    {
-                        context.HandleResponse();
-                        return WriteUnauthorizedAsync(context.HttpContext);
-                    },
-                    OnForbidden = context => WriteForbiddenAsync(context.HttpContext),
-                };
-            });
+            .AddJwtBearer(BearerScheme, jwt => ConfigureEvents(jwt, requireIdentityScope: true))
+            .AddJwtBearer(UserInfoScheme, jwt => ConfigureEvents(jwt, requireIdentityScope: false));
 
         // La clave se resuelve del contenedor para no duplicar la clave efímera.
         services.AddOptions<JwtBearerOptions>(BearerScheme).Configure<SigningKeys>((jwt, keys) =>
-        {
-            jwt.TokenValidationParameters = new TokenValidationParameters
-            {
-                ValidIssuer = options.Issuer,
-                ValidAudience = G1Audiences.IdentityApi,
-                IssuerSigningKey = keys.ValidationKey,
-                ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
-                ClockSkew = options.Lifetimes.ClockSkew,
-                NameClaimType = G1ClaimTypes.Name,
-                RoleClaimType = G1ClaimTypes.Roles,
-                RequireExpirationTime = true,
-            };
-        });
+            jwt.TokenValidationParameters = CreateValidationParameters(options, keys, G1Audiences.IdentityApi));
+        services.AddOptions<JwtBearerOptions>(UserInfoScheme).Configure<SigningKeys>((jwt, keys) =>
+            jwt.TokenValidationParameters = CreateValidationParameters(options, keys, audience: null));
 
-        services.AddAuthorization();
+        services.AddAuthorizationBuilder()
+            .AddPolicy(UserPolicy, policy => policy.RequireAuthenticatedUser().RequireClaim(G1ClaimTypes.SessionId));
+
         return services;
     }
+
+    private static void ConfigureEvents(JwtBearerOptions jwt, bool requireIdentityScope)
+    {
+        jwt.MapInboundClaims = false;
+        jwt.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = context => ValidateBearerToken(context, requireIdentityScope),
+            OnChallenge = context =>
+            {
+                context.HandleResponse();
+                return WriteUnauthorizedAsync(context.HttpContext);
+            },
+            OnForbidden = context => G1Problems.WriteAsync(context.HttpContext, StatusCodes.Status403Forbidden, G1ErrorCodes.Forbidden),
+        };
+    }
+
+    private static TokenValidationParameters CreateValidationParameters(MockOptions options, SigningKeys keys, string? audience) => new()
+    {
+        ValidIssuer = options.Issuer,
+        ValidateAudience = audience is not null,
+        ValidAudience = audience,
+        IssuerSigningKey = keys.ValidationKey,
+        ValidAlgorithms = [SecurityAlgorithms.RsaSha256],
+        ClockSkew = options.Lifetimes.ClockSkew,
+        NameClaimType = G1ClaimTypes.Name,
+        RoleClaimType = G1ClaimTypes.Roles,
+        RequireExpirationTime = true,
+    };
 
     public static ClaimsPrincipal CreateCookiePrincipal(MockPersona persona, MockSession session)
     {
@@ -91,15 +92,10 @@ internal static class MockAuthentication
             new(G1ClaimTypes.SessionId, session.SessionId),
             new(G1ClaimTypes.Name, persona.DisplayName),
             new(G1ClaimTypes.ClientId, session.ClientId),
-            .. persona.Roles.Select(role => new Claim(G1ClaimTypes.Roles, role)),
-            .. persona.Permissions.Select(permission => new Claim(G1ClaimTypes.Permissions, permission)),
         ];
 
         return new ClaimsPrincipal(new ClaimsIdentity(claims, CookieScheme, G1ClaimTypes.Name, G1ClaimTypes.Roles));
     }
-
-    public static bool IsCookieAuthenticated(HttpContext context) =>
-        context.User.Identity?.AuthenticationType == CookieScheme;
 
     private static Task ValidateCookieSessionAsync(CookieValidatePrincipalContext context)
     {
@@ -108,46 +104,62 @@ internal static class MockAuthentication
         if (store.TouchActiveSession(principal?.GetG1SessionId(), principal?.GetG1UserId()) is null)
         {
             context.RejectPrincipal();
-            context.HttpContext.Items[InvalidCredentialKey] = true;
         }
 
         return Task.CompletedTask;
     }
 
-    private static Task ValidateBearerSession(TokenValidatedContext context)
+    /// <summary>
+    /// Un token de usuario exige una sesión activa; uno de servicio, un cliente confidencial registrado. En la API de
+    /// identidad, además, el scope <c>identity.api</c>.
+    /// </summary>
+    private static Task ValidateBearerToken(TokenValidatedContext context, bool requireIdentityScope)
     {
-        var store = context.HttpContext.RequestServices.GetRequiredService<MockStore>();
-        var principal = context.Principal;
-        var tokenId = principal?.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
+        var services = context.HttpContext.RequestServices;
+        var store = services.GetRequiredService<MockStore>();
+        var principal = context.Principal!;
+        var tokenId = principal.FindFirst(JwtRegisteredClaimNames.Jti)?.Value;
+        var sessionId = principal.GetG1SessionId();
 
-        if (store.IsAccessTokenRevoked(tokenId) || store.TouchActiveSession(principal?.GetG1SessionId(), principal?.GetG1UserId()) is null)
+        bool valid;
+        if (store.IsAccessTokenRevoked(tokenId))
         {
-            context.Fail("La sesión del token no está activa.");
+            valid = false;
+        }
+        else if (sessionId is not null)
+        {
+            valid = store.TouchActiveSession(sessionId, principal.GetG1UserId()) is not null;
+        }
+        else
+        {
+            var clientId = principal.FindFirst(G1ClaimTypes.ClientId)?.Value;
+            var options = services.GetRequiredService<IOptions<MockOptions>>().Value;
+            valid = clientId is not null
+                && clientId == principal.GetG1UserId()
+                && options.Clients.Any(client => client.ClientId == clientId && client.Type == MockClientType.Confidential);
+        }
+
+        if (valid && requireIdentityScope)
+        {
+            valid = (principal.FindFirst(G1ClaimTypes.Scope)?.Value ?? string.Empty)
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Contains(G1Scopes.IdentityApi, StringComparer.Ordinal);
+        }
+
+        if (!valid)
+        {
+            context.Fail("El token no está activo o no es válido para este recurso.");
         }
 
         return Task.CompletedTask;
     }
-
-    private const string InvalidCredentialKey = "g1.invalid-credential";
 
     private static Task WriteUnauthorizedAsync(HttpContext context)
     {
         var hasBearer = context.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);
-        var hasCredential = hasBearer || context.Items.ContainsKey(InvalidCredentialKey) || context.Request.Cookies.ContainsKey(CookieName);
-
-        if (hasBearer || !hasCredential)
-        {
-            context.Response.Headers.WWWAuthenticate = hasCredential ? "Bearer error=\"invalid_token\"" : "Bearer";
-        }
-
-        return G1Problems.WriteAsync(
-            context,
-            StatusCodes.Status401Unauthorized,
-            hasCredential ? G1ErrorCodes.SessionInvalid : G1ErrorCodes.SessionRequired);
+        context.Response.Headers.WWWAuthenticate = hasBearer ? "Bearer error=\"invalid_token\"" : "Bearer";
+        return G1Problems.WriteAsync(context, StatusCodes.Status401Unauthorized, G1ErrorCodes.Unauthenticated);
     }
-
-    private static Task WriteForbiddenAsync(HttpContext context) =>
-        G1Problems.WriteAsync(context, StatusCodes.Status403Forbidden, G1ErrorCodes.PermissionDenied);
 }
 
 /// <summary>

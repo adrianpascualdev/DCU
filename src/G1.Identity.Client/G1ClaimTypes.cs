@@ -1,26 +1,28 @@
 namespace G1.Identity.Client;
 
 /// <summary>
-/// Nombres de los claims que emite G1 en sus tokens de acceso e identidad.
+/// Nombres de los claims que emite G1.
 /// </summary>
 public static class G1ClaimTypes
 {
-    /// <summary>Identificador opaco del usuario (<c>userId</c>).</summary>
+    /// <summary>
+    /// <c>userId</c> opaco y estable de la persona. En un token de servicio, el <c>client_id</c> del servicio.
+    /// </summary>
     public const string Subject = "sub";
 
-    /// <summary>Identificador de la sesión (<c>sessionId</c>).</summary>
+    /// <summary>Sesión de G1 (solo tokens de usuario).</summary>
     public const string SessionId = "sid";
 
-    /// <summary>Nombre visible del usuario.</summary>
+    /// <summary>Nombre visible.</summary>
     public const string Name = "name";
 
-    /// <summary>Correo del usuario autenticado; solo en el ID token y en userinfo con el scope <c>email</c>.</summary>
+    /// <summary>Correo del propio usuario; solo en el ID token y en userinfo con el scope <c>email</c>.</summary>
     public const string Email = "email";
 
-    /// <summary>Códigos de rol efectivos en el momento de emisión.</summary>
+    /// <summary>Roles comunes y de módulo.</summary>
     public const string Roles = "roles";
 
-    /// <summary>Códigos de permiso efectivos en el momento de emisión.</summary>
+    /// <summary>Concesiones explícitas, filtradas a la audiencia del token.</summary>
     public const string Permissions = "permissions";
 
     /// <summary>Estado de verificación del correo.</summary>

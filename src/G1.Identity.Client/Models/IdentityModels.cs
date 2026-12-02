@@ -100,15 +100,16 @@ public sealed record RevokeAllRequest(bool KeepCurrentSession = true);
 /// <param name="Code">Código estable en inglés.</param>
 /// <param name="Label">Etiqueta en castellano.</param>
 /// <param name="Description">Descripción en castellano.</param>
-/// <param name="Assignable">Indica si puede asignarse.</param>
-public sealed record RoleDefinition(string Code, string Label, string Description, bool Assignable);
+/// <param name="Kind"><c>common</c> (rol común de G1) o <c>module</c> (lo asigna el módulo propietario).</param>
+/// <param name="OwnerModule">Módulo propietario: <c>G1</c>, <c>G2</c> o <c>G4</c>.</param>
+public sealed record RoleDefinition(string Code, string Label, string Description, string Kind, string OwnerModule);
 
 /// <summary>
 /// Permiso del catálogo.
 /// </summary>
 /// <param name="Code">Código estable con espacio de nombres.</param>
 /// <param name="Label">Etiqueta en castellano.</param>
-/// <param name="OwnerModule">Módulo propietario (<c>G1</c> en v1).</param>
+/// <param name="OwnerModule">Módulo propietario (<c>G1</c>).</param>
 /// <param name="Description">Descripción en castellano.</param>
 public sealed record PermissionDefinition(string Code, string Label, string OwnerModule, string Description);
 
@@ -137,10 +138,13 @@ public sealed record PermissionCatalog(string CatalogVersion, bool Provisional, 
 /// <param name="Email">Correo ficticio.</param>
 /// <param name="EmailVerified">Estado de verificación del correo.</param>
 /// <param name="PhoneVerified">Estado de verificación del teléfono.</param>
-/// <param name="Status">Estado: <c>active</c>, <c>inactive</c> o <c>locked</c>.</param>
+/// <param name="Status">Estado de la cuenta: <c>active</c>, <c>inactive</c> o <c>locked</c>.</param>
+/// <param name="VerificationStatus">Lo que responde <c>/users/{userId}/verification</c>: <c>active</c> o <c>inactive</c>.</param>
 /// <param name="IsMinor">Indica si es menor de edad.</param>
 /// <param name="Roles">Códigos de rol.</param>
-/// <param name="Permissions">Permisos efectivos.</param>
+/// <param name="Permissions">Permisos explícitos de G1 (no se deducen de los roles).</param>
+/// <param name="Channels">Canales de contacto con su verificación y consentimiento para <c>club-notification</c>.</param>
+/// <param name="Delegations">Delegaciones activas que tiene como tutor.</param>
 /// <param name="AuthenticationMethods">Métodos de autenticación.</param>
 /// <param name="Labels">Etiquetas del caso que cubre.</param>
 public sealed record Persona(
@@ -151,11 +155,23 @@ public sealed record Persona(
     bool EmailVerified,
     bool PhoneVerified,
     string Status,
+    string VerificationStatus,
     bool IsMinor,
     IReadOnlyList<string> Roles,
     IReadOnlyList<string> Permissions,
+    IReadOnlyList<PersonaChannel> Channels,
+    IReadOnlyList<Delegation> Delegations,
     IReadOnlyList<string> AuthenticationMethods,
     IReadOnlyList<string> Labels);
+
+/// <summary>
+/// Canal de contacto de una persona del mock, incluidos los no verificados o sin consentimiento.
+/// </summary>
+/// <param name="Type"><c>email</c> o <c>phone</c>.</param>
+/// <param name="Address">Dirección ficticia.</param>
+/// <param name="Verified">Indica si está verificado.</param>
+/// <param name="Consented">Indica si hay consentimiento para <c>club-notification</c>.</param>
+public sealed record PersonaChannel(string Type, string Address, bool Verified, bool Consented);
 
 /// <summary>
 /// Página de personas del mock.
@@ -186,4 +202,93 @@ public sealed record G1Problem(
     string? Instance,
     string Code,
     string TraceId,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyDictionary<string, string[]>? Errors = null);
+
+/// <summary>
+/// Estado de una identidad (<c>GET /api/v1/identity/users/{userId}/verification</c>).
+/// </summary>
+/// <param name="UserId">Identificador opaco del usuario.</param>
+/// <param name="Status"><c>active</c> o <c>inactive</c> (ver <see cref="IdentityStatuses"/>).</param>
+public sealed record IdentityVerification(string UserId, string Status)
+{
+    /// <summary>Indica si la identidad está activa. G3 solo crea la membresía en ese caso.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsActive => string.Equals(Status, IdentityStatuses.Active, StringComparison.Ordinal);
+}
+
+/// <summary>
+/// Valores de <see cref="IdentityVerification.Status"/>.
+/// </summary>
+public static class IdentityStatuses
+{
+    /// <summary>La identidad existe y está activa.</summary>
+    public const string Active = "active";
+
+    /// <summary>La identidad existe pero no está activa.</summary>
+    public const string Inactive = "inactive";
+}
+
+/// <summary>
+/// Delegación activa del tutor autenticado sobre un menor (<c>GET /api/v1/identity/me/delegations/{subjectUserId}</c>).
+/// </summary>
+/// <param name="SubjectUserId">Menor sobre el que actúa el tutor.</param>
+/// <param name="Status">Siempre <c>active</c>; sin delegación la API responde 404.</param>
+/// <param name="Modules">Módulos delegados (ver <see cref="DelegationModules"/>).</param>
+public sealed record Delegation(string SubjectUserId, string Status, IReadOnlyList<string> Modules)
+{
+    /// <summary>Indica si la delegación cubre el módulo.</summary>
+    /// <param name="module">Módulo (ver <see cref="DelegationModules"/>).</param>
+    /// <returns><see langword="true"/> si está delegado.</returns>
+    public bool Covers(string module) => Modules.Contains(module, StringComparer.Ordinal);
+}
+
+/// <summary>
+/// Módulos que puede cubrir una delegación.
+/// </summary>
+public static class DelegationModules
+{
+    /// <summary>Gestión deportiva (G2).</summary>
+    public const string Deportiva = "deportiva";
+
+    /// <summary>Socios y cuotas (G3).</summary>
+    public const string Socios = "socios";
+}
+
+/// <summary>
+/// Propósitos admitidos al consultar contactos.
+/// </summary>
+public static class ContactPurposes
+{
+    /// <summary>Notificaciones del club (G4).</summary>
+    public const string ClubNotification = "club-notification";
+}
+
+/// <summary>
+/// Cuerpo de <c>POST /api/v1/identity/contacts/lookup</c>.
+/// </summary>
+/// <param name="Purpose">Propósito; en v1 solo <c>club-notification</c>.</param>
+/// <param name="UserIds">Entre 1 y 100 identificadores.</param>
+public sealed record ContactsLookupRequest(string Purpose, IReadOnlyList<string> UserIds);
+
+/// <summary>
+/// Respuesta de <c>POST /api/v1/identity/contacts/lookup</c>. Una persona sin canal autorizado no aparece.
+/// </summary>
+/// <param name="Items">Personas con al menos un canal verificado y consentido.</param>
+public sealed record ContactsLookupResponse(IReadOnlyList<ContactEntry> Items);
+
+/// <summary>
+/// Canales autorizados de una persona.
+/// </summary>
+/// <param name="UserId">Identificador opaco del usuario.</param>
+/// <param name="Channels">Canales verificados y consentidos.</param>
+public sealed record ContactEntry(string UserId, IReadOnlyList<ContactChannel> Channels);
+
+/// <summary>
+/// Canal verificado y consentido. G4 no debe conservar copias.
+/// </summary>
+/// <param name="Type"><c>email</c> o <c>phone</c>.</param>
+/// <param name="Address">Dirección de correo o teléfono E.164.</param>
+/// <param name="Verified">Siempre <see langword="true"/>.</param>
+/// <param name="ConsentedAt">Momento del consentimiento (UTC).</param>
+public sealed record ContactChannel(string Type, string Address, bool Verified, DateTimeOffset ConsentedAt);
