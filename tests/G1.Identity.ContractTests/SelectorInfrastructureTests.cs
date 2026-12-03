@@ -119,10 +119,9 @@ namespace G1.Identity.ContractTests
             await using var host = await SelectorHost.CreateAsync(@"Testing", time, cancellationToken);
             var first = await TokenFixture.CreateAsync(host.App.Services, time, cancellationToken);
             var applicationId = await first.Tokens.GetApplicationIdAsync(first.Token, cancellationToken);
-            var secondToken = await TokenFixture.CreateTokenAsync(first.Tokens, applicationId!, time, cancellationToken);
-            var secondTokenId = await first.Tokens.GetIdAsync(secondToken, cancellationToken);
-            var firstUri = RequestUriPrefix + first.TokenId;
-            var secondUri = RequestUriPrefix + secondTokenId;
+            var second = await TokenFixture.CreateTokenAsync(first.Tokens, applicationId!, time, cancellationToken);
+            var firstUri = RequestUriPrefix + first.ReferenceId;
+            var secondUri = RequestUriPrefix + second.ReferenceId;
 
             var firstCookie = await host.BindAsync(firstUri, cancellationToken);
             var secondCookie = await host.BindAsync(secondUri, cancellationToken);
@@ -174,8 +173,12 @@ namespace G1.Identity.ContractTests
             var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
             await using var fixture = await TokenFixture.CreateAsync(time, cancellationToken);
 
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
             Assert.True(await fixture.Validator.IsValidAsync(requestUri, ClientId, cancellationToken));
+            Assert.False(await fixture.Validator.IsValidAsync(
+                RequestUriPrefix + fixture.TokenId,
+                ClientId,
+                cancellationToken));
             Assert.False(await fixture.Validator.IsValidAsync(requestUri, @"other-client", cancellationToken));
             Assert.False(await fixture.Validator.IsValidAsync(
                 RequestUriPrefix + @"unknown-token",
@@ -218,7 +221,7 @@ namespace G1.Identity.ContractTests
             var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
             await using var host = await SelectorHost.CreateAsync(environment, time, cancellationToken);
             var fixture = await TokenFixture.CreateAsync(host.App.Services, time, cancellationToken);
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
             var flowCookie = await host.BindAsync(requestUri, cancellationToken);
 
             using var get = new HttpRequestMessage(
@@ -290,7 +293,7 @@ namespace G1.Identity.ContractTests
             var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
             await using var host = await SelectorHost.CreateAsync(@"Testing", time, cancellationToken);
             var fixture = await TokenFixture.CreateAsync(host.App.Services, time, cancellationToken);
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
 
             // Sin vinculación con el navegador: la sola referencia opaca no basta.
             using var unbound = new HttpRequestMessage(
@@ -355,7 +358,7 @@ namespace G1.Identity.ContractTests
                 cancellationToken,
                 registerPersonaValidator: false);
             var fixture = await TokenFixture.CreateAsync(host.App.Services, time, cancellationToken);
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
             var flowCookie = await host.BindAsync(requestUri, cancellationToken);
 
             using var get = new HttpRequestMessage(
@@ -395,7 +398,7 @@ namespace G1.Identity.ContractTests
             var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
             await using var host = await SelectorHost.CreateAsync(@"Testing", time, cancellationToken);
             var fixture = await TokenFixture.CreateAsync(host.App.Services, time, cancellationToken);
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
             var flowCookie = await host.BindAsync(requestUri, cancellationToken);
 
             using var post = new HttpRequestMessage(HttpMethod.Post, Constants.Paths.Selector)
@@ -414,13 +417,39 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
+        public async Task SelectorCookieUsesDistinctServerGeneratedBrowserIdsPerBrowser()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
+            await using var host = await SelectorHost.CreateAsync(@"Testing", time, cancellationToken);
+            var fixture = await TokenFixture.CreateAsync(host.App.Services, time, cancellationToken);
+
+            var first = await CompleteSelectionAsync(host, fixture, @"persona-activa", cancellationToken);
+            var second = await CompleteSelectionAsync(host, fixture, @"persona-activa", cancellationToken, first.Cookies);
+            var otherBrowser = await CompleteSelectionAsync(host, fixture, @"persona-activa", cancellationToken);
+            var changedUser = await CompleteSelectionAsync(host, fixture, @"persona-alternativa", cancellationToken, first.Cookies);
+
+            var firstId = await host.GetBrowserIdAsync(first.Cookies, cancellationToken);
+            var secondId = await host.GetBrowserIdAsync(second.Cookies, cancellationToken);
+            var otherBrowserId = await host.GetBrowserIdAsync(otherBrowser.Cookies, cancellationToken);
+            var changedUserId = await host.GetBrowserIdAsync(changedUser.Cookies, cancellationToken);
+
+            Assert.Matches(@"^[A-Za-z0-9_-]{43}$", firstId);
+            Assert.Equal(firstId, secondId);
+            Assert.NotEqual(firstId, otherBrowserId);
+            Assert.NotEqual(firstId, changedUserId);
+            Assert.Null(await host.GetBrowserIdClaimAsync(first.Cookies, cancellationToken));
+            Assert.DoesNotContain(firstId, first.ResponseBody, StringComparison.Ordinal);
+        }
+
+        [Fact]
         public async Task SelectorErrorsReturnAccessibleHtmlWithoutInternalDetails()
         {
             var cancellationToken = TestContext.Current.CancellationToken;
             var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
             await using var host = await SelectorHost.CreateAsync(@"Testing", time, cancellationToken);
             var fixture = await TokenFixture.CreateAsync(host.App.Services, time, cancellationToken);
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
 
             using var unbound = new HttpRequestMessage(
                 HttpMethod.Get,
@@ -475,8 +504,7 @@ namespace G1.Identity.ContractTests
                 forbiddenApplicationId!,
                 time,
                 cancellationToken);
-            var forbiddenTokenId = await fixture.Tokens.GetIdAsync(forbiddenToken, cancellationToken);
-            var forbiddenUri = RequestUriPrefix + forbiddenTokenId;
+            var forbiddenUri = RequestUriPrefix + forbiddenToken.ReferenceId;
             var forbiddenFlow = await host.BindAsync(forbiddenUri, cancellationToken);
             using var forbiddenRender = await RenderSelectorAsync(host, forbiddenUri, forbiddenFlow, cancellationToken);
             var forbiddenHtml = await forbiddenRender.Content.ReadAsStringAsync(cancellationToken);
@@ -509,7 +537,7 @@ namespace G1.Identity.ContractTests
                 unavailableHost.App.Services,
                 time,
                 cancellationToken);
-            var unavailableUri = RequestUriPrefix + unavailableFixture.TokenId;
+            var unavailableUri = RequestUriPrefix + unavailableFixture.ReferenceId;
             var unavailableFlow = await unavailableHost.BindAsync(unavailableUri, cancellationToken);
             using var unavailableRender = await RenderSelectorAsync(
                 unavailableHost,
@@ -549,7 +577,7 @@ namespace G1.Identity.ContractTests
                 time,
                 cancellationToken,
                 registeredRedirectUri: RegisteredRedirectUri);
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
             var flowCookie = await host.BindAsync(requestUri, cancellationToken, RegisteredRedirectUri);
 
             var applicationId = await fixture.Tokens.GetApplicationIdAsync(fixture.Token, cancellationToken);
@@ -582,7 +610,7 @@ namespace G1.Identity.ContractTests
                 time,
                 cancellationToken,
                 registeredRedirectUri: selectorOrigin + @"/callback");
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
             var flowCookie = await host.BindAsync(requestUri, cancellationToken, selectorOrigin + @"/callback");
 
             using var rendered = await RenderSelectorAsync(host, requestUri, flowCookie, cancellationToken);
@@ -604,7 +632,7 @@ namespace G1.Identity.ContractTests
                 cancellationToken,
                 registeredRedirectUri: RegisteredRedirectUri,
                 claimedRedirectUri: @"https://evil.example/callback");
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
             var flowCookie = await host.BindAsync(
                 requestUri,
                 cancellationToken,
@@ -630,12 +658,12 @@ namespace G1.Identity.ContractTests
                 time,
                 cancellationToken,
                 registeredRedirectUri: RegisteredRedirectUri);
-            var requestUri = RequestUriPrefix + fixture.TokenId;
+            var requestUri = RequestUriPrefix + fixture.ReferenceId;
             var flowCookie = await host.BindAsync(requestUri, cancellationToken, RegisteredRedirectUri);
 
             // Aunque el contexto esté vinculado a un redirect_uri cruzado válido, un 503 no
             // debe heredar la excepción de form-action porque no se ha renderizado el formulario.
-            var indexPath = Path.Combine(AppContext.BaseDirectory, @"wwwroot", @"selector", @"index.html");
+            var indexPath = host.SelectorIndexPath;
             if (string.Equals(indexState, @"missing", StringComparison.Ordinal))
             {
                 File.Delete(indexPath);
@@ -658,17 +686,45 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
+        public async Task SelectorAssetsAreIsolatedBetweenConcurrentHosts()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
+            await using var firstHost = await SelectorHost.CreateAsync(@"Testing", time, cancellationToken);
+            await using var secondHost = await SelectorHost.CreateAsync(@"Testing", time, cancellationToken);
+
+            File.Delete(firstHost.SelectorIndexPath);
+
+            var firstFixture = await TokenFixture.CreateAsync(firstHost.App.Services, time, cancellationToken);
+            var firstRequestUri = RequestUriPrefix + firstFixture.ReferenceId;
+            var firstCookie = await firstHost.BindAsync(firstRequestUri, cancellationToken);
+            using var firstResponse = await RenderSelectorAsync(firstHost, firstRequestUri, firstCookie, cancellationToken);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, firstResponse.StatusCode);
+
+            var secondFixture = await TokenFixture.CreateAsync(secondHost.App.Services, time, cancellationToken);
+            var secondRequestUri = RequestUriPrefix + secondFixture.ReferenceId;
+            var secondCookie = await secondHost.BindAsync(secondRequestUri, cancellationToken);
+            using var secondResponse = await RenderSelectorAsync(secondHost, secondRequestUri, secondCookie, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, secondResponse.StatusCode);
+            Assert.Contains(
+                Constants.Selector.AntiforgeryAttribute,
+                await secondResponse.Content.ReadAsStringAsync(cancellationToken),
+                StringComparison.Ordinal);
+        }
+
+        [Fact]
         public async Task SelectorAndAssetsAreNotPublishedInProduction()
         {
             var cancellationToken = TestContext.Current.CancellationToken;
             var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
             await using var host = await SelectorHost.CreateAsync(@"Production", time, cancellationToken);
+            var assetPath = SelectorTestAssets.GetJavaScriptAssetPath();
 
             foreach (var path in new[]
                      {
-                         Constants.Paths.Selector,
-                         $"{Constants.Paths.Selector}?clientId=x&requestUri=y",
-                         $"{Constants.Paths.SelectorAssets}/assets/probe.js",
+                          Constants.Paths.Selector,
+                          $"{Constants.Paths.Selector}?clientId=x&requestUri=y",
+                          $"{Constants.Paths.SelectorAssets}/{assetPath}",
                      })
             {
                 using var response = await host.Client.GetAsync(path, cancellationToken);
@@ -682,13 +738,14 @@ namespace G1.Identity.ContractTests
             var cancellationToken = TestContext.Current.CancellationToken;
             var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
             await using var host = await SelectorHost.CreateAsync(@"Testing", time, cancellationToken);
+            var assetPath = SelectorTestAssets.GetJavaScriptAssetPath();
+            Assert.True(File.Exists(Path.Combine(host.SelectorRootPath, assetPath)));
 
             using var response = await host.Client.GetAsync(
-                $"{Constants.Paths.SelectorAssets}/assets/probe.js",
+                $"{Constants.Paths.SelectorAssets}/{assetPath}",
                 cancellationToken);
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            Assert.Equal(@"console.log('probe');", await response.Content.ReadAsStringAsync(cancellationToken));
             Assert.Equal(
                 Constants.SecurityHeaders.SelectorContentSecurityPolicy,
                 Assert.Single(response.Headers.GetValues(Constants.Headers.ContentSecurityPolicy)));
@@ -736,6 +793,41 @@ namespace G1.Identity.ContractTests
                 $"{Constants.Paths.Selector}?clientId={ClientId}&requestUri={Uri.EscapeDataString(requestUri)}");
             get.Headers.Add(@"Cookie", cookies);
             return await host.Client.SendAsync(get, cancellationToken);
+        }
+
+        private static async Task<(string Cookies, string RequestUri, string ResponseBody)> CompleteSelectionAsync(
+            SelectorHost host,
+            TokenFixture fixture,
+            string personaKey,
+            CancellationToken cancellationToken,
+            string? cookies = null)
+        {
+            var token = await fixture.CreateTokenAsync(cancellationToken);
+            var requestUri = RequestUriPrefix + token.ReferenceId;
+            var flowCookie = await host.BindAsync(requestUri, cancellationToken);
+            var browserCookies = string.IsNullOrWhiteSpace(cookies)
+                ? flowCookie
+                : MergeCookies(cookies, new[] { flowCookie });
+            using var rendered = await RenderSelectorAsync(host, requestUri, browserCookies, cancellationToken);
+            var html = await rendered.Content.ReadAsStringAsync(cancellationToken);
+            var antiforgery = Regex.Match(html, $"{Constants.Selector.AntiforgeryAttribute}=\"([^\"]+)\"");
+            Assert.True(antiforgery.Success);
+            if (rendered.Headers.TryGetValues(@"Set-Cookie", out var renderedCookies))
+            {
+                browserCookies = MergeCookies(browserCookies, renderedCookies);
+            }
+            using var post = CreateSelectionPost(requestUri, personaKey);
+            post.Headers.Add(@"Cookie", browserCookies);
+            post.Headers.Add(Constants.Headers.AntiforgeryToken, antiforgery.Groups[1].Value);
+            using var selected = await host.Client.SendAsync(post, cancellationToken);
+            Assert.Equal(HttpStatusCode.SeeOther, selected.StatusCode);
+            var selectedCookies = selected.Headers.TryGetValues(@"Set-Cookie", out var setCookies)
+                ? MergeCookies(browserCookies, setCookies)
+                : browserCookies;
+            return (
+                selectedCookies,
+                requestUri,
+                await selected.Content.ReadAsStringAsync(cancellationToken));
         }
 
         private static async Task AssertAccessibleError(
@@ -815,13 +907,14 @@ namespace G1.Identity.ContractTests
         {
             public ValueTask<ClaimsPrincipal?> ValidateAsync(string personaKey, CancellationToken cancellationToken)
             {
-                if (!string.Equals(personaKey, @"persona-activa", StringComparison.Ordinal))
+                if (!string.Equals(personaKey, @"persona-activa", StringComparison.Ordinal)
+                    && !string.Equals(personaKey, @"persona-alternativa", StringComparison.Ordinal))
                 {
                     return ValueTask.FromResult<ClaimsPrincipal?>(null);
                 }
 
                 var identity = new ClaimsIdentity(
-                    new[] { new Claim(OpenIddictConstants.Claims.Subject, @"persona-activa") },
+                    new[] { new Claim(OpenIddictConstants.Claims.Subject, personaKey) },
                     @"MockPersona");
                 return ValueTask.FromResult<ClaimsPrincipal?>(new ClaimsPrincipal(identity));
             }
@@ -836,14 +929,20 @@ namespace G1.Identity.ContractTests
                 IOpenIddictApplicationManager applications,
                 IOpenIddictTokenManager tokens,
                 IAuthorizationContextValidator validator,
+                TimeProvider time,
+                string applicationId,
                 string tokenId,
-                object token)
+                object token,
+                string referenceId)
             {
                 Applications = applications;
                 Tokens = tokens;
                 Validator = validator;
+                Time = time;
+                ApplicationId = applicationId;
                 TokenId = tokenId;
                 Token = token;
+                ReferenceId = referenceId;
             }
 
             internal IOpenIddictApplicationManager Applications { get; }
@@ -852,9 +951,15 @@ namespace G1.Identity.ContractTests
 
             internal IAuthorizationContextValidator Validator { get; }
 
+            internal TimeProvider Time { get; }
+
+            internal string ApplicationId { get; }
+
             internal string TokenId { get; }
 
             internal object Token { get; }
+
+            internal string ReferenceId { get; }
 
             internal static async Task<TokenFixture> CreateAsync(
                 TimeProvider time,
@@ -903,42 +1008,52 @@ namespace G1.Identity.ContractTests
                 var application = await applications.CreateAsync(descriptor, cancellationToken);
                 var applicationId = await applications.GetIdAsync(application, cancellationToken);
 
-                var token = await CreateTokenAsync(
+                var created = await CreateTokenAsync(
                     tokens,
                     applicationId!,
                     time,
                     cancellationToken,
                     claimedRedirectUri ?? registeredRedirectUri ?? RegisteredRedirectUri);
-                var tokenId = await tokens.GetIdAsync(token, cancellationToken);
+                var tokenId = await tokens.GetIdAsync(created.Token, cancellationToken);
+                Assert.NotNull(await tokens.FindByReferenceIdAsync(created.ReferenceId, cancellationToken));
 
                 var fixture = new TokenFixture(
                     applications,
                     tokens,
                     scoped.GetRequiredService<IAuthorizationContextValidator>(),
+                    time,
+                    applicationId!,
                     tokenId!,
-                    token);
+                    created.Token,
+                    created.ReferenceId);
                 fixture._scope = scope;
                 return fixture;
             }
 
-            internal static ValueTask<object> CreateTokenAsync(
+            internal ValueTask<(object Token, string ReferenceId)> CreateTokenAsync(CancellationToken cancellationToken) =>
+                CreateTokenAsync(Tokens, ApplicationId, Time, cancellationToken);
+
+            internal static async ValueTask<(object Token, string ReferenceId)> CreateTokenAsync(
                 IOpenIddictTokenManager tokens,
                 string applicationId,
                 TimeProvider time,
                 CancellationToken cancellationToken,
                 string? redirectUri = null)
             {
-                return tokens.CreateAsync(
+                var referenceId = Guid.NewGuid().ToString("N");
+                var token = await tokens.CreateAsync(
                     new OpenIddictTokenDescriptor
                     {
                         ApplicationId = applicationId,
                         ExpirationDate = time.GetUtcNow().Add(Constants.Selector.TokenLifetime),
                         Payload = CreateRequestTokenPayload(redirectUri ?? RegisteredRedirectUri),
                         Status = OpenIddictConstants.Statuses.Valid,
+                        ReferenceId = referenceId,
                         Subject = @"usuario-prueba",
                         Type = OpenIddictConstants.TokenTypeIdentifiers.Private.RequestToken,
                     },
                     cancellationToken);
+                return (token, referenceId);
             }
 
             public async ValueTask DisposeAsync()
@@ -954,17 +1069,27 @@ namespace G1.Identity.ContractTests
         private sealed class SelectorHost : IAsyncDisposable
         {
             private readonly WebApplication _app;
+            private readonly string _contentRoot;
 
-            private SelectorHost(WebApplication app, HttpClient client, CancellationToken cancellationToken)
+            private SelectorHost(
+                WebApplication app,
+                HttpClient client,
+                string contentRoot,
+                CancellationToken cancellationToken)
             {
                 _app = app;
                 Client = client;
+                _contentRoot = contentRoot;
                 CancellationToken = cancellationToken;
             }
 
             internal WebApplication App => _app;
 
             internal HttpClient Client { get; }
+
+            internal string SelectorIndexPath => Path.Combine(_contentRoot, @"wwwroot", @"selector", @"index.html");
+
+            internal string SelectorRootPath => Path.Combine(_contentRoot, @"wwwroot", @"selector");
 
             private CancellationToken CancellationToken { get; }
 
@@ -988,32 +1113,42 @@ namespace G1.Identity.ContractTests
                 return GetCookieHeader(context.Response.Headers.SetCookie.ToString());
             }
 
+            internal async Task<string> GetBrowserIdAsync(string cookies, CancellationToken cancellationToken)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, @"/browser-id");
+                request.Headers.Add(@"Cookie", cookies);
+                using var response = await Client.SendAsync(request, cancellationToken);
+                response.EnsureSuccessStatusCode();
+                return await response.Content.ReadAsStringAsync(cancellationToken);
+            }
+
+            internal async Task<string?> GetBrowserIdClaimAsync(string cookies, CancellationToken cancellationToken)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, @"/browser-id-claim");
+                request.Headers.Add(@"Cookie", cookies);
+                using var response = await Client.SendAsync(request, cancellationToken);
+                response.EnsureSuccessStatusCode();
+                var value = await response.Content.ReadAsStringAsync(cancellationToken);
+                return string.IsNullOrEmpty(value) ? null : value;
+            }
+
             internal static async Task<SelectorHost> CreateAsync(
                 string environment,
                 MutableTimeProvider time,
                 CancellationToken cancellationToken,
                 bool registerPersonaValidator = true)
             {
-                var root = AppContext.BaseDirectory;
-                var selectorRoot = Path.Combine(root, @"wwwroot", @"selector");
-                Directory.CreateDirectory(Path.Combine(selectorRoot, @"assets"));
-                await File.WriteAllTextAsync(
-                    Path.Combine(selectorRoot, @"index.html"),
-                    @"<!doctype html><html><head><title>Selector</title></head><body><div id=""root""></div><script type=""module"" src=""./assets/index.js""></script></body></html>",
-                    cancellationToken);
-                await File.WriteAllTextAsync(
-                    Path.Combine(selectorRoot, @"assets", @"probe.js"),
-                    @"console.log('probe');",
-                    cancellationToken);
+                var root = SelectorTestAssets.CreateContentRoot();
 
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
                 {
                     Args = [],
                     ContentRootPath = root,
+                    WebRootPath = Path.Combine(root, @"wwwroot"),
                     EnvironmentName = environment,
                 });
                 builder.Configuration.AddJsonFile(
-                    Path.Combine(root, @"appsettings.mock.json"),
+                    Path.Combine(AppContext.BaseDirectory, @"appsettings.mock.json"),
                     optional: false);
                 builder.WebHost.UseUrls(@"http://127.0.0.1:0");
                 builder.Configure();
@@ -1030,7 +1165,19 @@ namespace G1.Identity.ContractTests
                     options => options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest);
 
                 var app = builder.Build();
-                app.UseMiddlewares().UseRegisterEndpointDefinitions();
+                (await app.UseMiddlewaresAsync(cancellationToken)).UseRegisterEndpointDefinitions();
+                app.MapGet(@"/browser-id", async context =>
+                {
+                    var authentication = await context.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                    string? browserId = null;
+                    authentication.Properties?.Items.TryGetValue(@"browser_id", out browserId);
+                    await context.Response.WriteAsync(browserId ?? string.Empty);
+                });
+                app.MapGet(@"/browser-id-claim", async context =>
+                {
+                    var authentication = await context.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                    await context.Response.WriteAsync(authentication.Principal?.FindFirst(@"browser_id")?.Value ?? string.Empty);
+                });
                 await app.StartAsync(cancellationToken);
 
                 var handler = new HttpClientHandler
@@ -1042,14 +1189,24 @@ namespace G1.Identity.ContractTests
                 {
                     BaseAddress = new Uri(app.Urls.Single()),
                 };
-                return new SelectorHost(app, client, cancellationToken);
+                return new SelectorHost(app, client, root, cancellationToken);
             }
 
             public async ValueTask DisposeAsync()
             {
                 Client.Dispose();
-                await _app.StopAsync(CancellationToken);
-                await _app.DisposeAsync();
+                try
+                {
+                    await _app.StopAsync(CancellationToken);
+                    await _app.DisposeAsync();
+                }
+                finally
+                {
+                    if (Directory.Exists(_contentRoot))
+                    {
+                        Directory.Delete(_contentRoot, recursive: true);
+                    }
+                }
             }
         }
     }
