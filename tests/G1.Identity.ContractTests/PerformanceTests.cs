@@ -56,7 +56,7 @@ namespace G1.Identity.ContractTests
             {
                 if (authenticated.StatusCode == HttpStatusCode.NotFound)
                 {
-                    Assert.Skip("T061 bloqueada: GET /api/v1/identity/me devolvió HTTP 404. No se tomaron muestras.");
+                    Assert.Fail("T061 bloqueada: GET /api/v1/identity/me devolvió HTTP 404 con G1_ME_ORIGIN configurado. No se tomaron muestras.");
                 }
 
                 await ContractResponseAssertions.MatchesAsync(authenticated, MePath, "get", HttpStatusCode.OK, cancellationToken);

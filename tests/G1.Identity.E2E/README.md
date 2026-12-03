@@ -60,8 +60,7 @@ de sesiones. El caso `503` por ausencia del validador se cubre en
 
 `HostedSelectorErrorDocumentIsAccessible` prueba Kestrel en `Testing` sin
 interceptar sus respuestas. `SelectorHostFixture` arranca el backend
-referenciado por el proyecto E2E; para reproducir la validación, compila
-las pruebas DEV5 contra el backend DEV1 `9e31285` (PR #19). La CI habitual
+referenciado por el proyecto E2E; usa el de la rama actual. La CI habitual
 no habilita estos tres casos. Con el build Release preparado:
 
 ```powershell
@@ -85,12 +84,48 @@ axe-core, exige un cuerpo `text/html` no vacío con `lang="es"`, título,
 El arnés carga axe sin desactivar la CSP y exige cero infracciones de WCAG
 2.1 AA y que la regla de contraste pase.
 
-Con `14636b3` y DEV1 `9e31285`, los tres casos llegaron al HTML esperado, pero
-Playwright rechazó `RegexOptions.CultureInvariant` en la aserción del mensaje.
-Tras corregir esa aserción y alinearla con las instrucciones de DEV1,
-Chromium registró **3 aprobadas, 0 fallidas, 0 omitidas**. Queda pendiente
-verificar con NVDA el título, la región principal, el `h1` y el mensaje de
-las tres páginas. La comprobación previa con NVDA cubrió el selector.
+El 3 de diciembre de 2026, Chromium registró **3 aprobadas, 0 fallidas,
+0 omitidas**. Consulta la [regresión Release](../../docs/g1/validacion-dev5.md#regresión-release).
+
+### Lectura manual con NVDA (Windows)
+
+1. Inicia NVDA en una sesión de escritorio y, si vas a transcribir los
+   anuncios, abre el Visualizador de voz de NVDA.
+2. Desde la raíz, con el build Release y Chromium instalados (no uses
+   `playwright install --only-shell`), ejecuta:
+
+   ```powershell
+   $env:G1_RUN_SELECTOR_E2E = '1'
+   $env:G1_RUN_SELECTOR_ERROR_A11Y = '1'
+   $env:G1_PAUSE_SELECTOR_ERROR_A11Y = '1'
+   $env:PWDEBUG = '1'
+   try {
+       dotnet test --project tests/G1.Identity.E2E/G1.Identity.E2E.csproj -c Release --no-build `
+         --filter-method '*HostedSelectorErrorDocumentIsAccessible'
+   } finally {
+       Remove-Item Env:G1_PAUSE_SELECTOR_ERROR_A11Y, Env:PWDEBUG -ErrorAction SilentlyContinue
+   }
+   ```
+
+3. El arnés realiza la navegación de la tabla y deja abierto cada documento
+   HTTP real. Cambia a la ventana de Chromium (el Inspector queda aparte).
+   En modo exploración, usa `NVDA+T` para el título; `Ctrl+Inicio` y `D` para
+   localizar la región principal; vuelve al inicio y usa `1` para el
+   encabezado de nivel 1. Lee el mensaje desde el encabezado con `Flecha abajo`
+   y comprueba el orden y el foco con `Tab` si hay controles. En `403` no
+   recargues: la página es la respuesta a un POST.
+4. Anota fecha, HEAD, versión de NVDA y Chromium, estado HTTP, anuncios y
+   observaciones de teclado. Pulsa **Resume** en el Inspector para pasar al
+   siguiente caso. El resultado automatizado y el registro NVDA son
+   evidencias distintas.
+
+| HTTP | Evidencia manual que debe registrarse | Estado |
+| --- | --- | --- |
+| `400` | Título, región principal, `h1`, indicación de reiniciar el acceso y foco | Pendiente |
+| `403` | Título, región principal, `h1`, indicación de elegir otra persona y foco | Pendiente |
+| `503` | Título, región principal, `h1`, indicación de reintentar más tarde y foco | Pendiente |
+
+La comprobación exploratoria previa con NVDA cubrió solo el selector.
 
 ## Flujo OAuth con proveedor externo (T053/T070)
 
@@ -125,14 +160,14 @@ dotnet tests/G1.Identity.E2E/bin/Release/net10.0/G1.Identity.E2E.dll `
 ```
 
 Usa como `G1_ME_ORIGIN` el origen HTTPS de loopback del host que monta `/me`,
-sin ruta, query ni fragmento; puede coincidir con el proveedor si ese host
-también sirve la API. Repite el comando con cada método de la tabla y un
-proveedor recién arrancado. Cada caso
-abre un contexto de Chromium distinto, pero el límite del proveedor es
-compartido: 5 peticiones de autorización y 10 de token por minuto. Un `429` no
-equivale a `invalid_grant`. Sin `G1_OIDC_ORIGIN`, se omiten los cuatro flujos
-OAuth; sin `G1_ME_ORIGIN`, se omite además el caso de `/me`. Los tokens quedan
-en memoria del arnés de prueba.
+sin ruta, query, fragmento ni userinfo; puede coincidir con el proveedor si ese
+host también sirve la API. Repite el comando con cada método de la tabla y un
+proveedor recién arrancado. Cada caso abre un contexto de Chromium distinto,
+pero el límite del proveedor es compartido: 5 peticiones de autorización y
+10 de token por minuto. Un `429` no
+equivale a `invalid_grant`. Sin `G1_RUN_SELECTOR_E2E=1` o sin `G1_OIDC_ORIGIN` se
+omiten los cinco casos. Si solo falta `G1_ME_ORIGIN`, se omite el caso de
+`/me`. Los tokens quedan en memoria del arnés de prueba.
 
 | Método | Resultado en la composición temporal o criterio del caso |
 | --- | --- |

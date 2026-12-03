@@ -122,7 +122,7 @@ namespace G1.Identity.E2E
         }
 
         /// <summary>
-        /// Activa por separado la integración del HTML de error pendiente de DEV1.
+        /// Activa por separado las pruebas del HTML de error del host.
         /// </summary>
         public static bool HostedErrorAccessibilityIsEnabled =>
             SelectorBrowserFixture.IsEnabled && Environment.GetEnvironmentVariable("G1_RUN_SELECTOR_ERROR_A11Y") == "1";
@@ -131,7 +131,7 @@ namespace G1.Identity.E2E
         /// Comprueba los documentos de error reales y exige contenido accesible antes de auditarlo con axe-core.
         /// </summary>
         [Theory(SkipType = typeof(AccessibilitySpecs), SkipUnless = nameof(HostedErrorAccessibilityIsEnabled),
-            Skip = "Pendiente del HTML de error de DEV1. Para verificarlo localmente, establece G1_RUN_SELECTOR_E2E=1 y G1_RUN_SELECTOR_ERROR_A11Y=1.")]
+            Skip = "Para comprobar el HTML de error del host, establece G1_RUN_SELECTOR_E2E=1 y G1_RUN_SELECTOR_ERROR_A11Y=1.")]
         [InlineData(400)]
         [InlineData(403)]
         [InlineData(503)]
@@ -194,6 +194,11 @@ namespace G1.Identity.E2E
             Assert.True(await page.EvaluateAsync<bool>("() => typeof window.axe !== 'undefined'"),
                 "El arnés no pudo cargar axe en el documento del host.");
             await AssertWcagAsync(page, $"error HTTP {expectedStatus} del selector alojado");
+            if (Environment.GetEnvironmentVariable("G1_PAUSE_SELECTOR_ERROR_A11Y") == "1")
+            {
+                // Mantiene la respuesta real abierta para que la lea una persona con NVDA.
+                await page.PauseAsync();
+            }
         }
 
         private static async Task AssertHostedErrorHeadersAsync(IResponse response)

@@ -139,10 +139,11 @@ con el proveedor OIDC integrado sigue pendiente.
 
 La [prueba con el proveedor de DEV2][e2e] recorrió en Chromium la autorización
 cacheada, el POST nativo, el callback y el canje PKCE S256 (`200`). El
-proveedor y el callback compartían `https://localhost:3000` en ese entorno
-temporal. Con el proveedor en el puerto `7180` y el callback en el `3000`,
-Chromium bloqueó la navegación al callback por la política del selector
-(`form-action 'self'`).
+proveedor y el callback compartían `https://localhost:3000` en el primer
+entorno temporal. Con el proveedor en el puerto `7180` y el callback en el
+`3000`, esa primera composición bloqueó la navegación por la política
+`form-action 'self'`. La composición temporal posterior pasó también entre
+orígenes al autorizar el destino de retorno validado.
 
 En la ejecución E2E registrada en la [validación de fase A][validacion]
 (1 de diciembre de 2026), el host temporal de DEV2 devolvió `404` con un

@@ -172,11 +172,6 @@ namespace G1.Identity.E2E
             await using var apiContext = await browser.NewContextAsync(ignoreHttpsErrors: true);
             var api = apiContext.APIRequest;
             var meUrl = new Uri(meOrigin, MePath).AbsoluteUri;
-            var headers = new Dictionary<string, string>
-            {
-                ["Authorization"] = $"Bearer {issued.AccessToken}",
-            };
-
             var anonymous = await api.GetAsync(meUrl, new() { MaxRedirects = 0 });
             Assert.True(anonymous.Status != 404,
                 $"GET {MePath} devolvió 404; el host de G1_ME_ORIGIN no monta el endpoint.");
@@ -185,7 +180,7 @@ namespace G1.Identity.E2E
             var anonymousProblem = Assert.NotNull(await anonymous.JsonAsync());
             Assert.Equal("identity.session.required", anonymousProblem.GetProperty("code").GetString());
 
-            var authenticated = await api.GetAsync(meUrl, new() { Headers = headers, MaxRedirects = 0 });
+            var authenticated = await SendBearerAsync(apiContext, meUrl, "GET", issued.AccessToken);
             Assert.True(authenticated.Status != 404,
                 $"GET {MePath} devolvió 404; el host de G1_ME_ORIGIN no monta el endpoint.");
             Assert.Equal(200, authenticated.Status);
@@ -199,11 +194,11 @@ namespace G1.Identity.E2E
             Assert.True(expiresAt > authenticatedAt,
                 "expiresAt debe ser posterior a authenticatedAt.");
 
-            var logout = await api.PostAsync(new Uri(meOrigin, LogoutPath).AbsoluteUri,
-                new() { Headers = headers, MaxRedirects = 0 });
+            var logout = await SendBearerAsync(apiContext, new Uri(meOrigin, LogoutPath).AbsoluteUri,
+                "POST", issued.AccessToken);
             Assert.Equal(204, logout.Status);
 
-            var revoked = await api.GetAsync(meUrl, new() { Headers = headers, MaxRedirects = 0 });
+            var revoked = await SendBearerAsync(apiContext, meUrl, "GET", issued.AccessToken);
             Assert.Equal(401, revoked.Status);
             AssertNoStore(revoked);
             var revokedProblem = Assert.NotNull(await revoked.JsonAsync());
@@ -223,11 +218,16 @@ namespace G1.Identity.E2E
 
         private static Uri GetMeOrigin()
         {
-            var origin = new Uri(Environment.GetEnvironmentVariable(MeOriginVariable)!, UriKind.Absolute);
-            Assert.True(origin.IsLoopback && origin.Scheme == "https" && origin.AbsolutePath == "/"
-                && origin.Query.Length == 0 && origin.Fragment.Length == 0 && origin.UserInfo.Length == 0,
-                "G1_ME_ORIGIN debe ser un origen HTTPS de loopback.");
-            return origin;
+            const string scheme = "https://";
+            var value = Environment.GetEnvironmentVariable(MeOriginVariable)!.Trim();
+            // Comprueba la entrada antes de que Uri normalice una ruta como /a/.. a /.
+            Assert.True(value.StartsWith(scheme, StringComparison.OrdinalIgnoreCase)
+                && value[scheme.Length..].TrimEnd('/').IndexOfAny(['/', '\\', '?', '#', '@']) < 0
+                && !value.EndsWith("//", StringComparison.Ordinal),
+                "G1_ME_ORIGIN debe ser un origen HTTPS de loopback sin ruta, query, fragmento ni userinfo.");
+            Assert.True(Uri.TryCreate(value, UriKind.Absolute, out var origin) && origin.IsLoopback,
+                "G1_ME_ORIGIN debe ser un origen HTTPS de loopback válido.");
+            return origin!;
         }
 
         private static void AssertNoStore(IAPIResponse response)
@@ -235,6 +235,27 @@ namespace G1.Identity.E2E
             Assert.True(response.Headers.TryGetValue("cache-control", out var value),
                 "Falta Cache-Control en la respuesta.");
             Assert.Equal("no-store", value);
+        }
+
+        private static async Task<IAPIResponse> SendBearerAsync(
+            IBrowserContext context, string url, string method, string accessToken)
+        {
+            // Una respuesta anterior podría haber enviado Set-Cookie.
+            await context.ClearCookiesAsync();
+            try
+            {
+                return await context.APIRequest.FetchAsync(url, new()
+                {
+                    Method = method,
+                    Headers = new Dictionary<string, string> { ["Authorization"] = $"Bearer {accessToken}" },
+                    MaxRedirects = 0,
+                });
+            }
+            catch (PlaywrightException)
+            {
+                // El registro de llamada de Playwright puede incluir las cabeceras enviadas.
+                throw new InvalidOperationException($"Falló la petición {method} {url} al host de G1_ME_ORIGIN.");
+            }
         }
 
         private static async Task<(IFormData Grant, string AccessToken, string RefreshToken, string IdToken)> SignInAsync(
