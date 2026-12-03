@@ -14,17 +14,27 @@ namespace G1.Identity.E2E
     public sealed class AuthorizationFlowSpecs(SelectorBrowserFixture browser)
     {
         private const string OriginVariable = "G1_OIDC_ORIGIN";
+        private const string MeOriginVariable = "G1_ME_ORIGIN";
+        private const string MePath = "/api/v1/identity/me";
+        private const string LogoutPath = "/api/v1/identity/logout";
         private const string ClientId = "cli_mock_spa";
         private const string Callback = "https://localhost:3000/callback";
         private const string PostLogoutRedirect = "https://localhost:3000/";
         private const string SessionCookie = "__Host-g1.session";
         private const string EnableInstructions = "Arranca el proveedor OAuth real y configura G1_OIDC_ORIGIN y G1_RUN_SELECTOR_E2E=1.";
+        private const string MeEnableInstructions = "Arranca el proveedor OAuth real y el host con /me, y configura G1_OIDC_ORIGIN, G1_ME_ORIGIN y G1_RUN_SELECTOR_E2E=1.";
 
         /// <summary>
         /// Indica si se ha solicitado una prueba con el proveedor externo de desarrollo.
         /// </summary>
         public static bool IsEnabled =>
             SelectorBrowserFixture.IsEnabled && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(OriginVariable));
+
+        /// <summary>
+        /// Indica si además hay un host configurado que monta <c>/me</c> y comparte el almacén de sesiones.
+        /// </summary>
+        public static bool IsMeEnabled =>
+            IsEnabled && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(MeOriginVariable));
 
         /// <summary>
         /// Completa la navegación y canjea el código desde el arnés del cliente.
@@ -143,6 +153,65 @@ namespace G1.Identity.E2E
             await AssertEmptyBrowserStorageAsync(page);
         }
 
+        /// <summary>
+        /// Comprueba con un access token real que <c>/me</c> devuelve la identidad y la sesión,
+        /// y que el logout de la API invalida esa sesión para el mismo token.
+        /// </summary>
+        [Fact(SkipType = typeof(AuthorizationFlowSpecs), SkipUnless = nameof(IsMeEnabled),
+            Skip = MeEnableInstructions)]
+        public async Task HostedSelectorAccessTokenReadsCurrentIdentityAndRejectsRevokedSession()
+        {
+            var origin = GetOrigin();
+            var meOrigin = GetMeOrigin();
+            await using var context = await browser.NewContextAsync(ignoreHttpsErrors: true);
+            var page = await context.NewPageAsync();
+            var issued = await SignInAsync(context, page, origin);
+            await AssertEmptyBrowserStorageAsync(page);
+
+            // Contexto sin cookies: garantiza que /me y el logout usan solo el Bearer.
+            await using var apiContext = await browser.NewContextAsync(ignoreHttpsErrors: true);
+            var api = apiContext.APIRequest;
+            var meUrl = new Uri(meOrigin, MePath).AbsoluteUri;
+            var headers = new Dictionary<string, string>
+            {
+                ["Authorization"] = $"Bearer {issued.AccessToken}",
+            };
+
+            var anonymous = await api.GetAsync(meUrl, new() { MaxRedirects = 0 });
+            Assert.True(anonymous.Status != 404,
+                $"GET {MePath} devolvió 404; el host de G1_ME_ORIGIN no monta el endpoint.");
+            Assert.Equal(401, anonymous.Status);
+            AssertNoStore(anonymous);
+            var anonymousProblem = Assert.NotNull(await anonymous.JsonAsync());
+            Assert.Equal("identity.session.required", anonymousProblem.GetProperty("code").GetString());
+
+            var authenticated = await api.GetAsync(meUrl, new() { Headers = headers, MaxRedirects = 0 });
+            Assert.True(authenticated.Status != 404,
+                $"GET {MePath} devolvió 404; el host de G1_ME_ORIGIN no monta el endpoint.");
+            Assert.Equal(200, authenticated.Status);
+            AssertNoStore(authenticated);
+            var identity = Assert.NotNull(await authenticated.JsonAsync());
+            Assert.Equal("usr_coach_ana", identity.GetProperty("userId").GetString());
+            var sessionId = identity.GetProperty("sessionId").GetString();
+            Assert.StartsWith("ses_", sessionId);
+            var authenticatedAt = identity.GetProperty("authenticatedAt").GetDateTimeOffset();
+            var expiresAt = identity.GetProperty("expiresAt").GetDateTimeOffset();
+            Assert.True(expiresAt > authenticatedAt,
+                "expiresAt debe ser posterior a authenticatedAt.");
+
+            var logout = await api.PostAsync(new Uri(meOrigin, LogoutPath).AbsoluteUri,
+                new() { Headers = headers, MaxRedirects = 0 });
+            Assert.Equal(204, logout.Status);
+
+            var revoked = await api.GetAsync(meUrl, new() { Headers = headers, MaxRedirects = 0 });
+            Assert.Equal(401, revoked.Status);
+            AssertNoStore(revoked);
+            var revokedProblem = Assert.NotNull(await revoked.JsonAsync());
+            Assert.Equal("identity.session.invalid", revokedProblem.GetProperty("code").GetString());
+
+            await AssertEmptyBrowserStorageAsync(page);
+        }
+
         private static Uri GetOrigin()
         {
             var origin = new Uri(Environment.GetEnvironmentVariable(OriginVariable)!, UriKind.Absolute);
@@ -152,7 +221,23 @@ namespace G1.Identity.E2E
             return origin;
         }
 
-        private static async Task<(IFormData Grant, string RefreshToken, string IdToken)> SignInAsync(
+        private static Uri GetMeOrigin()
+        {
+            var origin = new Uri(Environment.GetEnvironmentVariable(MeOriginVariable)!, UriKind.Absolute);
+            Assert.True(origin.IsLoopback && origin.Scheme == "https" && origin.AbsolutePath == "/"
+                && origin.Query.Length == 0 && origin.Fragment.Length == 0 && origin.UserInfo.Length == 0,
+                "G1_ME_ORIGIN debe ser un origen HTTPS de loopback.");
+            return origin;
+        }
+
+        private static void AssertNoStore(IAPIResponse response)
+        {
+            Assert.True(response.Headers.TryGetValue("cache-control", out var value),
+                "Falta Cache-Control en la respuesta.");
+            Assert.Equal("no-store", value);
+        }
+
+        private static async Task<(IFormData Grant, string AccessToken, string RefreshToken, string IdToken)> SignInAsync(
             IBrowserContext context, IPage page, Uri origin)
         {
             var state = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(24));
@@ -215,13 +300,14 @@ namespace G1.Identity.E2E
             Assert.Equal(200, exchange.Status);
             var tokens = Assert.NotNull(await exchange.JsonAsync());
             Assert.Equal("Bearer", tokens.GetProperty("token_type").GetString());
-            Assert.False(string.IsNullOrWhiteSpace(tokens.GetProperty("access_token").GetString()));
+            var accessToken = tokens.GetProperty("access_token").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(accessToken));
             var refreshToken = tokens.GetProperty("refresh_token").GetString();
             Assert.False(string.IsNullOrWhiteSpace(refreshToken));
             var idToken = tokens.GetProperty("id_token").GetString();
             Assert.False(string.IsNullOrWhiteSpace(idToken));
             await ValidateIdentityTokenAsync(api, origin, idToken, nonce);
-            return (grant, refreshToken, idToken);
+            return (grant, accessToken!, refreshToken!, idToken!);
         }
 
         private static Task<IAPIResponse> RenewAsync(IAPIRequestContext api, Uri origin, string refreshToken)

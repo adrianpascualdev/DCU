@@ -50,9 +50,11 @@ Si los artefactos de .NET se generan fuera del repositorio, define también
 El arnés termina en la entrega a `/connect/authorize`: no genera una
 autorización OAuth ni simula el destino del `303`. El `Program` actual todavía
 no registra la persistencia ni el listado de personas. El inicio OAuth, PKCE,
-el callback y el canje necesitan la integración de DEV2; `/api/v1/identity/me`
-necesita también su endpoint. El caso `503` por ausencia del validador se
-cubre en `SelectorInfrastructureTests`.
+el callback y el canje necesitan la integración de DEV2. `GET
+/api/v1/identity/me` ya está implementado y cubierto por las pruebas de
+contrato; el recorrido E2E necesita un host que lo monte y comparta el almacén
+de sesiones. El caso `503` por ausencia del validador se cubre en
+`SelectorInfrastructureTests`.
 
 ## Accesibilidad de errores del host (T054)
 
@@ -101,6 +103,11 @@ mapea el listado de DEV3 y registra `cli_mock_spa` con
 el binder publicado por DEV1: conserva la búsqueda por referencia usada por
 DEV2 y guarda el retorno validado. El callback de prueba solo devuelve `200`.
 
+El host de `G1_ME_ORIGIN` debe validar los access tokens del proveedor y
+compartir el almacén de sesiones de G1. El caso de `/me` no simula esa
+integración: si la variable está configurada y el endpoint devuelve `404` o no
+reconoce la sesión, la prueba falla.
+
 Publica `dist` en `wwwroot/selector` de la copia temporal. Para mismo origen,
 sirve proveedor y callback en `https://localhost:3000`. Para orígenes distintos,
 sirve el proveedor en `https://localhost:7180` y el cliente HTTPS por separado
@@ -112,29 +119,39 @@ ejecuta un método por cada arranque nuevo del proveedor:
 dotnet build tests/G1.Identity.E2E/G1.Identity.E2E.csproj -c Release
 $env:G1_RUN_SELECTOR_E2E = '1'
 $env:G1_OIDC_ORIGIN = 'https://localhost:3000'
+$env:G1_ME_ORIGIN = 'https://localhost:7180'
 dotnet tests/G1.Identity.E2E/bin/Release/net10.0/G1.Identity.E2E.dll `
   -method '*HostedSelectorContinuesAuthorizationWithS256WithoutBrowserTokenStorage'
 ```
 
-Repite el comando con cada método de la tabla y un proveedor recién arrancado.
-Cada caso abre un contexto de Chromium distinto, pero el límite del proveedor
-es compartido: 5 peticiones de autorización y 10 de token por minuto. Un
-`429` no equivale a `invalid_grant`. Sin `G1_OIDC_ORIGIN`, se omiten los cuatro
-casos. Los tokens quedan en memoria del arnés de prueba.
+Usa como `G1_ME_ORIGIN` el origen HTTPS de loopback del host que monta `/me`,
+sin ruta, query ni fragmento; puede coincidir con el proveedor si ese host
+también sirve la API. Repite el comando con cada método de la tabla y un
+proveedor recién arrancado. Cada caso
+abre un contexto de Chromium distinto, pero el límite del proveedor es
+compartido: 5 peticiones de autorización y 10 de token por minuto. Un `429` no
+equivale a `invalid_grant`. Sin `G1_OIDC_ORIGIN`, se omiten los cuatro flujos
+OAuth; sin `G1_ME_ORIGIN`, se omite además el caso de `/me`. Los tokens quedan
+en memoria del arnés de prueba.
 
-| Método | Resultado en cada escenario: mismo origen y orígenes distintos |
+| Método | Resultado en la composición temporal o criterio del caso |
 | --- | --- |
 | `HostedSelectorContinuesAuthorizationWithS256WithoutBrowserTokenStorage` | Aprobado: POST del selector, callback, `state`, firma y `nonce` validados con JWKS, canje PKCE S256 `200` y código reutilizado `400 invalid_grant`. Solo cookies del servidor y almacenamiento web vacío. |
 | `RefreshRotationRejectsPreviousToken` | Aprobado: refresh `200` con sucesor distinto y rechazo del anterior `400 invalid_grant`. |
 | `RevocationRejectsActiveRefreshToken` | Aprobado: `POST /connect/revoke` respondió `200` con exactamente cero bytes y el refresh posterior devolvió `400 invalid_grant`. |
 | `LogoutClearsSessionAndRejectsRefreshToken` | Aprobado: `POST /connect/logout` devolvió `302` sin seguir la redirección, con `Location` registrada y `state` intacto. Desapareció la cookie de sesión y el refresh previo devolvió `400 invalid_grant`. |
+| `HostedSelectorAccessTokenReadsCurrentIdentityAndRejectsRevokedSession` | Criterio con `G1_ME_ORIGIN`: `401 identity.session.required` sin credencial, `200` con Bearer (`userId`, `sessionId`, `authenticatedAt`, `expiresAt` y `Cache-Control: no-store`), `204` en el logout de la API y `401 identity.session.invalid` con el mismo token. Sin `G1_ME_ORIGIN`: omitido. |
 
-Resumen automatizado: **4 aprobadas, 0 fallidas, 0 omitidas por escenario**.
+En esa composición, los cuatro flujos OAuth dieron **4 aprobadas, 0 fallidas,
+0 omitidas por escenario**. El quinto caso requiere además `G1_ME_ORIGIN`; sin esa
+variable se omite con motivo explícito y T053 sigue abierta.
+
 En una comprobación exploratoria separada en Chromium, `Tab`, `ArrowDown`,
 `Tab` y `Enter` completaron el selector alojado. El HTML del formulario
 conservó `form-action 'self'` en mismo origen y añadió únicamente
 `https://localhost:3000` entre orígenes. El POST devolvió `303` con
 `form-action 'self'` en ambos casos y Chromium llegó al callback `200`
 sin errores de `form-action`. La misma comprobación obtuvo `404` en
-`/api/v1/identity/me` con Bearer real en ambos escenarios; T053 y T061
+`/api/v1/identity/me` con Bearer real en ambos escenarios; ese resultado es
+histórico del host temporal y no describe el endpoint de la rama. T053 y T061
 siguen pendientes del recorrido completo y de la medición, respectivamente.
