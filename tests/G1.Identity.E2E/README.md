@@ -164,9 +164,9 @@ sin ruta, query, fragmento ni userinfo; puede coincidir con el proveedor si ese
 host también sirve la API. Repite el comando con cada método de la tabla y un
 proveedor recién arrancado. Cada caso abre un contexto de Chromium distinto,
 pero el límite del proveedor es compartido: 5 peticiones de autorización y
-10 de token por minuto. Un `429` no
-equivale a `invalid_grant`. Sin `G1_RUN_SELECTOR_E2E=1` o sin `G1_OIDC_ORIGIN` se
-omiten los cinco casos. Si solo falta `G1_ME_ORIGIN`, se omite el caso de
+10 de token por minuto. Un `429` no equivale a `invalid_grant`. Sin
+`G1_RUN_SELECTOR_E2E=1` o sin `G1_OIDC_ORIGIN` se omiten los casos de
+`AuthorizationFlowSpecs`. Si solo falta `G1_ME_ORIGIN`, se omite el caso de
 `/me`. Los tokens quedan en memoria del arnés de prueba.
 
 | Método | Resultado en la composición temporal o criterio del caso |
@@ -174,12 +174,24 @@ omiten los cinco casos. Si solo falta `G1_ME_ORIGIN`, se omite el caso de
 | `HostedSelectorContinuesAuthorizationWithS256WithoutBrowserTokenStorage` | Aprobado: POST del selector, callback, `state`, firma y `nonce` validados con JWKS, canje PKCE S256 `200` y código reutilizado `400 invalid_grant`. Solo cookies del servidor y almacenamiento web vacío. |
 | `RefreshRotationRejectsPreviousToken` | Aprobado: refresh `200` con sucesor distinto y rechazo del anterior `400 invalid_grant`. |
 | `RevocationRejectsActiveRefreshToken` | Aprobado: `POST /connect/revoke` respondió `200` con exactamente cero bytes y el refresh posterior devolvió `400 invalid_grant`. |
-| `LogoutClearsSessionAndRejectsRefreshToken` | Aprobado: `POST /connect/logout` devolvió `302` sin seguir la redirección, con `Location` registrada y `state` intacto. Desapareció la cookie de sesión y el refresh previo devolvió `400 invalid_grant`. |
+| `LogoutClearsSessionAndRejectsRefreshToken` | Criterio con DEV2 `774c0f4`: el GET muestra el formulario y permite renovar antes de confirmar. El POST sin antiforgery se rechaza; con el contexto real devuelve `204` sin retorno o `302` con `Location` registrada y `state` intacto. Se elimina la cookie de sesión y el refresh activo devuelve `400 invalid_grant`. |
 | `HostedSelectorAccessTokenReadsCurrentIdentityAndRejectsRevokedSession` | Criterio con `G1_ME_ORIGIN`: `401 identity.session.required` sin credencial, `200` con Bearer (`userId`, `sessionId`, `authenticatedAt`, `expiresAt` y `Cache-Control: no-store`), `204` en el logout de la API y `401 identity.session.invalid` con el mismo token. Sin `G1_ME_ORIGIN`: omitido. |
 
-En esa composición, los cuatro flujos OAuth dieron **4 aprobadas, 0 fallidas,
-0 omitidas por escenario**. El quinto caso requiere además `G1_ME_ORIGIN`; sin esa
-variable se omite con motivo explícito y T053 sigue abierta.
+En la composición temporal anterior, los cuatro flujos OAuth dieron
+**4 aprobadas, 0 fallidas, 0 omitidas por escenario**. El resultado histórico
+de logout correspondía al POST directo; no acredita el protocolo de
+confirmación de `774c0f4`. Para ejecutar sus dos variantes en arranques
+separados, sustituye el filtro `-method` del ejemplo por:
+
+```powershell
+-preEnumerateTheories -displayName '*LogoutClearsSessionAndRejectsRefreshToken(redirectAfterLogout: True)'
+-preEnumerateTheories -displayName '*LogoutClearsSessionAndRejectsRefreshToken(redirectAfterLogout: False)'
+```
+
+`True` envía el retorno registrado y verifica `302`; `False` usa la sesión
+del navegador sin URI de retorno y verifica `204`. El caso de `/me` requiere
+además `G1_ME_ORIGIN`; sin esa variable se omite con motivo explícito y T053
+sigue abierta.
 
 En una comprobación exploratoria separada en Chromium, `Tab`, `ArrowDown`,
 `Tab` y `Enter` completaron el selector alojado. El HTML del formulario

@@ -120,36 +120,99 @@ namespace G1.Identity.E2E
         }
 
         /// <summary>
-        /// Cierra por POST una sesión activa y comprueba su redirección, cookie y refresh.
+        /// Confirma el cierre de una sesión y comprueba la respuesta, la cookie y el refresh.
         /// </summary>
-        [Fact(SkipType = typeof(AuthorizationFlowSpecs), SkipUnless = nameof(IsEnabled), Skip = EnableInstructions)]
-        public async Task LogoutClearsSessionAndRejectsRefreshToken()
+        [Theory(SkipType = typeof(AuthorizationFlowSpecs), SkipUnless = nameof(IsEnabled), Skip = EnableInstructions)]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task LogoutClearsSessionAndRejectsRefreshToken(bool redirectAfterLogout)
         {
+            const string oidcLogoutPath = "/connect/logout";
             var origin = GetOrigin();
             await using var context = await browser.NewContextAsync(ignoreHttpsErrors: true);
             var page = await context.NewPageAsync();
             var issued = await SignInAsync(context, page, origin);
+            await AssertEmptyBrowserStorageAsync(page);
             Assert.Contains(await context.CookiesAsync(), cookie => cookie.Name == SessionCookie);
-            var api = context.APIRequest;
-            var state = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(24));
-            var form = api.CreateFormData();
-            form.Set("client_id", ClientId);
-            form.Set("id_token_hint", issued.IdToken);
-            form.Set("post_logout_redirect_uri", PostLogoutRedirect);
-            form.Set("state", state);
+            var sessionId = new JsonWebToken(issued.IdToken).GetClaim("sid").Value;
+            Assert.False(string.IsNullOrWhiteSpace(sessionId));
 
-            var logout = await api.PostAsync(new Uri(origin, "/connect/logout").AbsoluteUri,
-                new() { Form = form, MaxRedirects = 0 });
-            Assert.True(logout.Status == 302, $"POST /connect/logout respondió HTTP {logout.Status}; se esperaba 302.");
-            Assert.True(logout.Headers.TryGetValue("location", out var location),
-                "Falta Location en la respuesta de logout del proveedor.");
-            var redirect = new Uri(origin, location);
-            Assert.Equal(PostLogoutRedirect, redirect.GetLeftPart(UriPartial.Path));
-            var query = QueryHelpers.ParseQuery(redirect.Query);
-            Assert.False(query.ContainsKey("error"));
-            Assert.Equal(state, Assert.Single(query["state"]));
+            var api = context.APIRequest;
+            var logoutUrl = new Uri(origin, oidcLogoutPath).AbsoluteUri;
+            var state = Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(24));
+            var confirmationUrl = redirectAfterLogout
+                ? QueryHelpers.AddQueryString(logoutUrl, new Dictionary<string, string?>
+                {
+                    ["client_id"] = ClientId,
+                    ["id_token_hint"] = issued.IdToken,
+                    ["post_logout_redirect_uri"] = PostLogoutRedirect,
+                    ["state"] = state,
+                })
+                : logoutUrl;
+            IResponse? confirmation;
+            try
+            {
+                confirmation = await page.GotoAsync(confirmationUrl);
+            }
+            catch (PlaywrightException)
+            {
+                // El registro de navegación puede incluir el ID token de la consulta.
+                throw new InvalidOperationException("Falló la navegación al formulario de confirmación de logout OIDC.");
+            }
+
+            Assert.NotNull(confirmation);
+            Assert.Equal(200, confirmation.Status);
+            Assert.Equal(logoutUrl, new Uri(confirmation.Url).GetLeftPart(UriPartial.Path));
+            Assert.Contains(await context.CookiesAsync(), cookie => cookie.Name == SessionCookie);
+
+            var form = page.Locator($"form[method=post][action='{oidcLogoutPath}']");
+            var confirmationId = await form.Locator("input[type=hidden][name=confirmationId]").InputValueAsync();
+            var antiforgery = await form.Locator("input[type=hidden][name=__RequestVerificationToken]").InputValueAsync();
+            Assert.False(string.IsNullOrWhiteSpace(confirmationId));
+            Assert.False(string.IsNullOrWhiteSpace(antiforgery));
+            Assert.Equal(0, await form.Locator(
+                "[name=request_uri], [name=id_token_hint], [name=post_logout_redirect_uri], [name=state]").CountAsync());
+            var sessions = form.Locator("select[name=sessionId]");
+            if (await sessions.CountAsync() > 0)
+            {
+                await sessions.SelectOptionAsync(sessionId);
+            }
+
+            Assert.Equal(sessionId, await form.Locator("[name=sessionId]").InputValueAsync());
+            // El GET no revoca la sesión: se comprueba canjeando el refresh antes de confirmar.
+            var renewal = await RenewAsync(api, origin, issued.RefreshToken);
+            Assert.Equal(200, renewal.Status);
+            var activeRefresh = Assert.NotNull(await renewal.JsonAsync()).GetProperty("refresh_token").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(activeRefresh));
+            Assert.True(activeRefresh != issued.RefreshToken, "El refresh debe rotar antes de la confirmación.");
+
+            var fields = api.CreateFormData();
+            fields.Set("confirmationId", confirmationId);
+            fields.Set("sessionId", sessionId);
+            var rejected = await api.PostAsync(logoutUrl, new() { Form = fields, MaxRedirects = 0 });
+            Assert.Equal(400, rejected.Status);
+
+            fields.Set("__RequestVerificationToken", antiforgery);
+            var logout = await api.PostAsync(logoutUrl, new() { Form = fields, MaxRedirects = 0 });
+            Assert.Equal(redirectAfterLogout ? 302 : 204, logout.Status);
+            if (redirectAfterLogout)
+            {
+                Assert.True(logout.Headers.TryGetValue("location", out var location),
+                    "Falta Location en la respuesta de logout del proveedor.");
+                var redirect = new Uri(origin, location);
+                Assert.Equal(PostLogoutRedirect, redirect.GetLeftPart(UriPartial.Path));
+                var query = QueryHelpers.ParseQuery(redirect.Query);
+                Assert.False(query.ContainsKey("error"));
+                Assert.Equal(state, Assert.Single(query["state"]));
+            }
+            else
+            {
+                Assert.False(logout.Headers.ContainsKey("location"));
+                Assert.Empty(await logout.BodyAsync());
+            }
+
             Assert.DoesNotContain(await context.CookiesAsync(), cookie => cookie.Name == SessionCookie);
-            await AssertInvalidGrantAsync(await RenewAsync(api, origin, issued.RefreshToken));
+            await AssertInvalidGrantAsync(await RenewAsync(api, origin, activeRefresh!));
             await AssertEmptyBrowserStorageAsync(page);
         }
 
