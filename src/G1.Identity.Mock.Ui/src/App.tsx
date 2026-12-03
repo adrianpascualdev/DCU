@@ -52,15 +52,15 @@ export function App({ messages, loadPersonas, preview = false, onContinueAuthori
     return (
         <main className={`container-fluid ${styles.page}`}>
             <div className="row justify-content-center">
-                <div className="col-12 col-md-8 col-lg-6">
+                <div className="col-12 col-md-8 col-lg-6 col-xl-5 col-xxl-4">
                     <section className={`card ${styles.panel}`} aria-labelledby="selector-title">
+                        <header className={`card-header ${styles.header}`}>
+                            <h1 id="selector-title" ref={headingRef} tabIndex={-1}>{messages.heading}</h1>
+                        </header>
                         <div className={`card-body ${styles.content}`}>
-                            <header>
-                                <h1 id="selector-title" ref={headingRef} tabIndex={-1}>{messages.heading}</h1>
-                                <p className={`alert alert-warning ${styles.notice}`}>
-                                    {messages.fictionalDataNotice}
-                                </p>
-                            </header>
+                            <p className={`alert alert-warning ${styles.notice}`}>
+                                {messages.fictionalDataNotice}
+                            </p>
 
                             {preview && <p>{messages.previewNotice}</p>}
 

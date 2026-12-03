@@ -1,21 +1,29 @@
 .page {
-    padding-block: var(--spacing-xl);
+    padding-block: var(--spacing-md);
 }
 
 .panel {
     --bs-card-bg: var(--color-surface);
     --bs-card-border-color: var(--color-border-light);
     --bs-card-border-radius: var(--border-radius-lg);
+    --bs-card-inner-border-radius: calc(var(--bs-card-border-radius) - var(--bs-card-border-width));
 
     box-shadow: var(--shadow-md);
 }
 
-.content {
-    padding: var(--spacing-lg);
+.header {
+    --bs-card-cap-bg: var(--color-primary);
+    --bs-card-cap-color: var(--color-text-inverse);
+    --color-focus: var(--color-text-inverse);
 }
 
-.content h1 {
-    margin-block-end: var(--spacing-md);
+.header,
+.content {
+    padding: var(--spacing-md);
+}
+
+.header h1 {
+    margin: 0;
     font-size: var(--font-size-2xl);
     font-weight: var(--font-weight-bold);
     line-height: var(--line-height-tight);
@@ -25,6 +33,8 @@
     --bs-alert-color: var(--color-warning);
     --bs-alert-bg: var(--color-warning-surface);
     --bs-alert-border-color: var(--color-warning-border);
+
+    border-inline-start: var(--accent-border-width) solid var(--color-accent);
 }
 
 .error {
@@ -35,16 +45,17 @@
 
 .form {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     justify-items: start;
     gap: var(--spacing-sm);
 }
 
 .form > div:first-child {
-    inline-size: 100%;
-    min-inline-size: 0;
+    justify-self: stretch;
 }
 
 .label {
+    color: var(--color-text-secondary);
     font-weight: var(--font-weight-semibold);
 }
 
@@ -70,6 +81,8 @@
     --bs-btn-hover-border-color: var(--color-primary-hover);
     --bs-btn-active-bg: var(--color-primary-hover);
     --bs-btn-active-border-color: var(--color-primary-hover);
+
+    justify-self: stretch;
 }
 
 .secondaryButton {
@@ -90,8 +103,23 @@
     min-block-size: var(--control-min-height);
 }
 
-.content :focus-visible {
+.panel :focus-visible {
     outline: var(--focus-width) solid var(--color-focus, Highlight);
     outline-offset: var(--focus-offset);
     box-shadow: none;
+}
+
+@media (min-width: 576px) {
+    .page {
+        padding-block: var(--spacing-xl);
+    }
+
+    .header,
+    .content {
+        padding: var(--spacing-lg);
+    }
+
+    .primaryButton {
+        justify-self: start;
+    }
 }
