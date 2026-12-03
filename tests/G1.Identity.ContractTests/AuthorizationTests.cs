@@ -40,21 +40,6 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
-        public void RoleMatrixGrantsOnlyThePermissionsDeclaredByD002()
-        {
-            Assert.Equal(
-                3,
-                PermissionPolicies.ResolvePermissions(new[] { Constants.Roles.ClubAdmin }).Count);
-            Assert.Equal(
-                new[] { Constants.Permissions.UserLookup, Constants.Permissions.UserSummaryRead },
-                PermissionPolicies.ResolvePermissions(new[] { Constants.Roles.SportsManager }).Order());
-            Assert.Equal(
-                new[] { Constants.Permissions.UserLookup },
-                PermissionPolicies.ResolvePermissions(new[] { Constants.Roles.CommunicationsStaff }));
-            Assert.Empty(PermissionPolicies.ResolvePermissions(new[] { Constants.Roles.Coach, @"unknown_role" }));
-        }
-
-        [Fact]
         public void JsonArrayClaimsAreSupportedWithoutGrantingUnknownCodes()
         {
             var identity = new ClaimsIdentity(
@@ -72,14 +57,30 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
-        public void RoleClaimEmittedByOpenIddictUsesTheSamePermissionMatrix()
+        public void RolesAloneNeverGrantPermissionsToAnApi()
         {
             var principal = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(OpenIddictConstants.Claims.Role, Constants.Roles.SportsManager)], @"test"));
+                [
+                    new Claim(OpenIddictConstants.Claims.Role, Constants.Roles.SportsManager),
+                    new Claim(Constants.Claims.Roles, Constants.Roles.ClubAdmin),
+                ], @"test"));
+
+            Assert.False(PermissionPolicies.IsGranted(principal, Constants.Permissions.UserLookup));
+            Assert.False(PermissionPolicies.IsGranted(principal, Constants.Permissions.UserSummaryRead));
+            Assert.False(PermissionPolicies.IsGranted(principal, Constants.Permissions.IdentityAdmin));
+        }
+
+        [Fact]
+        public void ExplicitPermissionGrantsAccessEvenWhenRoleDoesNot()
+        {
+            var principal = new ClaimsPrincipal(new ClaimsIdentity(
+                [
+                    new Claim(Constants.Claims.Roles, Constants.Roles.Coach),
+                    new Claim(Constants.Claims.Permissions, Constants.Permissions.UserLookup),
+                ], @"test"));
 
             Assert.True(PermissionPolicies.IsGranted(principal, Constants.Permissions.UserLookup));
-            Assert.True(PermissionPolicies.IsGranted(principal, Constants.Permissions.UserSummaryRead));
-            Assert.False(PermissionPolicies.IsGranted(principal, Constants.Permissions.IdentityAdmin));
+            Assert.False(PermissionPolicies.IsGranted(principal, Constants.Permissions.UserSummaryRead));
         }
 
         [Fact]
