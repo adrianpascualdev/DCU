@@ -33,6 +33,11 @@ namespace G1.Identity.Mock.Extensions
             await PersistenceExtensions.InitializePersistenceAsync(app.Services, cancellationToken);
             await PersistenceExtensions.InitializeSeedDataAsync(app.Services, cancellationToken);
             await MockClients.InitializeAsync(app.Services, cancellationToken);
+            await IntegrationClients.InitializeAsync(
+                app.Services,
+                app.Services.GetRequiredService<IntegrationClientsOptions>(),
+                app.Environment,
+                cancellationToken);
             app.UseExceptionHandler();
             app.UseMiddleware<CorrelationIdMiddleware>();
             app.UseMiddleware<SecurityHeadersMiddleware>();

@@ -248,6 +248,19 @@ namespace G1.Identity.ContractTests
                     EnvironmentName = environmentName,
                 });
                 builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.mock.json"), optional: false);
+                if (string.Equals(environmentName, "Testing", StringComparison.OrdinalIgnoreCase))
+                {
+                    builder.Configuration.AddJsonFile(
+                        Path.Combine(AppContext.BaseDirectory, "integrationclients.testing.json"),
+                        optional: false);
+                }
+                else if (string.Equals(environmentName, "Development", StringComparison.OrdinalIgnoreCase))
+                {
+                    builder.Configuration.AddJsonFile(
+                        Path.Combine(AppContext.BaseDirectory, "appsettings.Development.json"),
+                        optional: false);
+                }
+
                 if (configuration is not null)
                 {
                     builder.Configuration.AddInMemoryCollection(configuration);

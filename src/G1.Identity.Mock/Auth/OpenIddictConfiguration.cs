@@ -16,16 +16,21 @@ namespace Microsoft.Extensions.DependencyInjection
         /// </summary>
         /// <param name="services">ColecciÃ³n de servicios de la aplicaciÃ³n.</param>
         /// <param name="options">Opciones de identidad previamente validadas.</param>
+        /// <param name="additionalScopes">
+        /// Scopes de API de los clientes intergrupales que el servidor debe reconocer.
+        /// </param>
         /// <returns>La colecciÃ³n de servicios configurada.</returns>
         /// <exception cref="ArgumentNullException">
         /// Se produce cuando <paramref name="services"/> u <paramref name="options"/> son nulos.
         /// </exception>
         public static IServiceCollection ConfigureOpenIddict(
             this IServiceCollection services,
-            MockOptions options)
+            MockOptions options,
+            IEnumerable<string>? additionalScopes = null)
         {
             ArgumentNullException.ThrowIfNull(services);
             ArgumentNullException.ThrowIfNull(options);
+            var integrationScopes = additionalScopes?.ToArray() ?? [];
             services.AddHttpContextAccessor();
             services.AddScoped<EdgeCaseTokenScenario>();
 
@@ -39,6 +44,7 @@ namespace Microsoft.Extensions.DependencyInjection
                     .SetJsonWebKeySetEndpointUris("/.well-known/jwks.json")
                     .AllowAuthorizationCodeFlow()
                      .AllowRefreshTokenFlow()
+                     .AllowClientCredentialsFlow()
                      .RequireProofKeyForCodeExchange()
                      .EnableAuthorizationRequestCaching()
                      .EnableEndSessionRequestCaching()
@@ -71,6 +77,16 @@ namespace Microsoft.Extensions.DependencyInjection
                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ValidateTokenRequestContext>()
                             .UseScopedHandler<ValidateEdgeCaseTokenScenarioHandler>()
                             .SetOrder(OpenIddictServerHandlers.Exchange.ValidateGrantType.Descriptor.Order + 500)
+                            .Build())
+                    .AddEventHandler(
+                        OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ValidateAuthorizationRequestContext>()
+                            .UseScopedHandler<ValidateIntegrationAuthorizationScopesHandler>()
+                            .SetOrder(OpenIddictServerHandlers.Authentication.ValidateScopePermissions.Descriptor.Order + 500)
+                            .Build())
+                    .AddEventHandler(
+                        OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ValidateTokenRequestContext>()
+                            .UseScopedHandler<ValidateIntegrationTokenScopesHandler>()
+                            .SetOrder(OpenIddictServerHandlers.Exchange.ValidateScopePermissions.Descriptor.Order + 500)
                             .Build())
                     .AddEventHandler(
                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ProcessSignInContext>()
@@ -109,6 +125,7 @@ namespace Microsoft.Extensions.DependencyInjection
             {
                 server.Issuer = options.Issuer;
                 server.Scopes.UnionWith(options.Scopes);
+                server.Scopes.UnionWith(integrationScopes);
                 server.AuthorizationCodeLifetime = options.Lifetimes.AuthorizationCode;
                 server.AccessTokenLifetime = options.Lifetimes.AccessToken;
                 server.IdentityTokenLifetime = options.Lifetimes.IdentityToken;

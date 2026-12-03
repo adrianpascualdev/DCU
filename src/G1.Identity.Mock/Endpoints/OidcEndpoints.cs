@@ -1,9 +1,11 @@
+using System.Collections.Immutable;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
 using G1.Identity.Mock.Abstractions;
 using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Extensions;
+using G1.Identity.Mock.Fixtures;
 using G1.Identity.Mock.Models;
 using G1.Identity.Mock.Persistence;
 using Microsoft.AspNetCore;
@@ -107,7 +109,23 @@ namespace G1.Identity.Mock.Endpoints
                 "Navegador",
                 browserId);
             principal.SetScopes(request.GetScopes());
-            principal.SetResources("identity-api");
+            if (IntegrationClients.IsAgreementWebClient(clientId))
+            {
+                if (!IntegrationClients.TryResolveAudience(clientId, request.GetScopes(), out var audience))
+                {
+                    return ForbidOpenIddict();
+                }
+
+                if (!string.IsNullOrWhiteSpace(audience))
+                {
+                    principal.SetResources(audience);
+                }
+            }
+            else
+            {
+                principal.SetResources(IntegrationClients.IdentityApiAudience);
+            }
+
             principal.SetPresenters(clientId);
 
             if (!string.IsNullOrWhiteSpace(request.Nonce))
@@ -123,6 +141,17 @@ namespace G1.Identity.Mock.Endpoints
             ISessionService sessions,
             CancellationToken cancellationToken)
         {
+            var request = context.GetOpenIddictServerRequest();
+            if (request is null)
+            {
+                return ForbidOpenIddict();
+            }
+
+            if (request.IsClientCredentialsGrantType())
+            {
+                return IssueServiceAccessToken(request);
+            }
+
             var authentication = await context.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
             if (!authentication.Succeeded || authentication.Principal is null)
             {
@@ -131,12 +160,6 @@ namespace G1.Identity.Mock.Endpoints
 
             var sessionId = authentication.Principal.FindFirst(Constants.Claims.SessionId)?.Value;
             if (string.IsNullOrWhiteSpace(sessionId) || !sessions.Touch(sessionId))
-            {
-                return ForbidOpenIddict();
-            }
-
-            var request = context.GetOpenIddictServerRequest();
-            if (request is null)
             {
                 return ForbidOpenIddict();
             }
@@ -153,6 +176,33 @@ namespace G1.Identity.Mock.Endpoints
 
             return TypedResults.SignIn(
                 authentication.Principal,
+                authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+        }
+
+        private static IResult IssueServiceAccessToken(OpenIddictRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.ClientId)
+                || !IntegrationClients.TryResolveServiceAccess(
+                    request.ClientId,
+                    request.GetScopes(),
+                    out var audience,
+                    out var permissions))
+            {
+                return ForbidOpenIddict();
+            }
+
+            var identity = new ClaimsIdentity(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+            identity.SetClaim(OpenIddictConstants.Claims.Subject, request.ClientId);
+            identity.SetClaim(OpenIddictConstants.Claims.ClientId, request.ClientId);
+            identity.SetScopes(request.GetScopes());
+            identity.SetClaims(Constants.Claims.Permissions, permissions.ToImmutableArray());
+
+            var principal = new ClaimsPrincipal(identity);
+            principal.SetResources(audience!);
+            principal.SetDestinations(static _ => [OpenIddictConstants.Destinations.AccessToken]);
+
+            return TypedResults.SignIn(
+                principal,
                 authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         }
 

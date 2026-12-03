@@ -47,6 +47,12 @@ namespace Microsoft.Extensions.DependencyInjection
                 .Get<MockOptions>()
                 ?? throw new InvalidOperationException("La configuración Identity es obligatoria.");
 
+            var integrationClients = builder.Configuration
+                .GetSection(Constants.Configuration.IntegrationClients)
+                .Get<IntegrationClientsOptions>()
+                ?? new IntegrationClientsOptions();
+            builder.Services.AddSingleton(integrationClients);
+
             /* Servicios de infraestructura */
             // Nota para DEV2/DEV3: el esquema de cookies (CookieAuthenticationDefaults.AuthenticationScheme)
             // debe registrarlo quien publique la autenticación real. DEV1 no lo añade aquí para no
@@ -80,7 +86,7 @@ namespace Microsoft.Extensions.DependencyInjection
 
             builder.Services
                 .AddIdentityPersistence()
-                .ConfigureOpenIddict(identityOptions);
+                .ConfigureOpenIddict(identityOptions, integrationClients.GetAllScopes());
 
             return builder;
         }

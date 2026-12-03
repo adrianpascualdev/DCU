@@ -42,7 +42,11 @@ namespace G1.Identity.ContractTests
             Assert.Contains(new Uri("/connect/revoke", UriKind.Relative), server.RevocationEndpointUris);
             Assert.Contains(new Uri("/connect/logout", UriKind.Relative), server.EndSessionEndpointUris);
             Assert.Equal(
-                [OpenIddictConstants.GrantTypes.AuthorizationCode, OpenIddictConstants.GrantTypes.RefreshToken],
+                [
+                    OpenIddictConstants.GrantTypes.AuthorizationCode,
+                    OpenIddictConstants.GrantTypes.ClientCredentials,
+                    OpenIddictConstants.GrantTypes.RefreshToken,
+                ],
                 server.GrantTypes.OrderBy(grantType => grantType));
             Assert.True(server.RequireProofKeyForCodeExchange);
             Assert.Equal([OpenIddictConstants.CodeChallengeMethods.Sha256], server.CodeChallengeMethods);
@@ -130,7 +134,7 @@ namespace G1.Identity.ContractTests
                 Assert.Contains("\"S256\"", discoveryJson, StringComparison.Ordinal);
                 Assert.DoesNotContain("\"implicit\"", discoveryJson, StringComparison.Ordinal);
                 Assert.DoesNotContain("\"password\"", discoveryJson, StringComparison.Ordinal);
-                Assert.DoesNotContain("\"client_credentials\"", discoveryJson, StringComparison.Ordinal);
+                Assert.Contains("\"client_credentials\"", discoveryJson, StringComparison.Ordinal);
 
                 using var jwksDocument = JsonDocument.Parse(jwksJson);
                 Assert.Contains(
