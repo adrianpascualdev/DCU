@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using G1.Identity.Mock;
+using G1.Identity.Mock.Abstractions;
 using G1.Identity.Mock.Endpoints;
 using G1.Identity.Mock.Extensions;
 using G1.Identity.Mock.Fixtures;
@@ -18,6 +19,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using SessionMutationResult = G1.Identity.Mock.Models.SessionMutationResult;
 
 namespace G1.Identity.ContractTests
 {
@@ -373,6 +375,12 @@ namespace G1.Identity.ContractTests
             var cancellationToken = TestContext.Current.CancellationToken;
             await using var host = await CreateHostAsync(cancellationToken);
 
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_summary_reader",
+                userId: @"usr_sports_manager",
+                cancellationToken: cancellationToken);
+
             var requestPath = $@"/api/v1/identity/users/{targetUserId}/summary";
             using var request = CreateAuthenticatedRequest(
                 HttpMethod.Get,
@@ -416,6 +424,12 @@ namespace G1.Identity.ContractTests
         {
             var cancellationToken = TestContext.Current.CancellationToken;
             await using var host = await CreateHostAsync(cancellationToken);
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_summary_forbidden",
+                userId: callerUserId,
+                cancellationToken: cancellationToken);
 
             using var request = CreateAuthenticatedRequest(
                 HttpMethod.Get,
@@ -463,6 +477,12 @@ namespace G1.Identity.ContractTests
             using var unauthProblem = JsonDocument.Parse(await unauthenticated.Content.ReadAsStringAsync(cancellationToken));
             Assert.Equal(Constants.ErrorCodes.SessionRequired, unauthProblem.RootElement.GetProperty(@"code").GetString());
 
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_summary_admin",
+                userId: @"usr_admin_club",
+                cancellationToken: cancellationToken);
+
             using var notFoundRequest = CreateAuthenticatedRequest(
                 HttpMethod.Get,
                 @"/api/v1/identity/users/usr_inexistente_01/summary",
@@ -494,6 +514,12 @@ namespace G1.Identity.ContractTests
         {
             var cancellationToken = TestContext.Current.CancellationToken;
             await using var host = await CreateHostAsync(cancellationToken);
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_lookup_comms",
+                userId: @"usr_comms_staff",
+                cancellationToken: cancellationToken);
 
             var payload = new
             {
@@ -554,6 +580,12 @@ namespace G1.Identity.ContractTests
             var cancellationToken = TestContext.Current.CancellationToken;
             await using var host = await CreateHostAsync(cancellationToken);
 
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_lookup_max",
+                userId: @"usr_admin_club",
+                cancellationToken: cancellationToken);
+
             var batch = new List<string>(100) { @"usr_coach_ana" };
             for (var index = 1; index < 100; index++)
             {
@@ -611,6 +643,12 @@ namespace G1.Identity.ContractTests
             using var unauthProblem = JsonDocument.Parse(await anonymousResponse.Content.ReadAsStringAsync(cancellationToken));
             Assert.Equal(Constants.ErrorCodes.SessionRequired, unauthProblem.RootElement.GetProperty(@"code").GetString());
 
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_lookup_forbidden",
+                userId: @"usr_coach_ana",
+                cancellationToken: cancellationToken);
+
             using var forbiddenRequest = CreateAuthenticatedRequest(
                 HttpMethod.Post,
                 UserLookupPath,
@@ -648,6 +686,12 @@ namespace G1.Identity.ContractTests
         {
             var cancellationToken = TestContext.Current.CancellationToken;
             await using var host = await CreateHostAsync(cancellationToken);
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_lookup_bad_request",
+                userId: @"usr_admin_club",
+                cancellationToken: cancellationToken);
 
             using var request = CreateAuthenticatedRequest(
                 HttpMethod.Post,
@@ -697,10 +741,479 @@ namespace G1.Identity.ContractTests
             Assert.Equal(Constants.ErrorCodes.RequestInvalid, problem.RootElement.GetProperty(@"code").GetString());
         }
 
+        /// <summary>
+        /// Verifica que tras revocar una sesión activa mediante <see cref="ISessionService.Revoke"/>,
+        /// tanto <c>/me</c> como <c>/users/{userId}/summary</c> y <c>/users/lookup</c> devuelven 401
+        /// con código <c>identity.session.invalid</c> y <c>Cache-Control: no-store</c>.
+        /// </summary>
+        [Fact]
+        public async Task IdentityEndpointsReturn401SessionInvalidAfterSessionServiceRevoke()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            const string callerUserId = @"usr_admin_club";
+            const string sessionId = @"ses_service_revoke_case";
+            var roles = new[] { Constants.Roles.ClubAdmin };
+
+            var sessionService = host.Services.GetRequiredService<ISessionService>();
+            sessionService.Create(
+                sessionId,
+                callerUserId,
+                @"cli_mock_spa",
+                new[] { @"pwd", @"mock_persona" },
+                @"Navegador de pruebas");
+
+            await AssertAllIdentityEndpointsSucceedAsync(host.Client, callerUserId, sessionId, roles, cancellationToken);
+
+            var revokeResult = sessionService.Revoke(callerUserId, sessionId, Constants.Sessions.UserRevokedReason);
+            Assert.Equal(SessionMutationResult.Revoked, revokeResult);
+
+            await AssertAllIdentityEndpointsReturnSessionInvalidAsync(host.Client, callerUserId, sessionId, roles, cancellationToken);
+        }
+
+        /// <summary>
+        /// Verifica que tras ejecutar <see cref="ISessionService.RevokeAll"/> con <c>keepCurrentSession=false</c>,
+        /// las sesiones revocadas devuelven 401 <c>identity.session.invalid</c> y <c>Cache-Control: no-store</c>
+        /// en <c>/me</c>, <c>/users/{userId}/summary</c> y <c>/users/lookup</c>.
+        /// </summary>
+        [Fact]
+        public async Task IdentityEndpointsReturn401SessionInvalidAfterRevokeAllWithoutKeepingCurrentSession()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            const string callerUserId = @"usr_admin_club";
+            const string currentSessionId = @"ses_revoke_all_current";
+            const string otherSessionId = @"ses_revoke_all_other";
+            var roles = new[] { Constants.Roles.ClubAdmin };
+
+            var sessionService = host.Services.GetRequiredService<ISessionService>();
+            sessionService.Create(
+                currentSessionId,
+                callerUserId,
+                @"cli_mock_spa",
+                new[] { @"pwd", @"mock_persona" },
+                @"Navegador principal");
+            sessionService.Create(
+                otherSessionId,
+                callerUserId,
+                @"cli_mock_spa",
+                new[] { @"pwd", @"mock_persona" },
+                @"Navegador secundario");
+
+            await AssertAllIdentityEndpointsSucceedAsync(host.Client, callerUserId, currentSessionId, roles, cancellationToken);
+            await AssertAllIdentityEndpointsSucceedAsync(host.Client, callerUserId, otherSessionId, roles, cancellationToken);
+
+            var revokedCount = sessionService.RevokeAll(
+                callerUserId,
+                currentSessionId,
+                keepCurrentSession: false,
+                Constants.Sessions.UserRevokedReason);
+            Assert.Equal(2, revokedCount);
+
+            await AssertAllIdentityEndpointsReturnSessionInvalidAsync(host.Client, callerUserId, currentSessionId, roles, cancellationToken);
+            await AssertAllIdentityEndpointsReturnSessionInvalidAsync(host.Client, callerUserId, otherSessionId, roles, cancellationToken);
+        }
+
+        /// <summary>
+        /// Verifica que tras ejecutar <see cref="ISessionService.RevokeAll"/> con <c>keepCurrentSession=true</c>,
+        /// la sesión revocada devuelve 401 <c>identity.session.invalid</c> en los tres endpoints mientras
+        /// la sesión actual conservada continúa devolviendo 200 OK.
+        /// </summary>
+        [Fact]
+        public async Task IdentityEndpointsRejectRevokedSessionAndAllowCurrentAfterRevokeAllKeepingCurrentSession()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            const string callerUserId = @"usr_admin_club";
+            const string currentSessionId = @"ses_keep_current";
+            const string otherSessionId = @"ses_revoked_secondary";
+            var roles = new[] { Constants.Roles.ClubAdmin };
+
+            var sessionService = host.Services.GetRequiredService<ISessionService>();
+            sessionService.Create(
+                currentSessionId,
+                callerUserId,
+                @"cli_mock_spa",
+                new[] { @"pwd", @"mock_persona" },
+                @"Navegador principal");
+            sessionService.Create(
+                otherSessionId,
+                callerUserId,
+                @"cli_mock_spa",
+                new[] { @"pwd", @"mock_persona" },
+                @"Navegador secundario");
+
+            await AssertAllIdentityEndpointsSucceedAsync(host.Client, callerUserId, currentSessionId, roles, cancellationToken);
+            await AssertAllIdentityEndpointsSucceedAsync(host.Client, callerUserId, otherSessionId, roles, cancellationToken);
+
+            var revokedCount = sessionService.RevokeAll(
+                callerUserId,
+                currentSessionId,
+                keepCurrentSession: true,
+                Constants.Sessions.UserRevokedReason);
+            Assert.Equal(1, revokedCount);
+
+            await AssertAllIdentityEndpointsReturnSessionInvalidAsync(host.Client, callerUserId, otherSessionId, roles, cancellationToken);
+            await AssertAllIdentityEndpointsSucceedAsync(host.Client, callerUserId, currentSessionId, roles, cancellationToken);
+        }
+
+        /// <summary>
+        /// Verifica que cuando una sesión creada en <see cref="ISessionService"/> expira por inactividad
+        /// o por tiempo absoluto, <c>/me</c>, <c>/users/{userId}/summary</c> y <c>/users/lookup</c>
+        /// devuelven 401 <c>identity.session.invalid</c> y <c>Cache-Control: no-store</c>.
+        /// </summary>
+        /// <param name="expirationMode">Modo de expiración a verificar (<c>idle</c> o <c>absolute</c>).</param>
+        [Theory]
+        [InlineData(@"idle")]
+        [InlineData(@"absolute")]
+        public async Task IdentityEndpointsReturn401SessionInvalidWhenSessionServiceSessionExpires(string expirationMode)
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var timeProvider = new MutableTimeProvider(new DateTimeOffset(2026, 6, 1, 10, 0, 0, TimeSpan.Zero));
+            await using var host = await CreateHostAsync(cancellationToken, timeProvider);
+
+            const string callerUserId = @"usr_admin_club";
+            var sessionId = $@"ses_service_exp_{expirationMode}";
+            var roles = new[] { Constants.Roles.ClubAdmin };
+
+            var sessionService = host.Services.GetRequiredService<ISessionService>();
+            sessionService.Create(
+                sessionId,
+                callerUserId,
+                @"cli_mock_spa",
+                new[] { @"pwd", @"mock_persona" },
+                @"Navegador de pruebas");
+
+            await AssertAllIdentityEndpointsSucceedAsync(host.Client, callerUserId, sessionId, roles, cancellationToken);
+
+            switch (expirationMode)
+            {
+                case @"idle":
+                    timeProvider.Advance(TimeSpan.FromMinutes(30) + TimeSpan.FromSeconds(1));
+                    break;
+                case @"absolute":
+                    for (var step = 0; step < 24; step++)
+                    {
+                        timeProvider.Advance(TimeSpan.FromMinutes(25));
+                        Assert.True(sessionService.Touch(sessionId));
+                    }
+
+                    timeProvider.Advance(TimeSpan.FromHours(2) + TimeSpan.FromSeconds(1));
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(expirationMode), expirationMode, @"Escenario no soportado.");
+            }
+
+            await AssertAllIdentityEndpointsReturnSessionInvalidAsync(host.Client, callerUserId, sessionId, roles, cancellationToken);
+        }
+
+        /// <summary>
+        /// Verifica que <c>GET /api/v1/identity/users/{userId}/summary</c> y
+        /// <c>POST /api/v1/identity/users/lookup</c> devuelven 401 <c>identity.session.invalid</c>
+        /// antes de ejecutar su lógica cuando la sesión está revocada, expirada, es ajena, inexistente o falta <c>sid</c>.
+        /// </summary>
+        /// <param name="scenario">Escenario de sesión inválida a verificar.</param>
+        [Theory]
+        [InlineData(@"revoked")]
+        [InlineData(@"expired_status")]
+        [InlineData(@"expired_idle")]
+        [InlineData(@"expired_absolute")]
+        [InlineData(@"foreign_session")]
+        [InlineData(@"foreign_service_session")]
+        [InlineData(@"nonexistent_session")]
+        [InlineData(@"invalid_sid_prefix")]
+        [InlineData(@"missing_sid")]
+        public async Task UserSummaryAndLookupReturn401SessionInvalidWhenSessionIsRevokedExpiredForeignOrMissing(string scenario)
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            const string callerUserId = @"usr_admin_club";
+            var roles = new[] { Constants.Roles.ClubAdmin };
+            var now = DateTimeOffset.UtcNow;
+            string? sessionId = @"ses_summary_lookup_invalid";
+
+            switch (scenario)
+            {
+                case @"revoked":
+                    await SeedSessionAsync(
+                        host.Services,
+                        sessionId,
+                        callerUserId,
+                        now.AddMinutes(-10),
+                        now.AddMinutes(20),
+                        now.AddHours(10),
+                        SessionStatus.Revoked,
+                        cancellationToken);
+                    break;
+                case @"expired_status":
+                    await SeedSessionAsync(
+                        host.Services,
+                        sessionId,
+                        callerUserId,
+                        now.AddMinutes(-40),
+                        now.AddMinutes(-10),
+                        now.AddHours(10),
+                        SessionStatus.Expired,
+                        cancellationToken);
+                    break;
+                case @"expired_idle":
+                    await SeedSessionAsync(
+                        host.Services,
+                        sessionId,
+                        callerUserId,
+                        now.AddMinutes(-40),
+                        now.AddSeconds(-1),
+                        now.AddHours(10),
+                        SessionStatus.Active,
+                        cancellationToken);
+                    break;
+                case @"expired_absolute":
+                    await SeedSessionAsync(
+                        host.Services,
+                        sessionId,
+                        callerUserId,
+                        now.AddHours(-13),
+                        now.AddMinutes(10),
+                        now.AddSeconds(-1),
+                        SessionStatus.Active,
+                        cancellationToken);
+                    break;
+                case @"foreign_session":
+                    await SeedSessionAsync(
+                        host.Services,
+                        sessionId,
+                        @"usr_member_active",
+                        now.AddMinutes(-5),
+                        now.AddMinutes(25),
+                        now.AddHours(10),
+                        SessionStatus.Active,
+                        cancellationToken);
+                    break;
+                case @"foreign_service_session":
+                    host.Services.GetRequiredService<ISessionService>().Create(
+                        sessionId,
+                        @"usr_member_active",
+                        @"cli_mock_spa",
+                        new[] { @"pwd", @"mock_persona" },
+                        @"Navegador ajeno");
+                    break;
+                case @"nonexistent_session":
+                    sessionId = @"ses_nonexistent_for_summary_lookup";
+                    break;
+                case @"invalid_sid_prefix":
+                    sessionId = @"invalid_session_without_prefix";
+                    break;
+                case @"missing_sid":
+                    sessionId = null;
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(scenario), scenario, @"Escenario no soportado.");
+            }
+
+            await AssertAllIdentityEndpointsReturnSessionInvalidAsync(host.Client, callerUserId, sessionId, roles, cancellationToken);
+
+            // Verifica además precedencia: 401 identity.session.invalid antes de evaluar userId (404) o payload (400).
+            using var summaryInvalidTargetRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                @"/api/v1/identity/users/invalid_user_id/summary",
+                userId: callerUserId,
+                sessionId: sessionId,
+                roles: roles);
+            using var summaryInvalidTargetResponse = await host.Client.SendAsync(summaryInvalidTargetRequest, cancellationToken);
+            await AssertSessionInvalidResponseAsync(summaryInvalidTargetResponse, UserSummaryTemplate, @"get", cancellationToken);
+
+            using var lookupInvalidBodyRequest = CreateAuthenticatedRequest(
+                HttpMethod.Post,
+                UserLookupPath,
+                userId: callerUserId,
+                sessionId: sessionId,
+                roles: roles);
+            lookupInvalidBodyRequest.Content = JsonContent.Create(new { userIds = Array.Empty<string>() });
+            using var lookupInvalidBodyResponse = await host.Client.SendAsync(lookupInvalidBodyRequest, cancellationToken);
+            await AssertSessionInvalidResponseAsync(lookupInvalidBodyResponse, UserLookupPath, @"post", cancellationToken);
+        }
+
+        /// <summary>
+        /// Verifica que <c>GET /api/v1/identity/users/{userId}/summary</c> y
+        /// <c>POST /api/v1/identity/users/lookup</c> devuelven 401 <c>identity.session.invalid</c>
+        /// cuando la persona autenticada está en estado <c>Inactive</c>, <c>Locked</c> o no existe,
+        /// igual que <c>/me</c> y sin revelar el estado de la cuenta.
+        /// </summary>
+        /// <param name="callerUserId">Identificador de la persona inactiva, bloqueada o desconocida.</param>
+        [Theory]
+        [InlineData(@"usr_inactive")]
+        [InlineData(@"usr_locked")]
+        [InlineData(@"usr_unknown_caller")]
+        public async Task UserSummaryAndLookupReturn401SessionInvalidWhenPersonaIsInactiveLockedOrUnknown(string callerUserId)
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            var sessionId = $@"ses_caller_status_{callerUserId}";
+            var roles = new[] { Constants.Roles.ClubAdmin };
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: sessionId,
+                userId: callerUserId,
+                cancellationToken: cancellationToken);
+
+            using var meRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                MePath,
+                userId: callerUserId,
+                sessionId: sessionId,
+                roles: roles);
+            using var meResponse = await host.Client.SendAsync(meRequest, cancellationToken);
+            var meBody = await AssertSessionInvalidResponseAsync(meResponse, MePath, @"get", cancellationToken);
+            Assert.DoesNotContain(@"inactive", meBody, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"locked", meBody, StringComparison.OrdinalIgnoreCase);
+
+            using var summaryRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                @"/api/v1/identity/users/usr_player_minor/summary",
+                userId: callerUserId,
+                sessionId: sessionId,
+                roles: roles);
+            using var summaryResponse = await host.Client.SendAsync(summaryRequest, cancellationToken);
+            var summaryBody = await AssertSessionInvalidResponseAsync(summaryResponse, UserSummaryTemplate, @"get", cancellationToken);
+            Assert.DoesNotContain(@"inactive", summaryBody, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"locked", summaryBody, StringComparison.OrdinalIgnoreCase);
+
+            using var lookupRequest = CreateAuthenticatedRequest(
+                HttpMethod.Post,
+                UserLookupPath,
+                userId: callerUserId,
+                sessionId: sessionId,
+                roles: roles);
+            lookupRequest.Content = JsonContent.Create(new { userIds = new[] { @"usr_player_minor" } });
+            using var lookupResponse = await host.Client.SendAsync(lookupRequest, cancellationToken);
+            var lookupBody = await AssertSessionInvalidResponseAsync(lookupResponse, UserLookupPath, @"post", cancellationToken);
+            Assert.DoesNotContain(@"inactive", lookupBody, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"locked", lookupBody, StringComparison.OrdinalIgnoreCase);
+        }
+
         private static void AssertNoStoreHeader(HttpResponseMessage response)
         {
             Assert.True(response.Headers.TryGetValues(Constants.Headers.CacheControl, out var values));
             Assert.Equal(Constants.Headers.NoStore, Assert.Single(values));
+        }
+
+        private static async Task AssertAllIdentityEndpointsSucceedAsync(
+            HttpClient client,
+            string callerUserId,
+            string sessionId,
+            IEnumerable<string> roles,
+            CancellationToken cancellationToken)
+        {
+            using var meRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                MePath,
+                userId: callerUserId,
+                sessionId: sessionId,
+                roles: roles);
+            using var meResponse = await client.SendAsync(meRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(meResponse, MePath, @"get", HttpStatusCode.OK, cancellationToken);
+            AssertNoStoreHeader(meResponse);
+
+            using var summaryRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                @"/api/v1/identity/users/usr_player_minor/summary",
+                userId: callerUserId,
+                sessionId: sessionId,
+                roles: roles);
+            using var summaryResponse = await client.SendAsync(summaryRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(summaryResponse, UserSummaryTemplate, @"get", HttpStatusCode.OK, cancellationToken);
+            AssertNoStoreHeader(summaryResponse);
+
+            using var lookupRequest = CreateAuthenticatedRequest(
+                HttpMethod.Post,
+                UserLookupPath,
+                userId: callerUserId,
+                sessionId: sessionId,
+                roles: roles);
+            lookupRequest.Content = JsonContent.Create(new { userIds = new[] { @"usr_player_minor" } });
+            using var lookupResponse = await client.SendAsync(lookupRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(lookupResponse, UserLookupPath, @"post", HttpStatusCode.OK, cancellationToken);
+            AssertNoStoreHeader(lookupResponse);
+        }
+
+        private static async Task AssertAllIdentityEndpointsReturnSessionInvalidAsync(
+            HttpClient client,
+            string callerUserId,
+            string? sessionId,
+            IEnumerable<string> roles,
+            CancellationToken cancellationToken)
+        {
+            using var meRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                MePath,
+                userId: callerUserId,
+                sessionId: sessionId,
+                roles: roles);
+            using var meResponse = await client.SendAsync(meRequest, cancellationToken);
+            await AssertSessionInvalidResponseAsync(meResponse, MePath, @"get", cancellationToken);
+
+            using var summaryRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                @"/api/v1/identity/users/usr_player_minor/summary",
+                userId: callerUserId,
+                sessionId: sessionId,
+                roles: roles);
+            using var summaryResponse = await client.SendAsync(summaryRequest, cancellationToken);
+            await AssertSessionInvalidResponseAsync(summaryResponse, UserSummaryTemplate, @"get", cancellationToken);
+
+            using var lookupRequest = CreateAuthenticatedRequest(
+                HttpMethod.Post,
+                UserLookupPath,
+                userId: callerUserId,
+                sessionId: sessionId,
+                roles: roles);
+            lookupRequest.Content = JsonContent.Create(new { userIds = new[] { @"usr_player_minor" } });
+            using var lookupResponse = await client.SendAsync(lookupRequest, cancellationToken);
+            await AssertSessionInvalidResponseAsync(lookupResponse, UserLookupPath, @"post", cancellationToken);
+        }
+
+        private static async Task<string> AssertSessionInvalidResponseAsync(
+            HttpResponseMessage response,
+            string contractPath,
+            string method,
+            CancellationToken cancellationToken)
+        {
+            await ContractResponseAssertions.MatchesAsync(
+                response,
+                contractPath,
+                method,
+                HttpStatusCode.Unauthorized,
+                cancellationToken);
+
+            AssertNoStoreHeader(response);
+            var rawBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            using var problem = JsonDocument.Parse(rawBody);
+            Assert.Equal(Constants.ErrorCodes.SessionInvalid, problem.RootElement.GetProperty(@"code").GetString());
+            return rawBody;
+        }
+
+        private static Task<Session> SeedActiveSessionAsync(
+            IServiceProvider services,
+            string sessionId,
+            string userId,
+            CancellationToken cancellationToken)
+        {
+            var now = DateTimeOffset.UtcNow;
+            return SeedSessionAsync(
+                services,
+                sessionId: sessionId,
+                userId: userId,
+                createdAt: now.AddMinutes(-5),
+                expiresAt: now.AddMinutes(25),
+                absoluteExpiresAt: now.AddHours(11),
+                status: SessionStatus.Active,
+                cancellationToken: cancellationToken);
         }
 
         private static void AssertMinimizedUserSummary(
@@ -805,7 +1318,9 @@ namespace G1.Identity.ContractTests
             return session;
         }
 
-        private static async Task<TestHost> CreateHostAsync(CancellationToken cancellationToken)
+        private static async Task<TestHost> CreateHostAsync(
+            CancellationToken cancellationToken,
+            TimeProvider? timeProvider = null)
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions
             {
@@ -827,6 +1342,11 @@ namespace G1.Identity.ContractTests
             });
 
             builder.Configure();
+            if (timeProvider is not null)
+            {
+                builder.Services.AddSingleton(timeProvider);
+            }
+
             builder.Services.AddAuthentication(options =>
                 {
                     options.DefaultAuthenticateScheme = TestAuthScheme;
@@ -918,6 +1438,26 @@ namespace G1.Identity.ContractTests
                 {
                     claims.Add(new Claim(claimType, value));
                 }
+            }
+        }
+
+        private sealed class MutableTimeProvider : TimeProvider
+        {
+            private DateTimeOffset _utcNow;
+
+            internal MutableTimeProvider(DateTimeOffset initialUtcNow)
+            {
+                _utcNow = initialUtcNow;
+            }
+
+            public override DateTimeOffset GetUtcNow()
+            {
+                return _utcNow;
+            }
+
+            internal void Advance(TimeSpan delta)
+            {
+                _utcNow = _utcNow.Add(delta);
             }
         }
 

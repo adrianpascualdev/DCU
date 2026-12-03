@@ -15,5 +15,6 @@ namespace G1.Identity.Mock.Models
         IReadOnlyList<string> AuthenticationMethods,
         string DeviceLabel,
         DateTimeOffset? RevokedAt,
-        string? RevocationReason);
+        string? RevocationReason,
+        string? BrowserId = null);
 }

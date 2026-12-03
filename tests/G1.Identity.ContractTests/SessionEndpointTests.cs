@@ -25,7 +25,7 @@ namespace G1.Identity.ContractTests
         {
             var cancellationToken = TestContext.Current.CancellationToken;
             await using var host = await CreateHostAsync(cancellationToken);
-            host.Sessions.Create(@"ses_current", @"usr_1", @"cli_1", [@"mock"], @"Actual");
+            host.Sessions.Create(@"ses_current", @"usr_1", @"cli_1", [@"mock"], @"Actual", @"browser_private");
             host.Sessions.Create(@"ses_other", @"usr_1", @"cli_1", [@"mock"], @"Otro");
             host.Sessions.Create(@"ses_foreign", @"usr_2", @"cli_1", [@"mock"], @"Ajeno");
 
@@ -35,6 +35,7 @@ namespace G1.Identity.ContractTests
             using var document = JsonDocument.Parse(await listed.Content.ReadAsStringAsync(cancellationToken));
             Assert.Equal(2, document.RootElement.GetProperty(@"total").GetInt32());
             Assert.DoesNotContain(@"ses_foreign", document.RootElement.ToString(), StringComparison.Ordinal);
+            Assert.DoesNotContain(@"browser_private", document.RootElement.ToString(), StringComparison.Ordinal);
             Assert.Contains(document.RootElement.GetProperty(@"items").EnumerateArray(),
                 item => item.GetProperty(@"sessionId").GetString() == @"ses_current"
                     && item.GetProperty(@"current").GetBoolean());
