@@ -4,13 +4,22 @@ Para G2 (Gestión Deportiva), G3 (Socios y Cuotas) y G4 (Comunicaciones y
 Equipaciones). La fuente normativa es [OpenAPI 3.1, versión `1.0.0`][openapi].
 Consulta las [reglas del contrato][contrato] y su [CHANGELOG][changelog].
 
+> **Alcance contractual:** esta guía describe el contrato `1.0.0` de la rama
+> actual. Los acuerdos de integración G1 v1.1 y el contrato técnico `2.0.0`
+> de la rama `g1/contrato-mock-nuget-frontend` siguen pendientes de
+> coordinación; su adopción no se presupone para la PR #11.
+
 **Estado de la rama:** el host publica Swagger y el documento OpenAPI, y
 registra sesiones, logout de la API y catálogos. Dispone del montaje del
 selector y su POST; el arranque normal aún no registra el proveedor OIDC,
-la persistencia ni los endpoints de fixtures. `/me` y las consultas de
-usuarios no están implementados. Puedes generar el cliente ya; consulta la
-[matriz de pruebas][cobertura] y la [validación de fase A][validacion] para
-distinguir la cobertura de esta rama de las pruebas temporales con DEV2.
+la persistencia ni los endpoints de fixtures. `GET /api/v1/identity/me`,
+`GET /api/v1/identity/users/{userId}/summary` y
+`POST /api/v1/identity/users/lookup` están implementados en esta rama y
+cubiertos por las pruebas de contrato; la integración del host normal con un
+access token Bearer real sigue pendiente. Puedes generar el cliente ya;
+consulta la [matriz de pruebas][cobertura] y la
+[validación de fase A][validacion] para distinguir la cobertura de esta rama
+de las pruebas temporales con DEV2.
 
 ## Arranque local
 
@@ -110,6 +119,22 @@ explícitamente autorizada. La matriz definitiva sigue abierta en
 `Secure`, `SameSite=Lax`); las escrituras con cookie requieren antiforgery.
 El ejemplo Bearer no decide BFF frente a SPA ([D-001][d001]).
 
+### Sesión activa en `/me`, `/summary` y `/lookup`
+
+Los tres endpoints exigen una sesión activa, no solo un JWT con firma válida.
+Sin credencial, la API responde `401` con `identity.session.required`. Con una
+credencial presente pero sin `sid`, o con una sesión revocada, caducada, ajena
+o inexistente, responde `401` con `identity.session.invalid`. Si la sesión es
+válida pero falta el permiso exigido por `/summary` o `/lookup`, responde
+`403` con `identity.permission.denied`. `/me` no exige un permiso adicional.
+
+En OpenAPI, `/me` declara `Cache-Control: no-store` en el `200`; las pruebas
+de contrato verifican la cabecera en los tres endpoints, pero falta
+comprobarla en el host integrado. La comprobación de sesión se hace contra el
+almacén del host: un token de otro proveedor o un `sid` que no exista en ese
+almacén no basta. Las pruebas de contrato cubren estos casos; la repetición
+con el proveedor OIDC integrado sigue pendiente.
+
 ### Flujo verificado y aceptación pendiente de `/me`
 
 La [prueba con el proveedor de DEV2][e2e] recorrió en Chromium la autorización
@@ -119,11 +144,16 @@ temporal. Con el proveedor en el puerto `7180` y el callback en el `3000`,
 Chromium bloqueó la navegación al callback por la política del selector
 (`form-action 'self'`).
 
-`GET /api/v1/identity/me` devolvió `404` con un Bearer real.
-`/connect/userinfo` respondió correctamente, pero es una operación distinta.
-Cuando se publique `/me`, usa el cliente del ejemplo anterior con un access
-token vigente del mismo proveedor. Para SC-001, registra el `200` autenticado
-desde un clon en 15 minutos o menos. No registres códigos, tokens ni secretos.
+En la ejecución E2E registrada en la [validación de fase A][validacion]
+(1 de diciembre de 2026), el host temporal de DEV2 devolvió `404` con un
+Bearer real en `GET /api/v1/identity/me`; ese resultado es histórico y no
+describe el endpoint de esta rama. El endpoint está
+implementado y cubierto por las pruebas de contrato, pero la prueba E2E con
+un host que lo monte y comparta el almacén de sesiones sigue pendiente.
+Cuando se ejecute, usa el cliente del ejemplo anterior con un access token
+vigente y registra el `200` autenticado. Para SC-001, el recorrido desde un
+clon debe completarse en 15 minutos o menos. No registres códigos, tokens ni
+secretos.
 
 ## Identidad, permisos y contacto
 
@@ -159,7 +189,7 @@ son obligatorios en OpenAPI. `detail`, `instance` y `errors` pueden aparecer.
 | --- | --- | --- |
 | `400` | `identity.request.invalid` | Petición inválida; revisa parámetros, cuerpo o cabeceras. |
 | `401` | `identity.session.required` | Falta la credencial. |
-| `401` | `identity.session.invalid` | Credencial caducada, revocada o inválida. |
+| `401` | `identity.session.invalid` | Credencial válida sin sesión activa: caducada, revocada, ajena o inexistente. |
 | `403` | `identity.permission.denied` | La identidad es válida, pero no tiene el permiso. |
 | `404` | `identity.user.not_found` | Recurso inexistente o no visible. |
 | `429` | `identity.rate_limited` | Límite superado; respeta `Retry-After`. |
@@ -186,9 +216,11 @@ diagnóstico; respeta `Cache-Control: no-store` y no intentes leer JSON de un
   registrada. `POST /connect/revoke` revoca un token mediante RFC 7009; su
   `200` vacío tampoco distingue un token ya inválido.
 - En G1, la revocación de la sesión o del refresh debe surtir efecto en la
-  siguiente validación: tras el logout, `/me` debe rechazar la sesión y el
-  refresh revocado no puede volver a canjearse. Esto queda pendiente de
-  comprobar con sesiones emitidas por el proveedor integrado.
+  siguiente validación: tras el logout, `/me`, `/summary` y `/lookup` rechazan
+  la sesión con `401 identity.session.invalid`, y el refresh revocado no puede
+  volver a canjearse. Las pruebas de contrato de la rama cubren la revocación
+  con sesiones de prueba; falta repetirlo con sesiones emitidas por el
+  proveedor integrado.
 - Un access token JWT ya emitido puede seguir siendo válido en otra API que
   lo acepte expresamente y lo valide de forma local hasta su `exp`. Su vida
   por defecto es de cinco minutos en desarrollo y pruebas. No hay
@@ -221,7 +253,10 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
 
 - **DEV1:** revisión de exactitud contractual de esta guía (T058/FR-049) y
   del CHANGELOG (T063/FR-050).
-- **G2, G3 o G4:** cuando estén integrados el registro del cliente, OIDC,
+- **DEV5:** ejecutar la prueba E2E de `/me` contra un host que monte el
+  endpoint y comparta el almacén de sesiones; registrar el `200`, el
+  `sessionId` y el `401 identity.session.invalid` tras el logout (T053).
+- **G2, G3 o G4:** cuando el host integre el registro del cliente, OIDC,
   fixtures y `/me`, seguir la guía desde un clon y registrar un `200` de
   `/me` en 15 minutos o menos (SC-001). Falta además ejecutar con el host
   integrado las comprobaciones de audiencias, contacto y revocación.

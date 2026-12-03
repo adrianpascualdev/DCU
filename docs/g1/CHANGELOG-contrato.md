@@ -19,14 +19,28 @@ operaciones estén disponibles en el host.
   Datos ficticios y volátiles, según la excepción de persistencia anotada
   en `x-persistence-exception`.
 
-En la rama revisada, Swagger/OpenAPI, sesiones/logout de API y catálogos ya
-están registrados en el host. La [matriz de cobertura][cobertura] detalla qué
-falta para el recorrido autenticado y la validación de las operaciones. La
-[validación de fase A][validacion] recoge el flujo con el proveedor OAuth del
-mock de DEV2 en un entorno temporal, sin incorporarlo a esta rama. Esta
-versión no incluye el servidor OAuth definitivo, registro o verificación
-reales, recuperación, 2FA, administración de usuarios, introspección ni
-contacto de terceros.
+En la rama revisada, Swagger/OpenAPI, sesiones/logout de API, catálogos y los
+endpoints de identidad `/me`, `/summary` y `/lookup` están implementados y
+cubiertos por las pruebas de contrato. Los tres exigen una sesión activa: sin
+credencial devuelven `401 identity.session.required`; con una sesión revocada,
+caducada, ajena o inexistente, `401 identity.session.invalid`; y `/summary` o
+`/lookup` sin su permiso, `403 identity.permission.denied`. Las pruebas de
+contrato verifican `Cache-Control: no-store` en las respuestas
+correspondientes; falta comprobarlo en el host integrado. La integración del
+host normal con el proveedor OIDC y un Bearer real sigue pendiente; el `404`
+observado en el host temporal de DEV2 en la validación de fase A del 1 de
+diciembre de 2026 es histórico. La [matriz de cobertura][cobertura] detalla
+qué falta para el recorrido autenticado y la validación de las
+operaciones. La [validación de fase A][validacion] recoge el flujo con el
+proveedor OAuth del mock de DEV2 en un entorno temporal, sin incorporarlo a
+esta rama. Esta versión no incluye el servidor OAuth definitivo, registro o
+verificación reales, recuperación, 2FA, administración de usuarios,
+introspección ni contacto de terceros.
+
+> **Nota de coordinación:** los acuerdos de integración G1 v1.1 y el contrato
+> técnico `2.0.0` de la rama `g1/contrato-mock-nuget-frontend` están pendientes
+> de coordinación. No forman parte de la versión `1.0.0` ni se presupone su
+> adopción para la PR #11.
 
 ### Estado de las decisiones
 
