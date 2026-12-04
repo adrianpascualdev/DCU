@@ -12,7 +12,6 @@ on:
   pull_request:
     branches:
       - 001-g1-identidad-contrato-mock
-
 permissions:
   contents: read
 
@@ -61,16 +60,16 @@ jobs:
             exit 1
           fi
 
+      - name: Instalar dependencias y compilar el selector React
+        run: |
+          npm ci --prefix src/G1.Identity.Mock.Ui
+          npm run build --prefix src/G1.Identity.Mock.Ui
+
       - name: Restaurar dependencias
         run: dotnet restore G1.Identity.slnx
 
       - name: Compilar
         run: dotnet build G1.Identity.slnx --configuration Release --no-restore
-
-      - name: Instalar dependencias y compilar el selector React
-        run: |
-          npm ci --prefix src/G1.Identity.Mock.Ui
-          npm run build --prefix src/G1.Identity.Mock.Ui
 
       - name: Instalar las dependencias de accesibilidad E2E
         run: npm ci --prefix tests/G1.Identity.E2E
@@ -82,6 +81,7 @@ jobs:
       - name: Ejecutar pruebas
         env:
           G1_RUN_SELECTOR_E2E: '1'
+          G1_PLAYWRIGHT_BROWSER: 'chromium'
         run: dotnet test --solution G1.Identity.slnx --configuration Release --no-build
 
       - name: Validar el contrato con Redocly
@@ -111,3 +111,4 @@ jobs:
         with:
           base: .oasdiff-openapi-base.yaml
           revision: ${{ env.CONTRACT }}
+
