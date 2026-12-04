@@ -61,6 +61,7 @@ namespace G1.Identity.Mock
             var app = builder.Build();
             (await app.UseMiddlewaresAsync()).UseRegisterEndpointDefinitions();
             app.MapIdentityEndpoints();
+            app.MapMockPersonaEndpoints();
 
             try
             {
