@@ -82,11 +82,26 @@ namespace G1.Identity.E2E
                 await SeedData.EnsureSeedDataAsync(database, cancellationToken);
             }
 
-            (await _app.UseMiddlewaresAsync()).UseRegisterEndpointDefinitions();
+            // Destino mínimo exclusivo de este fixture aislado: el objetivo es comprobar el POST
+            // del selector, el 303, el contexto, el antiforgery y el almacenamiento. No es
+            // evidencia del flujo OAuth real, que cubren AuthorizationFlowSpecs con un host real.
+            _app.Use(async (context, next) =>
+            {
+                if (context.Request.Path.Equals("/connect/authorize", StringComparison.Ordinal))
+                {
+                    context.Response.StatusCode = StatusCodes.Status200OK;
+                    context.Response.ContentType = "text/html";
+                    await context.Response.WriteAsync(
+                        "<!doctype html><html lang=\"es\"><title>fixture-only</title></html>",
+                        cancellationToken);
+                    return;
+                }
+
+                await next();
+            });
+
+            (await _app.UseMiddlewaresAsync(cancellationToken)).UseRegisterEndpointDefinitions();
             _app.MapMockPersonaEndpoints();
-            // Destino mínimo exclusivo del fixture aislado: este host no expone OAuth real.
-            // Solo completa la navegación 303 para poder comprobar contexto, antiforgery y almacenamiento.
-            _app.MapGet("/connect/authorize", () => Results.Text("fixture-only", "text/plain"));
             await _app.StartAsync(cancellationToken);
         }
 
@@ -101,17 +116,19 @@ namespace G1.Identity.E2E
                 ClientId = ClientId,
                 ClientType = OpenIddictConstants.ClientTypes.Public,
             }, cancellationToken);
+            var referenceId = Guid.NewGuid().ToString("N");
             var token = await tokens.CreateAsync(new OpenIddictTokenDescriptor
             {
                 ApplicationId = await applications.GetIdAsync(application, cancellationToken),
                 ExpirationDate = DateTimeOffset.UtcNow.AddMinutes(5),
+                ReferenceId = referenceId,
                 Status = OpenIddictConstants.Statuses.Valid,
                 Type = OpenIddictConstants.TokenTypeIdentifiers.Private.RequestToken,
             }, cancellationToken);
             var request = new OpenIddictRequest
             {
                 ClientId = ClientId,
-                RequestUri = $"urn:ietf:params:oauth:request_uri:{await tokens.GetIdAsync(token, cancellationToken)}",
+                RequestUri = $"urn:ietf:params:oauth:request_uri:{referenceId}",
             };
 
             var context = new DefaultHttpContext();
