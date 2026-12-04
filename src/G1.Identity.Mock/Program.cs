@@ -1,7 +1,10 @@
 using G1.Identity.Mock.Extensions;
+using G1.Identity.Mock.Endpoints;
 using G1.Identity.Mock.Auth;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using OpenIddict.Validation.AspNetCore;
 
 namespace G1.Identity.Mock
 {
@@ -23,8 +26,41 @@ namespace G1.Identity.Mock
                 .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme)
                 .AddMockPersona();
 
+            // Los endpoints de identidad usan RequireAuthorization sin scheme; conserva
+            // cookie OIDC + Bearer OpenIddict validado en el servidor local.
+            builder.Services.PostConfigure<AuthorizationOptions>(options =>
+            {
+                var schemes = new[]
+                {
+                    CookieAuthenticationDefaults.AuthenticationScheme,
+                    OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme,
+                };
+                options.DefaultPolicy = new AuthorizationPolicyBuilder(schemes)
+                    .RequireAuthenticatedUser()
+                    .Build();
+                foreach (var name in new[]
+                {
+                    Constants.Permissions.IdentityAdmin,
+                    Constants.Permissions.UserSummaryRead,
+                    Constants.Permissions.UserLookup,
+                })
+                {
+                    var policy = options.GetPolicy(name);
+                    if (policy is null)
+                    {
+                        continue;
+                    }
+
+                    var policyBuilder = new AuthorizationPolicyBuilder(
+                        policy.AuthenticationSchemes.Concat(schemes).Distinct(StringComparer.Ordinal).ToArray());
+                    policyBuilder.AddRequirements(policy.Requirements.ToArray());
+                    options.AddPolicy(name, policyBuilder.Build());
+                }
+            });
+
             var app = builder.Build();
             (await app.UseMiddlewaresAsync()).UseRegisterEndpointDefinitions();
+            app.MapIdentityEndpoints();
 
             try
             {
