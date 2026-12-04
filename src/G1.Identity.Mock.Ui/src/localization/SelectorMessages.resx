@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+    <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+    <resheader name="version"><value>2.0</value></resheader>
+    <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+    <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+    <data name="heading" xml:space="preserve">
+        <value>Selector de personas de prueba</value>
+    </data>
+    <data name="fictionalDataNotice" xml:space="preserve">
+        <value>Los datos son ficticios y se pierden al reiniciar el servicio. No introduzcas datos reales.</value>
+    </data>
+    <data name="previewNotice" xml:space="preserve">
+        <value>Vista de desarrollo: puedes probar la selección sin iniciar sesión.</value>
+    </data>
+    <data name="loadingPersonas" xml:space="preserve">
+        <value>Cargando personas de prueba…</value>
+    </data>
+    <data name="emptyPersonas" xml:space="preserve">
+        <value>No hay personas de prueba disponibles.</value>
+    </data>
+    <data name="loadError" xml:space="preserve">
+        <value>No se pudo cargar la lista de personas de prueba. Vuelve a intentarlo.</value>
+    </data>
+    <data name="retryLoad" xml:space="preserve">
+        <value>Volver a cargar la lista</value>
+    </data>
+    <data name="invalidSelection" xml:space="preserve">
+        <value>Elige una persona de la lista.</value>
+    </data>
+    <data name="previewConfirmation" xml:space="preserve">
+        <value>Selección de prueba: {name}.</value>
+    </data>
+    <data name="submissionError" xml:space="preserve">
+        <value>No se pudo iniciar el envío de la selección. Vuelve a intentarlo.</value>
+    </data>
+    <data name="personaLabel" xml:space="preserve">
+        <value>Persona de prueba (campo obligatorio)</value>
+    </data>
+    <data name="personaPrompt" xml:space="preserve">
+        <value>Elige una persona</value>
+    </data>
+    <data name="continuationUnavailable" xml:space="preserve">
+        <value>Todavía no puedes continuar con la autorización desde este selector.</value>
+    </data>
+    <data name="previewHelp" xml:space="preserve">
+        <value>Confirma la selección para probar el formulario.</value>
+    </data>
+    <data name="authorizationHelp" xml:space="preserve">
+        <value>Confirma para continuar con la autorización.</value>
+    </data>
+    <data name="previewAction" xml:space="preserve">
+        <value>Probar selección</value>
+    </data>
+    <data name="continueAction" xml:space="preserve">
+        <value>Continuar</value>
+    </data>
+    <data name="submittingSelection" xml:space="preserve">
+        <value>Procesando la selección…</value>
+    </data>
+</root>

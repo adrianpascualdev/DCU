@@ -15,6 +15,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Playwright" />
     <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="../../src/G1.Identity.Mock/G1.Identity.Mock.csproj" />
   </ItemGroup>
 
 </Project>
