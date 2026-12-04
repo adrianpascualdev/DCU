@@ -1,0 +1,125 @@
+.page {
+    padding-block: var(--spacing-md);
+}
+
+.panel {
+    --bs-card-bg: var(--color-surface);
+    --bs-card-border-color: var(--color-border-light);
+    --bs-card-border-radius: var(--border-radius-lg);
+    --bs-card-inner-border-radius: calc(var(--bs-card-border-radius) - var(--bs-card-border-width));
+
+    box-shadow: var(--shadow-md);
+}
+
+.header {
+    --bs-card-cap-bg: var(--color-primary);
+    --bs-card-cap-color: var(--color-text-inverse);
+    --color-focus: var(--color-text-inverse);
+}
+
+.header,
+.content {
+    padding: var(--spacing-md);
+}
+
+.header h1 {
+    margin: 0;
+    font-size: var(--font-size-2xl);
+    font-weight: var(--font-weight-bold);
+    line-height: var(--line-height-tight);
+}
+
+.notice {
+    --bs-alert-color: var(--color-warning);
+    --bs-alert-bg: var(--color-warning-surface);
+    --bs-alert-border-color: var(--color-warning-border);
+
+    border-inline-start: var(--accent-border-width) solid var(--color-accent);
+}
+
+.error {
+    --bs-alert-color: var(--color-danger);
+    --bs-alert-bg: var(--color-danger-surface);
+    --bs-alert-border-color: var(--color-danger-border);
+}
+
+.form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: var(--spacing-sm);
+}
+
+.form > div:first-child {
+    justify-self: stretch;
+}
+
+.label {
+    color: var(--color-text-secondary);
+    font-weight: var(--font-weight-semibold);
+}
+
+.help {
+    color: var(--color-text-secondary);
+    margin-block-end: var(--spacing-sm);
+}
+
+.select {
+    appearance: auto;
+    min-block-size: var(--control-min-height);
+    padding: var(--spacing-sm);
+    color: var(--color-text-primary);
+    background: var(--color-surface);
+    border: var(--border-width) solid var(--color-border);
+    border-radius: var(--border-radius-md);
+}
+
+.primaryButton {
+    --bs-btn-bg: var(--color-primary);
+    --bs-btn-border-color: var(--color-primary);
+    --bs-btn-hover-bg: var(--color-primary-hover);
+    --bs-btn-hover-border-color: var(--color-primary-hover);
+    --bs-btn-active-bg: var(--color-primary-hover);
+    --bs-btn-active-border-color: var(--color-primary-hover);
+
+    justify-self: stretch;
+}
+
+.secondaryButton {
+    --bs-btn-bg: var(--color-secondary);
+    --bs-btn-border-color: var(--color-secondary);
+    --bs-btn-hover-bg: var(--color-secondary-hover);
+    --bs-btn-hover-border-color: var(--color-secondary-hover);
+    --bs-btn-active-bg: var(--color-secondary-hover);
+    --bs-btn-active-border-color: var(--color-secondary-hover);
+}
+
+.primaryButton,
+.secondaryButton {
+    --bs-btn-color: var(--color-text-inverse);
+    --bs-btn-hover-color: var(--color-text-inverse);
+    --bs-btn-active-color: var(--color-text-inverse);
+
+    min-block-size: var(--control-min-height);
+}
+
+.panel :focus-visible {
+    outline: var(--focus-width) solid var(--color-focus, Highlight);
+    outline-offset: var(--focus-offset);
+    box-shadow: none;
+}
+
+@media (min-width: 576px) {
+    .page {
+        padding-block: var(--spacing-xl);
+    }
+
+    .header,
+    .content {
+        padding: var(--spacing-lg);
+    }
+
+    .primaryButton {
+        justify-self: start;
+    }
+}
