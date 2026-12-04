@@ -84,6 +84,9 @@ namespace G1.Identity.E2E
 
             _app.UseMiddlewares().UseRegisterEndpointDefinitions();
             _app.MapMockPersonaEndpoints();
+            // Destino mínimo exclusivo del fixture aislado: este host no expone OAuth real.
+            // Solo completa la navegación 303 para poder comprobar contexto, antiforgery y almacenamiento.
+            _app.MapGet("/connect/authorize", () => Results.Text("fixture-only", "text/plain"));
             await _app.StartAsync(cancellationToken);
         }
 

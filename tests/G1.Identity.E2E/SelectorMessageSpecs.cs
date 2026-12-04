@@ -51,12 +51,12 @@ namespace G1.Identity.E2E
         {
             await using var context = await browser.NewContextAsync();
             var page = await context.NewPageAsync();
-            var errors = new ConcurrentQueue<string>();
+            var messages = new ConcurrentQueue<IConsoleMessage>();
             page.Console += (_, message) =>
             {
                 if (message.Type == "error")
                 {
-                    errors.Enqueue(message.Text);
+                    messages.Enqueue(message);
                 }
             };
 
@@ -84,6 +84,29 @@ namespace G1.Identity.E2E
             await page.GotoAsync(browser.DevelopmentUrl);
             await Expect(page.GetByRole(AriaRole.Alert)).ToHaveTextAsync("No se pudo cargar el selector de personas.");
             await Expect(page.GetByRole(AriaRole.Combobox)).ToHaveCountAsync(0);
+
+            var errors = new List<string>();
+            foreach (var message in messages)
+            {
+                var parts = new List<string>();
+                if (!string.IsNullOrWhiteSpace(message.Text))
+                {
+                    parts.Add(message.Text);
+                }
+
+                foreach (var argument in message.Args)
+                {
+                    var value = await argument.EvaluateAsync<string>(
+                        "value => value instanceof Error ? value.message : String(value)");
+                    if (!string.IsNullOrWhiteSpace(value))
+                    {
+                        parts.Add(value);
+                    }
+                }
+
+                errors.Add(string.Join(" ", parts));
+            }
+
             Assert.Contains(errors, error => error.Contains(
                 $"SelectorMessages.resx: {diagnostic}", StringComparison.Ordinal));
         }
