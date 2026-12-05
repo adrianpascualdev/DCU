@@ -1,0 +1,242 @@
+# Validación de cierre DEV5 — fase A
+
+**2026-12-05 · DEV5 `b64b237` · host temporal [`80e6e8b`][host-integrado].**
+El host se validó en un worktree detached de `origin/dev1/integracion-g1-pr17`.
+Su base común era `f7e79bd`, incorpora DEV2 `774c0f4` y conserva `b64b237`
+como ancestro. `AuthorizationFlowSpecs.cs` y `PerformanceTests.cs` coinciden
+en ambas revisiones. Los resultados del host, fixtures y navegadores
+corresponden a `80e6e8b`, no a la rama común definitiva.
+
+La PR [#11](https://github.com/adrianpascualdev/DCU/pull/11) continúa en
+Draft. El contrato de esta validación es **`1.0.0`**; el acuerdo G1 v1.1 y el
+contrato técnico `2.0.0` (`fce3bf4`) siguen pendientes de ratificación.
+D-001 y D-016 siguen abiertas.
+
+## Evidencia integrada del 5 de diciembre
+
+### Regresión Release en `80e6e8b`
+
+Windows, Node.js `24.16.0`, npm `11.13.0`, SDK .NET `10.0.404` y Playwright
+`1.64.1`. El build React precedió a restore, build .NET y publicación; el build
+Release terminó con **0 avisos y 0 errores**. El host publicado en `Testing`
+sirvió discovery, JWKS, listado de personas y `/identity-ui/index.html` con
+sus JS y CSS. El `/me` anónimo devolvió `401 identity.session.required`.
+
+| Suite | Total | Aprobadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: | ---: |
+| Solución Release con Chromium | 358 | 351 | 0 | 7 |
+| E2E Chromium (incluida en solución) | 23 | 17 | 0 | 6 |
+| E2E Firefox | 23 | 17 | 0 | 6 |
+| Contrato Release independiente | 328 | 327 | 0 | 1 |
+| Compatibilidad SQLite Release independiente | 7 | 7 | 0 | 0 |
+
+Las omisiones corresponden a los seis OAuth sin orígenes configurados y a
+T061 sin host configurado. Sí se habilitaron el selector y los errores
+opt-in: 400/403/503 pasaron **3/3 por navegador**. T053 y T061 se ejecutaron
+por separado con el host real, como se registra a continuación.
+
+### T053: seis E2E OAuth con proveedor real
+
+**2026-12-05, `80e6e8b`**, host OAuth/API publicado en Release y ejecutado en
+HTTPS de loopback en Windows, con callback HTTPS de prueba separado. Chromium
+156 y Firefox 157 usaron Playwright `1.64.1`, `cli_mock_spa` y `offline_access`.
+Se reinició el host antes de cada caso para respetar el rate limiting.
+
+| Caso `AuthorizationFlowSpecs` | Chromium, serie final | Firefox, serie final |
+| --- | --- | --- |
+| `HostedSelectorContinuesAuthorizationWithS256WithoutBrowserTokenStorage`: PKCE S256, rechazo del código reutilizado y almacenamiento vacío | Aprobado | Aprobado |
+| `RefreshRotationRejectsPreviousToken`: rotación y rechazo del refresh anterior | Aprobado | Aprobado |
+| `RevocationRejectsActiveRefreshToken`: revocación explícita de refresh | Aprobado | Aprobado |
+| `LogoutClearsSessionAndRejectsRefreshToken` sin retorno: `204` | Aprobado | Aprobado |
+| `LogoutClearsSessionAndRejectsRefreshToken` con retorno: `302`, `Location` registrada y `state` intacto | Aprobado | Aprobado |
+| `HostedSelectorAccessTokenReadsCurrentIdentityAndRejectsRevokedSession`: `401` anónimo, `200 no-store` con Bearer sin cookies, logout API `204` y `401` con el mismo token | Aprobado | Aprobado |
+
+En ambas variantes de logout OIDC, el GET no revocó, el POST sin antiforgery
+devolvió `400` y la confirmación eliminó la cookie e invalidó el refresh
+activo. El primer barrido tuvo **5 aprobadas, 1 fallida y 0 omitidas por
+navegador**: el primer caso PKCE agotó el tiempo de espera de 30 s. La
+repetición dirigida de ese caso pasó en ambos navegadores. La serie final
+completa pasó **6 aprobadas, 0 fallidas y 0 omitidas por navegador**, sin
+cambios de código entre las ejecuciones. No se determinó la causa del
+timeout.
+
+### T061: medición real de `/me`
+
+**2026-12-05, `80e6e8b`: 1 aprobada, 0 fallidas, 0 omitidas.**
+`PerformanceTests.CurrentIdentityP95IsBelow200MillisecondsAfterWarmup`
+registró **p95 de 7,259 ms**, por debajo de los **200 ms** de SC-007. Se
+excluyeron cinco peticiones de calentamiento y se midieron
+[100 respuestas completas en orden de ejecución][muestras-t061].
+El p95 es la muestra en la posición 95 al ordenar esos 100 valores.
+
+Host y runner Release en HTTPS de loopback, WSL Ubuntu 26.04.1 y
+ASP.NET Core/.NET `10.0.15`, sin suites en paralelo. Se usó un certificado
+efímero con confianza limitada al proceso y un Bearer real obtenido por
+PKCE para una sesión ficticia nueva, distinta de las sesiones revocadas
+por los E2E. La prueba verificó `401` anónimo, `200` autenticado con la
+identidad esperada y `Cache-Control: no-store`. La cifra acredita ese host
+local y esas condiciones; no caracteriza producción ni la rama común.
+
+Los resultados OAuth se transcribieron de los tres CSV originales y el
+p95 del registro del runner. Se conservan aquí solo los resultados y
+las latencias numéricas; los originales no se incorporan al repositorio.
+
+## Regresión Release
+
+**Histórico del 2026-12-03:** `3aa9774` más el diff local de cierre, sin
+host OAuth/API integrado. Estas cifras no son las de `80e6e8b`.
+
+Windows, Node.js `24.16.0`, .NET SDK `10.0.404`, Playwright `1.64.1` y
+Chromium. `npm ci` en UI y E2E, typecheck y build de React, `dotnet restore`
+y build Release de `G1.Identity.slnx` después de generar los assets: correctos.
+Build .NET: **0 avisos y 0 errores**. Para E2E se activaron
+`G1_RUN_SELECTOR_E2E=1` y `G1_RUN_SELECTOR_ERROR_A11Y=1`.
+
+| Suite | Total | Aprobadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: | ---: |
+| Solución completa | 250 | 244 | 0 | 6 |
+| Contrato | 221 | 220 | 0 | 1 |
+| Compatibilidad SQLite | 7 | 7 | 0 | 0 |
+| E2E Chromium | 22 | 17 | 0 | 5 |
+| `AccessibilitySpecs` | 7 | 7 | 0 | 0 |
+| Errores reales 400/403/503 (subconjunto, repetición dirigida) | 3 | 3 | 0 | 0 |
+| `SelectorMessageSpecs` | 5 | 5 | 0 | 0 |
+| `TokenStorageSpecs` | 4 | 4 | 0 | 0 |
+| `AuthorizationFlowSpecs` | 5 | 0 | 0 | 5 |
+| `ProviderSubstitutionTests` (subconjunto de contrato) | 1 | 1 | 0 | 0 |
+
+Las ejecuciones dirigidas repiten casos de las suites completas. El tiempo
+local fue 11,7 s para la suite de contrato independiente y 24,9 s para el
+proyecto E2E dentro de la ejecución de solución; esos tiempos no acreditan
+NFR-008 para la CI con el recorrido integrado.
+
+- **Aprobadas:** axe-core, contraste, teclado y foco en el selector; HTML
+  real de Kestrel para 400/403/503, sin reproducir el timeout 403.
+  Los casos del catálogo consumen `SelectorMessages.resx` y verifican
+  interpolación y fallos de catálogo. Los casos del POST nativo conservan
+  `requestUri`, `clientId`, `personaKey` y `__RequestVerificationToken`,
+  envío único y almacenamiento web vacío. No hay diferencias en
+  `src/G1.Identity.Mock.Ui/` desde `f5cf082`.
+- **Omitidas:** cuatro flujos OAuth por falta de `G1_OIDC_ORIGIN`; el quinto,
+  por falta de ese proveedor y de `G1_ME_ORIGIN`; T061, por falta de host
+  configurado. No se registraron muestras ni p95. El control negativo de
+  configuración de T053 rechazó deliberadamente `/a/..` antes de contactar
+  con el proveedor; se ejecutó aparte y no es una ejecución E2E de T053.
+- **Requisitos de host para repetir:** host HTTPS local que sirva el build y las personas,
+  proveedor OIDC de desarrollo con `cli_mock_spa`, callback HTTPS registrado,
+  PKCE S256 y sesión G1 compartida con la API que valide el Bearer y monte
+  `/me` y el logout. Para T061: `G1_ME_ORIGIN`, `G1_ME_ACCESS_TOKEN` efímero
+  de una persona ficticia y `G1_ME_USER_ID`. La medición exige 5
+  calentamientos, 100 respuestas completas y p95 <200 ms. Un `404` con el
+  entorno configurado falla; no hay muestras en ese caso.
+- **Manual:** NVDA previo del selector fue exploratorio. En el 400 se confirmó
+  el anuncio del título, H1 y recuperación; faltan región principal y foco.
+  No hay evidencia manual completa de 403 ni 503. Sigue el
+  [procedimiento E2E][nvda] para completar la comprobación. El resultado
+  axe/teclado no sustituye esa aceptación manual.
+
+## Criterios de cierre
+
+| Tarea | Hecho y verificado | Pendiente o bloqueo | Responsable |
+| --- | --- | --- | --- |
+| T004 | React 19, TypeScript estricto, Vite, `npm ci`, typecheck y build. | Proponer cierre técnico; registro formal en `tasks.md`. | DEV5 / DEV1 |
+| T029 | Selector La Safor, foco visible, teclado y axe; sin almacenamiento de tokens. | Proponer cierre técnico del selector; confirmación visual de DEV1. Publicación de host es T030. | DEV5 / DEV1 |
+| T053 | **Evidencia de aceptación disponible en host temporal:** 6/6 en Chromium y Firefox sobre `80e6e8b`. | Aceptación formal y validación en la común definitiva pendientes; falta SC-005 en CI. | DEV5 / DEV2 / DEV1 |
+| T054 | Selector y errores 400/403/503 pasan axe, contraste y comprobaciones de teclado/foco aplicables. Evidencia NVDA parcial del 400. | Abierta: completar y registrar la revisión manual. | DEV5 / persona revisora |
+| T057 | Regresión Release y recorrido OAuth integrado local; comprobaciones §§10–11 registradas. | Abierta: cobertura de las 19 operaciones (T052), evidencia de OAuth en CI (T056) y aceptación de T054. | DEV5 / DEV1 / DEV4 |
+| T058 | Guía revisada: generación de cliente, PKCE, D-003/D-016/D-017 y revocación. | Revisión contractual DEV1; SC-001 requiere un consumidor G2/G3/G4 con `/me` 200 en ≤15 min. | DEV5 / DEV1 / consumidor |
+| T061 | **Evidencia de aceptación disponible en host temporal:** p95 de 7,259 ms sobre `80e6e8b`, con 100 muestras. | Aceptación formal y validación en la común definitiva pendientes. | DEV5 / DEV2 / DEV1 |
+| T062 | Textos de interfaz en castellano, identificadores en inglés; recursos `.resx` de UI y host, catálogo UI verificado en Chromium. | Proponer cierre técnico; registro formal. | DEV5 / DEV1 |
+| T063 | CHANGELOG `1.0.0`, decisiones provisionales y política de incompatibilidades revisados. | Aprobación de exactitud contractual. | DEV5 / DEV1 |
+| T070 | Cuatro pruebas del selector y el flujo real de T053 comprueban que la UI no guarda tokens ni crea cookies propias. El arnés realiza el canje fuera del navegador. | Proponer cierre técnico del selector. D-001 abierta. | DEV5 / DEV1 |
+| T072 | Mismo consumidor acepta ambos proveedores y rechaza la confianza anterior cambiando emisor, cliente y claves en transporte controlado. | Proponer cierre técnico de la prueba; aceptación con consumidores reales aparte. D-016 abierta. | DEV5 / DEV1 |
+
+### Quickstart §§10–11 y revisión contractual
+
+- **§10 / US6:** contrato, compatibilidad y selector pasan con los límites de
+  la tabla. `IdentityEndpointsTests` valida respuestas HTTP y esquemas de
+  `/me`, `/summary` y `/lookup` en un host de pruebas. Los tres exigen sesión:
+  `401 identity.session.required` sin credencial y `401 identity.session.invalid`
+  cuando la sesión no es válida; `/summary` y `/lookup` devuelven
+  `403 identity.permission.denied` sin permiso. Se comprobó `Cache-Control:
+  no-store` en las respuestas aplicables. `/me` se verificó además con Bearer
+  real en `80e6e8b`; el `404` histórico correspondía a una composición
+  anterior. Ese E2E no acredita toda la matriz de permisos de resumen y lote.
+- **§11 / SC-006:** Redocly `2.83.0`, 0 errores y 5 avisos existentes
+  (dos URLs localhost, dos respuestas `4XX` y una `2XX`); oasdiff `1.41.0`
+  no detectó cambios frente a `f7e79bd`, ni rupturas frente a `main`
+  (`8c03ee1`). Como control negativo, quitar `/me` de una copia temporal
+  produjo `api-path-removed-without-deprecation` (salida 1 con `--fail-on ERR`).
+  El escaneo local de patrones del workflow no encontró coincidencias en
+  archivos rastreados. El bundle coincide con la copia
+  incrustada tras normalizar LF. En Windows, `export-openapi.sh runtime`
+  abortó en el `grep` final de CSP; la comprobación HTTP independiente contra
+  Kestrel confirmó copia publicada, ETag/304, assets Swagger y CSP esperada.
+  La [CI de PR de `3aa9774`][ci] está verde; corresponde al commit publicado,
+  no al diff local ni a la ejecución de OAuth, NVDA o rendimiento. Falta
+  acreditar SC-005 en cada PR y en otro navegador programado (T056), y NFR-008
+  en el entorno de CI exigido. En `80e6e8b`, Redocly mantuvo 0 errores y 5
+  avisos, y oasdiff no detectó cambios frente a `f7e79bd`. Los pases reales
+  de Chromium y Firefox del 5 de diciembre son ejecuciones locales.
+- **Para revisión T058/T063:** confirmar en la [guía](guia-consumo-identidad.md)
+  y el [CHANGELOG](CHANGELOG-contrato.md) los códigos y caché anteriores,
+  audiencia provisional `identity-api` (D-016), ámbitos por `userId` (D-003),
+  contacto propio (D-017), revocación efectiva en G1 frente a expiración del
+  JWT fuera de G1 (D-005) y la política de versionado y convivencia (D-014).
+
+## Propuesta para DEV1 (sin editar los archivos)
+
+- `docs/g1/validacion-fase-a.md`, §6: añadir la evidencia del 2026-12-05
+  de `80e6e8b`. Registrar `/me` con Bearer real y el p95 local de 7,259 ms
+  (100 muestras), con resumen y lote verificados por contrato dentro de su
+  alcance. Conservar §8 como histórico y añadir en §9 «400/403/503: 3/3
+  automatizadas por navegador; NVDA parcial para 400».
+- `tests/G1.Identity.ContractTests/README.md`, sección T061: sustituir
+  la indicación de `404` como omisión por «sin
+  `G1_ME_ORIGIN`, omitida; con origen configurado y `404`, fallida».
+- `specs/001-g1-identidad-contrato-mock/tasks.md`: proponer `[x]` para
+  T004/T062/T070/T072; T029 tras confirmar la revisión visual o si DEV1 acepta
+  la evidencia técnica como suficiente. Mantener T053/T054/T057/T061
+  abiertas; registrar la evidencia temporal de T053/T061 sin marcarlas como
+  aceptadas. T058/T063 pendientes de revisión y T058 también de SC-001.
+- `.github/workflows/ci-g1-identity.yml`: conservar el orden React → .NET
+  validado en el host temporal con los cambios de T030 de la PR #25.
+  Confirmar el recorrido OAuth integrado en Chromium por PR y en Firefox
+  en ejecución programada.
+
+## Texto propuesto para la PR #11
+
+> **Alcance.** Selector de personas React/TypeScript con diseño La Safor,
+> foco visible, catálogo `.resx` y POST nativo. Añade cobertura Chromium de
+> accesibilidad y almacenamiento, seis casos OAuth opt-in (incluido `/me`
+> con Bearer y logout de API), prueba de sustitución de proveedor y guía y
+> CHANGELOG del contrato 1.0.0.
+>
+> **Pruebas locales del host temporal `80e6e8b`.** Build Release correcto.
+> Solución sin OAuth configurado: 358 detectadas, 351 aprobadas, 0 fallidas
+> y 7 omitidas. En ejecuciones separadas con el host real, T053 pasó 6/6 en
+> Chromium y Firefox; T061 pasó con p95 de 7,259 ms y 100 muestras.
+> Los errores 400/403/503 pasaron axe 3/3 por navegador. Evidencia:
+> `docs/g1/validacion-dev5.md`.
+>
+> **Pendientes de aceptación.** T053/T061 tienen evidencia en el host
+> temporal; queda la validación en la rama común definitiva y la aceptación
+> formal. T054 requiere completar NVDA; T057 requiere evidencia de T052/T056.
+> DEV1 revisa T058/T063, confirma visualmente La Safor y coordina CI y fusión.
+> El acuerdo G1 v1.1 y el contrato técnico 2.0.0 quedan pendientes de
+> ratificación.
+>
+> **Archivos ya incluidos que requieren aprobación DEV1:**
+> `.github/workflows/ci-g1-identity.yml`, `docs/g1/validacion-fase-a.md` y
+> `tests/G1.Identity.ContractTests/README.md`. La PR publicada incluye
+> también `SelectorHostFixture.cs`, `SelectorBrowserFixture.cs` y
+> `SelectorMessageSpecs.cs`; el diff de cierre no los modifica.
+
+El texto anterior reemplaza los conteos de 6 E2E y 24 pruebas seleccionadas
+y la referencia a un endpoint de personas aún por implementar. No presupone
+que la CI publicada valide el recorrido integrado.
+
+[ci]: https://github.com/adrianpascualdev/DCU/actions/runs/47185733370
+[nvda]: ../../tests/G1.Identity.E2E/README.md#lectura-manual-con-nvda-windows
+[host-integrado]: https://github.com/adrianpascualdev/DCU/commit/80e6e8b8472c9d78ca48c1dd28b96241222dd8d3
+[muestras-t061]: evidencias-dev5/t061-80e6e8b-muestras.csv

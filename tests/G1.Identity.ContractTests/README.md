@@ -45,3 +45,34 @@ Pendiente de revisar con DEV1: `GET /sessions` devuelve 400 ante paginación inv
 - `PipelineIntegrationTests`: correlación, cabeceras, CSP, CORS, antiforgery y `Retry-After`.
 - `SwaggerAvailabilityTests`: publicación del contrato y validación condicional por `ETag`.
 - `AuditTests` y `SessionEndpointTests`: auditoría minimizada y eventos HTTP de revocación y logout, sin duplicar la auditoría al repetir una revocación.
+
+## Rendimiento local de `/me` (T061)
+
+`PerformanceTests` mide `GET /api/v1/identity/me` contra un host local real.
+Arranca el host en Release con HTTPS de confianza y `/me` implementado. Obtén
+un access token vigente de ese mismo proveedor para una persona ficticia y
+inyéctalo como `G1_ME_ACCESS_TOKEN` en el entorno del proceso. Usa el ID real de
+esa persona como `G1_ME_USER_ID`. No registres el token ni lo guardes en el
+repositorio.
+
+```powershell
+dotnet build tests/G1.Identity.ContractTests -c Release
+$env:G1_ME_ORIGIN = 'https://localhost:7180'
+# Con G1_ME_ACCESS_TOKEN y G1_ME_USER_ID ya configuradas:
+dotnet tests/G1.Identity.ContractTests/bin/Release/net10.0/G1.Identity.ContractTests.dll `
+  -class '*PerformanceTests' -showLiveOutput
+```
+
+La prueba exige un `200` autenticado con el esquema de `/me` y un `401` sin
+credenciales. Excluye ambas comprobaciones y cinco peticiones de calentamiento.
+Cronometra 100 peticiones consecutivas hasta recibir el cuerpo completo,
+sin contar las aserciones, e informa cada duración. Todas deben devolver
+`200`, la identidad esperada y `Cache-Control: no-store`; un `429` u otro
+error invalida la ejecución. El p95 es la muestra en la posición
+`ceil(0,95 × n)` al ordenar de menor a mayor, y debe ser **< 200 ms**.
+Ejecuta esta medición sin otras cargas paralelas contra el mismo host.
+
+Sin `G1_ME_ORIGIN`, la prueba se omite. Un `404` en la comprobación inicial
+también la omite sin tomar muestras. El worktree de DEV2 (`6464dce`) devolvió
+`404` con un Bearer real, de modo que T061 sigue bloqueada y no hay p95.
+`/connect/userinfo` no se usa como sustituto.
