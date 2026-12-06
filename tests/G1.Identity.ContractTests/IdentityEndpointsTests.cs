@@ -420,6 +420,7 @@ namespace G1.Identity.ContractTests
         [InlineData(@"usr_coach_ana", Constants.Roles.Coach)]
         [InlineData(@"usr_comms_staff", Constants.Roles.CommunicationsStaff)]
         [InlineData(@"usr_sports_manager", Constants.Roles.SportsManager)]
+        [InlineData(@"usr_admin_club", Constants.Roles.ClubAdmin)]
         public async Task GetUserSummaryReturns403PermissionDeniedWithoutSummaryReadPermission(
             string callerUserId,
             string callerRole)
@@ -452,6 +453,35 @@ namespace G1.Identity.ContractTests
             AssertNoStoreHeader(response);
             using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
             Assert.Equal(Constants.ErrorCodes.PermissionDenied, problem.RootElement.GetProperty(@"code").GetString());
+        }
+
+        [Fact]
+        public async Task GetUserSummaryAllowsPermissionClaimWithoutRoleClaim()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_direct_summary_permission",
+                userId: @"usr_coach_ana",
+                cancellationToken: cancellationToken);
+
+            using var request = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                @"/api/v1/identity/users/usr_player_minor/summary",
+                userId: @"usr_coach_ana",
+                sessionId: @"ses_direct_summary_permission",
+                permissions: new[] { Constants.Permissions.UserSummaryRead });
+            using var response = await host.Client.SendAsync(request, cancellationToken);
+
+            await ContractResponseAssertions.MatchesAsync(
+                response,
+                UserSummaryTemplate,
+                @"get",
+                HttpStatusCode.OK,
+                cancellationToken);
+            AssertNoStoreHeader(response);
         }
 
         /// <summary>
