@@ -121,6 +121,8 @@ ipch/
 
 # Visual Studio Trace Files
 *.e2e
+# En Windows el patrón también coincide con el proyecto Playwright.
+!/tests/G1.Identity.E2E/
 
 # TFS 2012 Local Workspace
 $tf/
@@ -285,6 +287,9 @@ FakesAssemblies/
 # Node.js Tools for Visual Studio
 .ntvs_analysis.dat
 node_modules/
+
+# T030: build del selector generado; se publica desde scripts/build-selector.sh
+src/G1.Identity.Mock/wwwroot/selector/
 
 # Visual Studio 6 build log
 *.plg
@@ -480,3 +485,13 @@ terraform.rc
 .squad/sessions/
 # Squad: SubSquad activation file (local to this machine)
 .squad-workstream
+
+# Secretos y configuración local (solo ejemplos seguros se versionan)
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.key
+*.pem
+secrets.json
+!secrets.example.json
