@@ -90,15 +90,19 @@ namespace G1.Identity.E2E
             await _app.StartAsync(cancellationToken);
         }
 
-        internal async Task<(string Url, Cookie Cookie)> PrepareSelectionAsync(CancellationToken cancellationToken)
+        internal async Task<(string Url, Cookie Cookie)> PrepareSelectionAsync(
+            CancellationToken cancellationToken,
+            string clientId = ClientId)
         {
+            ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
+
             using var scope = _app!.Services.CreateScope();
             var services = scope.ServiceProvider;
             var applications = services.GetRequiredService<IOpenIddictApplicationManager>();
             var tokens = services.GetRequiredService<IOpenIddictTokenManager>();
             var application = await applications.CreateAsync(new OpenIddictApplicationDescriptor
             {
-                ClientId = ClientId,
+                ClientId = clientId,
                 ClientType = OpenIddictConstants.ClientTypes.Public,
             }, cancellationToken);
             var token = await tokens.CreateAsync(new OpenIddictTokenDescriptor
@@ -110,7 +114,7 @@ namespace G1.Identity.E2E
             }, cancellationToken);
             var request = new OpenIddictRequest
             {
-                ClientId = ClientId,
+                ClientId = clientId,
                 RequestUri = $"urn:ietf:params:oauth:request_uri:{await tokens.GetIdAsync(token, cancellationToken)}",
             };
 

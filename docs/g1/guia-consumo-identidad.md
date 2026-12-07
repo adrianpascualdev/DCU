@@ -1,13 +1,222 @@
 # Guía de consumo de identidad G1
 
 Para G2 (Gestión Deportiva), G3 (Socios y Cuotas) y G4 (Comunicaciones y
-Equipaciones). La fuente normativa es [OpenAPI 3.1, versión `1.0.0`][openapi].
-Consulta las [reglas del contrato][contrato] y su [CHANGELOG][changelog].
+Equipaciones). La fuente normativa del runtime actual es [OpenAPI 3.1, versión
+`1.0.0`][openapi]; la propuesta acordada es [OpenAPI 3.1, versión
+`2.0.0`][openapi2]. Consulta las [reglas del contrato][contrato] y su
+[CHANGELOG][changelog].
 
-> **Alcance contractual:** esta guía describe el contrato `1.0.0` de la rama
-> actual. Los acuerdos de integración G1 v1.1 y el contrato técnico `2.0.0`
-> de la rama `g1/contrato-mock-nuget-frontend` siguen pendientes de
-> coordinación; su adopción no se presupone para la PR #11.
+> **Alcance contractual:** el runtime de esta rama sirve el contrato `1.0.0`
+> y sus secciones históricas siguen siendo válidas para él. El acuerdo
+> [G1.md v1.1][g1-v11] y el contrato propuesto [`2.0.0`][openapi2] están
+> publicados en la [PR #27][pr27], pero **no están desplegados**. La sección
+> siguiente describe cómo preparar un frontend para la `2.0.0` sin asumir que
+> sus clientes, audiencias o endpoints ya existen.
+
+## Integración con el contrato 2.0.0 propuesto
+
+> **Estado:** propuesta contractual. La implementación de clientes,
+> audiencias, permisos explícitos y endpoints intergrupales se reparte en
+> T073–T093 de [`tasks.md`][tasks-v2]. Mientras DEV1 y DEV2 no confirmen el
+> runtime, el host de esta rama seguirá emitiendo tokens y errores de
+> `1.0.0`. No uses los valores de esta sección para afirmar conformidad.
+
+### Clientes públicos y confidenciales
+
+| Cliente | Tipo | Flujo | Origen de desarrollo | Callback | Refresh |
+| --- | --- | --- | --- | --- | --- |
+| `g2-web` | Público | Authorization Code + PKCE S256 | `https://localhost:5173` | `/auth/callback` | No |
+| `g3-web` | Público | Authorization Code + PKCE S256 | `https://localhost:5173` | `/auth/callback` | No |
+| `g4-web` | Público | Authorization Code + PKCE S256 | `https://localhost:5173` | `/auth/callback` | No |
+| `g3-service` | Confidencial | Client Credentials | Backend G3 | No aplica | No |
+| `g4-service` | Confidencial | Client Credentials | Backend G4 | No aplica | No |
+
+Los tres frontends usan `token_endpoint_auth_method=none`, no tienen
+`client_secret` y se ejecutan por separado durante el desarrollo. El retorno
+posterior al logout es `https://localhost:5173/auth/logout-callback`. Las URI
+registradas son la combinación exacta de origen y ruta; no se admiten
+comodines.
+
+Los clientes de servicio son confidenciales, no se ejecutan en navegador y
+obtienen el secreto del gestor de secretos del entorno. `cli_mock_spa` sigue
+siendo un fixture interno de `Development`/`Testing`, con refresh tokens para
+las pruebas E2E históricas; **no es un cliente intergrupal** y no debe usarse
+en G2, G3 ni G4.
+
+### Parámetros de autorización y PKCE
+
+| Parámetro | Regla |
+| --- | --- |
+| `authorization_endpoint` y `token_endpoint` | Se obtienen del descubrimiento del emisor configurado; no se fijan en el código. |
+| `client_id` | El propio del módulo: `g2-web`, `g3-web` o `g4-web`. |
+| `response_type` | `code`. |
+| `redirect_uri` | `https://localhost:5173/auth/callback` en desarrollo; la misma registrada, sin parámetros ni comodines. |
+| `scope` | `openid profile` más un único scope de recurso: `deportiva.api`, `socios.api` o `g4.api`. |
+| `email` | Solo si una función concreta necesita el correo. |
+| `state` y `nonce` | Valores aleatorios nuevos por transacción; se validan en el callback. |
+| `code_challenge_method` | `S256`; `plain` se rechaza. |
+| `code_verifier` | Entre 43 y 128 caracteres; se conserva solo durante la transacción. |
+| `token_endpoint_auth_method` | `none` para los clientes web; sin secreto. |
+| `offline_access` y `refresh_token` | No se solicitan ni se aceptan para estos clientes. |
+| Scopes de recurso simultáneos | Un solo scope de recurso por token; dos devuelven `invalid_scope`. |
+
+El canje se hace una sola vez en `POST /connect/token` con
+`grant_type=authorization_code`, `client_id`, `code`, la misma `redirect_uri` y
+el `code_verifier`. El frontend no implementa el servidor OAuth: solo inicia el
+flujo, valida `state`/`nonce` con su biblioteca OIDC y usa el access token.
+
+### URLs, scopes y audiencias
+
+| Recurso | Audiencia exacta | Scope | Propietario |
+| --- | --- | --- | --- |
+| API de identidad G1 | `identity-api` | `identity.api` | G1 |
+| API deportiva G2 | `deportiva-api` | `deportiva.api` | G2 |
+| API de socios G3 | `socios-api` | `socios.api` | G3 |
+| API de G4 | `g4-api` | `g4.api` | G4 |
+
+Cada access token contiene **una sola audiencia**. Un token de `identity-api`
+no autoriza `deportiva-api`, `socios-api` ni `g4-api`. Cada API valida firma y
+JWKS, `iss`, `aud`, `exp`, `nbf`, scopes y permisos en servidor, y deniega por
+defecto. Los roles no conceden permisos: `permissions` solo contiene
+concesiones explícitas de la audiencia correspondiente. Si el módulo necesita
+`/me`, solicita un token con `identity.api` en un flujo distinto; no mezcles
+dos scopes de recurso en la misma petición.
+
+### Qué hace el navegador y qué hace el backend
+
+- **Navegador:** genera PKCE y `state`/`nonce`, redirige a autorización,
+  valida la respuesta, canjea el código si es un cliente público y conserva el
+  access token en memoria para llamar a su API. No guarda refresh tokens, no
+  usa `localStorage` ni `sessionStorage` para credenciales y no crea cookies
+  propias de token.
+- **Backend del módulo:** valida el Bearer, la audiencia y los permisos; aplica
+  sus propias reglas de negocio. Si el módulo usa un cliente de servicio, el
+  backend obtiene el token con Client Credentials y nunca lo envía al
+  navegador.
+- **G1:** autentica a la persona, emite el código y los tokens, publica
+  discovery/JWKS y aplica la sesión y los permisos. El selector de personas no
+  es un servidor OAuth ni decide la audiencia.
+
+La decisión BFF frente a SPA sigue abierta en [D-001][d001]. Si el módulo elige
+BFF, el canje y el token viven en el servidor y el navegador solo recibe una
+cookie de sesión; si elige SPA, el token vive en memoria y se renueva con un
+flujo interactivo, no con refresh silencioso.
+
+### Consentimiento, sesión, errores y logout
+
+- El selector de personas es un mock de autenticación, no una pantalla de
+  consentimiento real. El consentimiento de contactos y la relación
+  tutor-menor dependen de D-020/D-021 y no se implementan desde el frontend.
+- Los endpoints de usuario de G1 conservan la cookie de sesión
+  `__Host-g1.session` (`HttpOnly`, `Secure`, `SameSite=Lax`); las escrituras
+  con cookie requieren antiforgery. Los contratos intergrupales usan Bearer y
+  no aceptan un ID token como credencial de API.
+- Los errores de la `2.0.0` usan `INVALID_REQUEST`, `UNAUTHENTICATED`,
+  `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND`,
+  `RATE_LIMITED` e `INTERNAL_ERROR`. La equivalencia con los códigos
+  `identity.*` de la `1.0.0` está en la [nota de migración][migracion].
+- `GET`/`POST /connect/logout` cierra la sesión del proveedor. Si se envía
+  `post_logout_redirect_uri`, debe coincidir exactamente con la URI registrada.
+  `POST /api/v1/identity/logout` revoca la sesión de la API. Como no hay
+  refresh tokens para los clientes web, no hay canje silencioso que revocar.
+
+### Seguridad del almacenamiento
+
+El access token se mantiene solo en memoria durante la sesión de la pestaña.
+No se persiste en `localStorage`, `sessionStorage`, IndexedDB ni cookies
+legibles por JavaScript. Una recarga exige un nuevo flujo interactivo. No se
+registran tokens, códigos, `Authorization`, cookies ni `refresh_token` en
+consola, telemetría o URLs. Las cookies de sesión de G1 son `HttpOnly` y no las
+crea el frontend.
+
+### Transición desde el runtime 1.0.0
+
+| Área | Runtime actual `1.0.0` | Propuesta `2.0.0` |
+| --- | --- | --- |
+| Cliente de ejemplo | `cli_mock_spa` | `g2-web`, `g3-web`, `g4-web` |
+| Refresh | `offline_access` y refresh rotativo | Sin refresh para frontends |
+| Audiencia | `identity-api` provisional | Una audiencia por token |
+| Permisos | Matriz rol-permiso en el mock | Concesiones explícitas |
+| Errores | Códigos `identity.*` | Códigos únicos de la `2.0.0` |
+| Rutas | `/api/v1/identity` | Se mantienen |
+
+Mientras convivan ambas versiones, un consumidor debe fijar la versión del
+documento que genera y no mezclar clientes ni códigos de error. Las pruebas
+E2E de `cli_mock_spa`, refresh rotativo y logout con antiforgery se conservan
+como evidencia del runtime `1.0.0` y no se reinterpretan como validación de la
+`2.0.0`.
+
+### Ejemplo mínimo sin secretos
+
+El siguiente ejemplo ilustra la configuración del navegador para `g2-web`. No
+incluye secretos ni tokens reales y no sustituye a una biblioteca OIDC
+probada.
+
+```typescript
+const oidc = {
+    authority: 'https://localhost:7180',
+    clientId: 'g2-web',
+    redirectUri: 'https://localhost:5173/auth/callback',
+    postLogoutRedirectUri: 'https://localhost:5173/auth/logout-callback',
+    scope: 'openid profile deportiva.api',
+    audience: 'deportiva-api',
+} as const;
+
+let accessToken: string | undefined;
+let transaction: { verifier: string; state: string; nonce: string } | undefined;
+
+export async function beginAuthorization(): Promise<void> {
+    const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+    const challenge = base64Url(new Uint8Array(
+        await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)),
+    ));
+    const state = base64Url(crypto.getRandomValues(new Uint8Array(24)));
+    const nonce = base64Url(crypto.getRandomValues(new Uint8Array(24)));
+
+    // Conserva verifier, state y nonce solo en memoria durante la transacción.
+    transaction = { verifier, state, nonce };
+
+    const discovery = await fetch(`${oidc.authority}/.well-known/openid-configuration`).then(r => r.json());
+    const url = new URL(discovery.authorization_endpoint);
+    url.search = new URLSearchParams({
+        client_id: oidc.clientId,
+        redirect_uri: oidc.redirectUri,
+        response_type: 'code',
+        scope: oidc.scope,
+        state,
+        nonce,
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+    }).toString();
+    window.location.assign(url);
+}
+
+function base64Url(bytes: Uint8Array): string {
+    return btoa(String.fromCharCode(...bytes))
+        .replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+}
+```
+
+El ejemplo conserva la transacción PKCE y el access token solo en memoria; no
+usa almacenamiento web. Una recarga pierde la transacción y exige reiniciar el
+flujo. El canje debe validar `state`, `nonce`, `iss` y `aud` antes de asignar
+`accessToken`. No solicites `offline_access` ni `refresh_token`.
+
+Si vas a preparar tipos para la `2.0.0`, genera desde `openapi.v2.yaml` en una
+rama de tu módulo y conserva la `1.0.0` como contrato activo hasta que DEV1
+confirme el runtime. No mezcles tipos de ambas versiones en el mismo cliente.
+
+### Estado en el selector de esta rama
+
+El selector no fija un `client_id`: recibe el contexto del host en `#root` y
+reenvía el identificador recibido en el POST nativo. Su código no contiene
+`cli_mock_spa`, `offline_access`, `refresh_token`, `client_secret` ni
+almacenamiento web de tokens. La prueba
+[`ModuleClientSelectorSpecs`][module-e2e] recorre `g2-web`, `g3-web` y
+`g4-web` contra el host de pruebas del selector y comprueba que el
+identificador llega intacto a `/connect/authorize`, sin refresh y con
+almacenamiento vacío. Esa prueba **no** acredita el registro de los clientes
+ni el canje real: eso depende de DEV2 y del runtime `2.0.0`.
 
 **Estado de la rama:** el host publica Swagger y el documento OpenAPI, y
 registra sesiones, logout de la API y catálogos. Dispone del montaje del
@@ -261,8 +470,17 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
   fixtures y `/me`, seguir la guía desde un clon y registrar un `200` de
   `/me` en 15 minutos o menos (SC-001). Falta además ejecutar con el host
   integrado las comprobaciones de audiencias, contacto y revocación.
+- **2.0.0 propuesta:** no se declara disponible hasta completar T073–T093.
+  La guía prepara la integración de los clientes públicos, pero no acredita
+  el registro, la emisión ni los tres endpoints intergrupales.
 
 [openapi]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
+[openapi2]: https://github.com/adrianpascualdev/DCU/blob/dev1/contrato-2.0.0/specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
+[g1-v11]: https://github.com/adrianpascualdev/DCU/blob/dev1/contrato-2.0.0/docs/g1/G1.md
+[migracion]: https://github.com/adrianpascualdev/DCU/blob/dev1/contrato-2.0.0/specs/001-g1-identidad-contrato-mock/contracts/MIGRATION-v2.md
+[tasks-v2]: https://github.com/adrianpascualdev/DCU/blob/dev1/contrato-2.0.0/specs/001-g1-identidad-contrato-mock/tasks.md
+[pr27]: https://github.com/adrianpascualdev/DCU/pull/27
+[module-e2e]: ../../tests/G1.Identity.E2E/ModuleClientSelectorSpecs.cs
 [contrato]: ../../specs/001-g1-identidad-contrato-mock/contracts/README.md
 [changelog]: CHANGELOG-contrato.md
 [cobertura]: ../../tests/G1.Identity.ContractTests/README.md
