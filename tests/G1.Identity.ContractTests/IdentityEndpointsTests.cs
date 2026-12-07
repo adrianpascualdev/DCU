@@ -387,7 +387,8 @@ namespace G1.Identity.ContractTests
                 requestPath,
                 userId: @"usr_sports_manager",
                 sessionId: @"ses_summary_reader",
-                roles: new[] { Constants.Roles.SportsManager });
+                roles: new[] { Constants.Roles.SportsManager },
+                permissions: new[] { Constants.Permissions.UserSummaryRead });
 
             using var response = await host.Client.SendAsync(request, cancellationToken);
 
@@ -418,6 +419,8 @@ namespace G1.Identity.ContractTests
         [Theory]
         [InlineData(@"usr_coach_ana", Constants.Roles.Coach)]
         [InlineData(@"usr_comms_staff", Constants.Roles.CommunicationsStaff)]
+        [InlineData(@"usr_sports_manager", Constants.Roles.SportsManager)]
+        [InlineData(@"usr_admin_club", Constants.Roles.ClubAdmin)]
         public async Task GetUserSummaryReturns403PermissionDeniedWithoutSummaryReadPermission(
             string callerUserId,
             string callerRole)
@@ -450,6 +453,35 @@ namespace G1.Identity.ContractTests
             AssertNoStoreHeader(response);
             using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
             Assert.Equal(Constants.ErrorCodes.PermissionDenied, problem.RootElement.GetProperty(@"code").GetString());
+        }
+
+        [Fact]
+        public async Task GetUserSummaryAllowsPermissionClaimWithoutRoleClaim()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_direct_summary_permission",
+                userId: @"usr_coach_ana",
+                cancellationToken: cancellationToken);
+
+            using var request = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                @"/api/v1/identity/users/usr_player_minor/summary",
+                userId: @"usr_coach_ana",
+                sessionId: @"ses_direct_summary_permission",
+                permissions: new[] { Constants.Permissions.UserSummaryRead });
+            using var response = await host.Client.SendAsync(request, cancellationToken);
+
+            await ContractResponseAssertions.MatchesAsync(
+                response,
+                UserSummaryTemplate,
+                @"get",
+                HttpStatusCode.OK,
+                cancellationToken);
+            AssertNoStoreHeader(response);
         }
 
         /// <summary>
@@ -488,7 +520,8 @@ namespace G1.Identity.ContractTests
                 @"/api/v1/identity/users/usr_inexistente_01/summary",
                 userId: @"usr_admin_club",
                 sessionId: @"ses_summary_admin",
-                roles: new[] { Constants.Roles.ClubAdmin });
+                roles: new[] { Constants.Roles.ClubAdmin },
+                permissions: new[] { Constants.Permissions.UserSummaryRead });
 
             using var notFound = await host.Client.SendAsync(notFoundRequest, cancellationToken);
 
@@ -540,7 +573,8 @@ namespace G1.Identity.ContractTests
                 UserLookupPath,
                 userId: @"usr_comms_staff",
                 sessionId: @"ses_lookup_comms",
-                roles: new[] { Constants.Roles.CommunicationsStaff });
+                roles: new[] { Constants.Roles.CommunicationsStaff },
+                permissions: new[] { Constants.Permissions.UserLookup });
             request.Content = JsonContent.Create(payload);
 
             using var response = await host.Client.SendAsync(request, cancellationToken);
@@ -597,7 +631,8 @@ namespace G1.Identity.ContractTests
                 UserLookupPath,
                 userId: @"usr_admin_club",
                 sessionId: @"ses_lookup_max",
-                roles: new[] { Constants.Roles.ClubAdmin });
+                roles: new[] { Constants.Roles.ClubAdmin },
+                permissions: new[] { Constants.Permissions.UserLookup });
             request.Content = JsonContent.Create(new { userIds = batch });
 
             using var response = await host.Client.SendAsync(request, cancellationToken);
@@ -698,7 +733,8 @@ namespace G1.Identity.ContractTests
                 UserLookupPath,
                 userId: @"usr_admin_club",
                 sessionId: @"ses_lookup_bad_request",
-                roles: new[] { Constants.Roles.ClubAdmin });
+                roles: new[] { Constants.Roles.ClubAdmin },
+                permissions: new[] { Constants.Permissions.UserLookup });
 
             switch (scenario)
             {
@@ -1022,7 +1058,8 @@ namespace G1.Identity.ContractTests
                 @"/api/v1/identity/users/invalid_user_id/summary",
                 userId: callerUserId,
                 sessionId: sessionId,
-                roles: roles);
+                roles: roles,
+                permissions: new[] { Constants.Permissions.UserSummaryRead });
             using var summaryInvalidTargetResponse = await host.Client.SendAsync(summaryInvalidTargetRequest, cancellationToken);
             await AssertSessionInvalidResponseAsync(summaryInvalidTargetResponse, UserSummaryTemplate, @"get", cancellationToken);
 
@@ -1031,7 +1068,8 @@ namespace G1.Identity.ContractTests
                 UserLookupPath,
                 userId: callerUserId,
                 sessionId: sessionId,
-                roles: roles);
+                roles: roles,
+                permissions: new[] { Constants.Permissions.UserLookup });
             lookupInvalidBodyRequest.Content = JsonContent.Create(new { userIds = Array.Empty<string>() });
             using var lookupInvalidBodyResponse = await host.Client.SendAsync(lookupInvalidBodyRequest, cancellationToken);
             await AssertSessionInvalidResponseAsync(lookupInvalidBodyResponse, UserLookupPath, @"post", cancellationToken);
@@ -1078,7 +1116,8 @@ namespace G1.Identity.ContractTests
                 @"/api/v1/identity/users/usr_player_minor/summary",
                 userId: callerUserId,
                 sessionId: sessionId,
-                roles: roles);
+                roles: roles,
+                permissions: new[] { Constants.Permissions.UserSummaryRead });
             using var summaryResponse = await host.Client.SendAsync(summaryRequest, cancellationToken);
             var summaryBody = await AssertSessionInvalidResponseAsync(summaryResponse, UserSummaryTemplate, @"get", cancellationToken);
             Assert.DoesNotContain(@"inactive", summaryBody, StringComparison.OrdinalIgnoreCase);
@@ -1089,7 +1128,8 @@ namespace G1.Identity.ContractTests
                 UserLookupPath,
                 userId: callerUserId,
                 sessionId: sessionId,
-                roles: roles);
+                roles: roles,
+                permissions: new[] { Constants.Permissions.UserLookup });
             lookupRequest.Content = JsonContent.Create(new { userIds = new[] { @"usr_player_minor" } });
             using var lookupResponse = await host.Client.SendAsync(lookupRequest, cancellationToken);
             var lookupBody = await AssertSessionInvalidResponseAsync(lookupResponse, UserLookupPath, @"post", cancellationToken);
@@ -1125,7 +1165,8 @@ namespace G1.Identity.ContractTests
                 @"/api/v1/identity/users/usr_player_minor/summary",
                 userId: callerUserId,
                 sessionId: sessionId,
-                roles: roles);
+                roles: roles,
+                permissions: new[] { Constants.Permissions.UserSummaryRead });
             using var summaryResponse = await client.SendAsync(summaryRequest, cancellationToken);
             await ContractResponseAssertions.MatchesAsync(summaryResponse, UserSummaryTemplate, @"get", HttpStatusCode.OK, cancellationToken);
             AssertNoStoreHeader(summaryResponse);
@@ -1135,7 +1176,8 @@ namespace G1.Identity.ContractTests
                 UserLookupPath,
                 userId: callerUserId,
                 sessionId: sessionId,
-                roles: roles);
+                roles: roles,
+                permissions: new[] { Constants.Permissions.UserLookup });
             lookupRequest.Content = JsonContent.Create(new { userIds = new[] { @"usr_player_minor" } });
             using var lookupResponse = await client.SendAsync(lookupRequest, cancellationToken);
             await ContractResponseAssertions.MatchesAsync(lookupResponse, UserLookupPath, @"post", HttpStatusCode.OK, cancellationToken);
@@ -1163,7 +1205,8 @@ namespace G1.Identity.ContractTests
                 @"/api/v1/identity/users/usr_player_minor/summary",
                 userId: callerUserId,
                 sessionId: sessionId,
-                roles: roles);
+                roles: roles,
+                permissions: new[] { Constants.Permissions.UserSummaryRead });
             using var summaryResponse = await client.SendAsync(summaryRequest, cancellationToken);
             await AssertSessionInvalidResponseAsync(summaryResponse, UserSummaryTemplate, @"get", cancellationToken);
 
@@ -1172,7 +1215,8 @@ namespace G1.Identity.ContractTests
                 UserLookupPath,
                 userId: callerUserId,
                 sessionId: sessionId,
-                roles: roles);
+                roles: roles,
+                permissions: new[] { Constants.Permissions.UserLookup });
             lookupRequest.Content = JsonContent.Create(new { userIds = new[] { @"usr_player_minor" } });
             using var lookupResponse = await client.SendAsync(lookupRequest, cancellationToken);
             await AssertSessionInvalidResponseAsync(lookupResponse, UserLookupPath, @"post", cancellationToken);

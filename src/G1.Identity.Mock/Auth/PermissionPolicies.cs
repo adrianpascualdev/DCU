@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Routing;
-using OpenIddict.Abstractions;
 
 namespace G1.Identity.Mock.Auth
 {
@@ -59,50 +58,9 @@ namespace G1.Identity.Mock.Auth
                 return false;
             }
 
-            var explicitPermissions = principal.FindAll(Constants.Claims.Permissions)
+            return principal.FindAll(Constants.Claims.Permissions)
                 .SelectMany(GetClaimValues)
-                .ToHashSet(StringComparer.Ordinal);
-            if (explicitPermissions.Contains(requiredPermission))
-            {
-                return true;
-            }
-
-            var roles = principal.FindAll(Constants.Claims.Roles)
-                .Concat(principal.FindAll(OpenIddictConstants.Claims.Role))
-                .SelectMany(GetClaimValues);
-            return ResolvePermissions(roles).Contains(requiredPermission, StringComparer.Ordinal);
-        }
-
-        /// <summary>
-        /// Resuelve la matriz D-002 con denegación por defecto y sin interpretar ámbitos de negocio.
-        /// </summary>
-        /// <param name="roles">Códigos de rol firmados por G1.</param>
-        /// <returns>Permisos efectivos propiedad de G1.</returns>
-        internal static IReadOnlySet<string> ResolvePermissions(IEnumerable<string> roles)
-        {
-            ArgumentNullException.ThrowIfNull(roles);
-            var permissions = new HashSet<string>(StringComparer.Ordinal);
-
-            foreach (var role in roles)
-            {
-                switch (role)
-                {
-                    case Constants.Roles.ClubAdmin:
-                        permissions.Add(Constants.Permissions.UserSummaryRead);
-                        permissions.Add(Constants.Permissions.UserLookup);
-                        permissions.Add(Constants.Permissions.IdentityAdmin);
-                        break;
-                    case Constants.Roles.SportsManager:
-                        permissions.Add(Constants.Permissions.UserSummaryRead);
-                        permissions.Add(Constants.Permissions.UserLookup);
-                        break;
-                    case Constants.Roles.CommunicationsStaff:
-                        permissions.Add(Constants.Permissions.UserLookup);
-                        break;
-                }
-            }
-
-            return permissions;
+                .Contains(requiredPermission, StringComparer.Ordinal);
         }
 
         /// <summary>
