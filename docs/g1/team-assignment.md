@@ -10,6 +10,8 @@
 
 Este documento es la fuente de verdad del reparto, las ramas, la propiedad de archivos y los entregables. Las tareas se numeran de T001 a T072 y **pertenecen solo a la fase A**. El reparto previsto de las fases B y C está separado al final y no debe ejecutarse aquí.
 
+> **Actualización 2026-12-07**: el acuerdo G1.md v1.1 añade la fase 10 de [`tasks.md`](../../specs/001-g1-identidad-contrato-mock/tasks.md) (T073–T093) y la rama contractual `dev1/contrato-2.0.0`. Esas tareas actualizan especificación y contrato; la implementación 2.0.0 sigue abierta y no se declara completada. El reparto de la fase A se conserva sin cambios para trazabilidad.
+
 ## 1. Puertas de entrada (antes de tocar código)
 
 1. **ADR-0002 ratificada por equipo G1 el 2026-11-25** como excepción académica, siguiendo las indicaciones del profesor. EF Core InMemory se conserva con `DisableBulkOperations()`, pero la constitución exige migraciones versionadas: la excepción no cubre datos reales ni producción y no modifica `.specify/memory/constitution.md`. La Phase 2 puede ejecutarse en este alcance; la persistencia relacional sigue pendiente.

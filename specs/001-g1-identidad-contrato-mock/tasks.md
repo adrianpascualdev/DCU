@@ -13,6 +13,8 @@ description: "Task list for feature implementation — fase A, reparto G1 DEV1-D
 
 **Organization**: tareas agrupadas por user story para implementación y prueba independientes. Solo fase A: contrato OpenAPI 3.1 + mock funcional + Swagger UI + pruebas. No se implementa Identity real para usuarios, registro ni servidor OAuth de producción. El reparto previsto de las fases B y C se documenta al final, **fuera de este listado ejecutable**.
 
+**Actualización 2026-12-07**: la fase 10 (T073–T093) incorpora el acuerdo G1.md v1.1. Estas tareas actualizan especificación, contrato y plan; no marcan como completada la implementación 2.0.0 ni sustituyen las evidencias pendientes de US6/T054. El contrato 1.0.0 sigue siendo el que valida el runtime actual.
+
 ## Convenciones y herramientas
 
 - **Skills**: las skills originales permanecen en `.github/skills/` y siguen siendo descubiertas por GitHub Copilot. OpenCode las descubre desde la raíz del repositorio gracias a `opencode.jsonc` (`"skills": ["./.github/skills"]`), verificado cargando `dotnet-api-architecture`. No se copian ni se modifican las skills; la compatibilidad con Copilot no se altera. La verificación operativa se documenta en T008 y T059.
@@ -35,11 +37,13 @@ description: "Task list for feature implementation — fase A, reparto G1 DEV1-D
 
 | Responsable | Rama | Foco | Tareas |
 | --- | --- | --- | --- |
-| DEV1 | `dev1/infra-contract` | Arquitectura, scaffolding, contrato, Swagger, CI e integración | T001-T003, T005-T009, T013-T014, T019-T024, T030, T056, T059, T064-T065 |
-| DEV2 | `dev2/oauth-oidc` | OAuth/OIDC, OpenIddict, emisión y validación de tokens | T015, T025-T028, T031-T032, T043, T049, T067 |
-| DEV3 | `dev3/users-persistence` | Usuarios, selectors, fixtures, persistencia y minimización | T010-T012, T016-T017, T036-T037, T047-T048, T050-T051, T055, T071 |
-| DEV4 | `dev4/authz-audit` | Autorización, políticas, catálogos, sesiones y auditoría | T018, T033-T035, T038-T042, T044-T046, T052, T060, T066, T068-T069 |
-| DEV5 | `dev5/ui-e2e` | React, accesibilidad, E2E, guía de consumo y compatibilidad | T004, T029, T053-T054, T057-T058, T061-T063, T070, T072 |
+| DEV1 | `dev1/infra-contract` / `dev1/contrato-2.0.0` | Arquitectura, scaffolding, contrato, Swagger, CI e integración | T001-T003, T005-T009, T013-T014, T019-T024, T030, T056, T059, T064-T065, T073-T079, T093 |
+| DEV2 | `dev2/oauth-oidc` | OAuth/OIDC, OpenIddict, emisión y validación de tokens | T015, T025-T028, T031-T032, T043, T049, T067, T080-T083 |
+| DEV3 | `dev3/users-persistence` | Usuarios, selectors, fixtures, persistencia y minimización | T010-T012, T016-T017, T036-T037, T047-T048, T050-T051, T055, T071, T084-T087 |
+| DEV4 | `dev4/authz-audit` | Autorización, políticas, catálogos, sesiones y auditoría | T018, T033-T035, T038-T042, T044-T046, T052, T060, T066, T068-T069, T088-T090 |
+| DEV5 | `dev5/ui-e2e` | React, accesibilidad, E2E, guía de consumo y compatibilidad | T004, T029, T053-T054, T057-T058, T061-T063, T070, T072, T091-T092 |
+
+La fase 10 (T073–T093) corresponde a la actualización contractual 2.0.0 derivada de G1.md v1.1. No se marca como completada hasta que el código, las pruebas y la validación de runtime estén integrados.
 
 ---
 
@@ -135,7 +139,7 @@ description: "Task list for feature implementation — fase A, reparto G1 DEV1-D
 - [ ] T033 [P] [P1] [DEV4] [US3] Crear `tests/G1.Identity.ContractTests/AuthorizationTests.cs` con un caso de éxito y uno de error por operación, incluidos `identity.session.required`, `identity.session.invalid`, `identity.permission.denied`, `identity.user.not_found` y `identity.request.invalid`. **Rama**: `dev4/authz-audit`. **Entregable**: SC-004.
 - [ ] T034 [P] [P1] [DEV4] [US3] Crear `tests/G1.Identity.ContractTests/InvalidTokenTests.cs` con token caducado, revocado, firma inválida, `alg=none`, emisor incorrecto y audiencia incorrecta. **Rama**: `dev4/authz-audit`. **Entregable**: US3 escenarios 1-2.
 - [ ] T069 [P] [P1] [DEV4] [US3] Crear `tests/G1.Identity.ContractTests/CatalogTests.cs`: 10 roles, 3 permisos de G1, `catalogVersion`, `provisional: true`, `ETag` y tolerancia a códigos desconocidos como no concedidos. **Rama**: `dev4/authz-audit`. **Entregable**: FR-025 a FR-028 y FR-056.
-- [ ] T071 [P] [P1] [DEV3] [US3] Crear `tests/G1.Identity.ContractTests/ContactIsolationTests.cs`: no existe endpoint de contacto ajeno, `/connect/userinfo` devuelve solo datos propios e ignora cualquier `userId` de otra persona. **Rama**: `dev3/users-persistence`. **Entregable**: SC-012 y FR-057.
+- [ ] T071 [P] [P1] [DEV3] [US3] Crear `tests/G1.Identity.ContractTests/ContactIsolationTests.cs` para la 1.0.0: no existe endpoint de contacto ajeno, `/connect/userinfo` devuelve solo datos propios e ignora cualquier `userId` de otra persona. La 2.0.0 añade el endpoint consentido en T086-T087. **Rama**: `dev3/users-persistence`. **Entregable**: SC-012 y FR-057.
 
 ### Implementation for User Story 3
 
@@ -231,6 +235,54 @@ description: "Task list for feature implementation — fase A, reparto G1 DEV1-D
 - [ ] T064 [P3] [DEV1] Ejecutar revisión final del diff con `code-review` en `.github/skills/code-review/SKILL.md`, sin generar cambios de aplicación nuevos. **Rama**: `dev1/infra-contract`. **Depende de**: todas las tareas de fase A. **Entregable**: hallazgos cerrados o documentados.
 - [ ] T065 [P2] [DEV1] Ejecutar `quickstart.md` completo y registrar resultados por SC en `docs/g1/validacion-fase-a.md`. **Rama**: `dev1/infra-contract`. **Entregable**: trazabilidad SC-001 a SC-012 cerrada.
 - [ ] T066 [P] [P2] [DEV4] Crear `tests/G1.Identity.ContractTests/SecurityHeadersAndSecretScanTests.cs`: `X-Correlation-ID`, `Cache-Control: no-store`, `ETag`, `Retry-After`, `Content-Security-Policy` en Swagger UI, `X-Content-Type-Options: nosniff` y comprobación de que el repositorio no contiene claves ni tokens reales. **Rama**: `dev4/authz-audit`. **Entregable**: SC-009, FR-042, FR-043 y FR-045.
+
+---
+
+## Phase 10: User Story 7 — Actualización contractual 2.0.0 (G1.md v1.1)
+
+**Goal**: incorporar el acuerdo G1.md v1.1 a la especificación, el contrato, los datos y las tareas, y preparar la implementación sin duplicar trabajo ni declarar terminado lo que aún no existe.
+
+**Independent Test**: validar `openapi.v2.yaml` con Redocly, compararlo con `oasdiff` contra la 1.0.0 y comprobar que las rutas siguen en `/api/v1/identity`, que la 1.0.0 permanece y que las tareas de implementación no están marcadas como completadas.
+
+**Rama contractual**: `dev1/contrato-2.0.0` (PR independiente, no fusionada en esta entrega).
+
+### Contrato y especificación (DEV1)
+
+- [ ] T073 [P0] [DEV1] [US7] Incorporar `docs/g1/G1.md` como referencia normativa versionada, conservando íntegramente el contenido y la fecha del documento original. **Rama**: `dev1/contrato-2.0.0`. **Entregable**: documento idéntico al original y enlazado desde spec, plan, README y CHANGELOG.
+- [ ] T074 [P0] [DEV1] [US7] Crear `specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml` con `info.version=2.0.0`, rutas `/api/v1/identity`, cinco clientes, cuatro audiencias, permisos de servicio y los tres endpoints; conservar `openapi.v1.yaml`. **Rama**: `dev1/contrato-2.0.0`. **Entregable**: contrato válido con Redocly y comparado con `oasdiff`.
+- [ ] T075 [P0] [DEV1] [US7] Crear `specs/001-g1-identidad-contrato-mock/contracts/MIGRATION-v2.md` con los cambios incompatibles, la equivalencia de errores, el impacto y los pasos para consumidores. **Rama**: `dev1/contrato-2.0.0`. **Entregable**: nota de migración revisable y enlazada desde el README.
+- [ ] T076 [P1] [DEV1] [US7] Actualizar `spec.md`, `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/README.md` y `docs/g1/CHANGELOG-contrato.md` con G1.md v1.1, sin regenerar tareas existentes ni perder trazabilidad. **Rama**: `dev1/contrato-2.0.0`. **Entregable**: artefactos coherentes y referencias cruzadas.
+- [ ] T077 [P1] [DEV1] [US7] Actualizar `docs/decisions/pending-decisions.md` con D-016/D-017 resueltas, D-001/D-002 actualizadas y D-018–D-021 abiertas; no modificar `.specify/memory/constitution.md`. **Rama**: `dev1/contrato-2.0.0`. **Entregable**: registro de decisiones coherente con G1.md.
+- [ ] T078 [P2] [DEV1] [US7] Extender `.github/workflows/ci-g1-identity.yml` para validar `openapi.v2.yaml` con Redocly y `oasdiff` sin sustituir las comprobaciones de la 1.0.0 ni debilitar las pruebas de runtime. **Rama**: `dev1/infra-contract`. **Entregable**: CI que detecta rupturas del contrato propuesto.
+- [ ] T079 [P2] [DEV1] [US7] Documentar el contraste de alcance (contactos, tutor-menor, licencias, seguros, expediente federativo) con la constitución y registrar D-020; no implementar funcionalidades adicionales. **Rama**: `dev1/contrato-2.0.0`. **Entregable**: análisis de ampliación y decisión registrada.
+
+### Emisión, clientes y claims (DEV2)
+
+- [ ] T080 [P0] [DEV2] [US7] Registrar los cinco clientes intergrupales en `src/G1.Identity.Mock/Fixtures/MockClients.cs` y la configuración de entorno: `g2-web`, `g3-web`, `g4-web` públicos con PKCE S256 y `token_endpoint_auth_method=none`; `g3-service` y `g4-service` confidenciales con Client Credentials. Mantener `cli_mock_spa` separado como fixture interno. **Rama**: `dev2/oauth-oidc`. **Entregable**: clientes exactos, sin secretos en repositorio.
+- [ ] T081 [P0] [DEV2] [US7] Ajustar `src/G1.Identity.Mock/Auth/OpenIddictConfiguration.cs` y `src/G1.Identity.Mock/Endpoints/OidcEndpoints.cs`: discovery por entorno, RS256, scopes/audiencias, Client Credentials, sin `offline_access` para intergrupales y rechazo de refresh. **Rama**: `dev2/oauth-oidc`. **Entregable**: una sola audiencia por token y grants correctos.
+- [ ] T082 [P0] [DEV2] [US7] Actualizar `src/G1.Identity.Mock/Auth/ClaimsTransformation.cs`: `permissions` solo con concesiones explícitas de la audiencia; tokens de servicio sin `sid` ni roles de persona; roles sin permisos implícitos. **Rama**: `dev2/oauth-oidc`. **Entregable**: claims verificables y sin deducción desde `RolePermission`.
+- [ ] T083 [P1] [DEV2] [US7] Crear pruebas en `tests/G1.Identity.ContractTests/TokenAudienceTests.cs` y `tests/G1.Identity.ContractTests/TokenValidationTests.cs` para clientes, audiencias, scopes, Client Credentials, ausencia de `sid` y rechazo cruzado. **Rama**: `dev2/oauth-oidc`. **Entregable**: SC-013, SC-014, SC-017.
+
+### Permisos, persistencia y endpoints (DEV3)
+
+- [ ] T084 [P0] [DEV3] [US7] Implementar el modelo acordado de permisos internos de usuario (`UserPermissionAssignment` o equivalente) en `src/G1.Identity.Mock/Persistence/`, separado de `RolePermission`, con asignación explícita, revocación y auditoría. **Rama**: `dev3/users-persistence`. **Depende de**: D-018 acordada con DEV2/DEV4. **Entregable**: modelo y seeds explícitos.
+- [ ] T085 [P0] [DEV3] [US7] Actualizar `src/G1.Identity.Mock/Fixtures/SeedData.cs`, `src/G1.Identity.Mock/Auth/MockPersonaAuthentication.cs` y `src/G1.Identity.Mock/Endpoints/IdentityEndpoints.cs` para `/me`, fixtures con `verificationStatus`, `channels` y `delegations`, y permisos explícitos. **Rama**: `dev3/users-persistence`. **Entregable**: `/me` y fixtures coherentes con G1.md.
+- [ ] T086 [P0] [DEV3] [US7] Implementar en `src/G1.Identity.Mock/Endpoints/IdentityEndpoints.cs` los tres endpoints: verificación, delegación y contactos, con schemas, límites, errores, auditoría y minimización de `openapi.v2.yaml`. **Rama**: `dev3/users-persistence`. **Depende de**: D-019 (delegación) y D-021 (consentimiento); D-020 no bloquea los tres endpoints, pero sí cualquier ampliación. **Entregable**: FR-066 a FR-068 y FR-071.
+- [ ] T087 [P1] [DEV3] [US7] Crear pruebas en `tests/G1.Identity.ContractTests/IdentityEndpointsTests.cs` y `tests/G1.Identity.ContractTests/MockFixturesTests.cs` para identidad activa/inactiva, inexistente, delegación, contactos consentidos/no consentidos/no verificados y límite de 100. **Rama**: `dev3/users-persistence`. **Entregable**: SC-016 y SC-017.
+
+### Autorización, auditoría y sesiones (DEV4)
+
+- [ ] T088 [P0] [DEV4] [US7] Actualizar `src/G1.Identity.Mock/Auth/PermissionPolicies.cs` para permisos de servicio por audiencia, rechazo de tokens de servicio en endpoints de usuario, denegación por defecto y sin debilitar la validación de sesión. **Rama**: `dev4/authz-audit`. **Entregable**: FR-063 a FR-065, FR-069.
+- [ ] T089 [P0] [DEV4] [US7] Registrar auditoría de verificación, delegación y contactos en `src/G1.Identity.Mock/Services/AuditService.cs`, sin tokens ni datos personales innecesarios. **Rama**: `dev4/authz-audit`. **Entregable**: FR-070 y NFR-012.
+- [ ] T090 [P1] [DEV4] [US7] Crear pruebas en `tests/G1.Identity.ContractTests/AuthorizationTests.cs` y `tests/G1.Identity.ContractTests/AuditTests.cs` para permisos, tipos de token, audiencias, auditoría y errores exactos. **Rama**: `dev4/authz-audit`. **Entregable**: SC-015, SC-016 y SC-017.
+
+### Frontend, aceptación y cierre (DEV5/DEV1)
+
+- [ ] T091 [P1] [DEV5] [US7] Adaptar la configuración mínima del frontend y del selector a los clientes `g2-web`/`g3-web`/`g4-web`, sin refresh tokens ni secretos, y actualizar `docs/g1/guia-consumo-identidad.md` con la 2.0.0. **Rama**: `dev5/ui-e2e`. **Entregable**: guía y configuración alineadas; T054/US6 siguen pendientes de sus evidencias.
+- [ ] T092 [P2] [DEV5] [US7] Ejecutar la aceptación de US6 y las pruebas E2E pendientes sobre el contrato actualizado, sin marcar T054 como completada hasta tener evidencias. **Rama**: `dev5/ui-e2e`. **Entregable**: evidencias en `docs/g1/validacion-dev5.md`.
+- [ ] T093 [P2] [DEV1] [US7] Validación final: Redocly, `oasdiff`, referencias, seguridad, coherencia Spec Kit y CI; abrir la PR contractual sin fusionarla. **Rama**: `dev1/contrato-2.0.0`. **Entregable**: PR revisable y estado documentado.
+
+**Checkpoint**: la especificación y el contrato 2.0.0 están listos para revisión; la implementación no se declara terminada y las tareas T080–T092 quedan abiertas hasta integrarse y probarse.
 
 ---
 
@@ -348,8 +400,11 @@ Task: "Servir el build desde AppExtensions.cs y wwwroot/"
 | FR-038 a FR-045 (errores y seguridad) | T013, T014, T018, T033, T060, T066 |
 | FR-046 a FR-052 (pruebas y documentación) | T019, T052-T057, T058, T062-T065 |
 | FR-053 a FR-058 (audiencia, introspección, refresco, catálogo y contacto) | T026, T067, T019, T040, T069, T071 |
-| NFR-001 a NFR-010 | T004, T024, T029, T054, T061, T062, T065 |
-| SC-001 a SC-012 | T024, T019, T052, T072, T033, T053, T023, T061, T054, T066, T026, T067, T071 (detalle en `quickstart.md` §12) |
+| FR-059 a FR-065 (clientes, audiencias y permisos 2.0.0) | T073-T075, T080-T083, T088 |
+| FR-066 a FR-071 (endpoints intergrupales 2.0.0) | T074, T085-T090 |
+| FR-072 a FR-075 (versionado y alcance 2.0.0) | T073-T079, T091-T093 |
+| NFR-001 a NFR-012 | T004, T024, T029, T054, T061, T062, T065, T080-T090 |
+| SC-001 a SC-018 | T024, T019, T052, T072, T033, T053, T023, T061, T054, T066, T026, T067, T071, T073-T093 (detalle en `quickstart.md` §12 y §15-18) |
 
 ---
 
@@ -374,6 +429,11 @@ Task: "Servir el build desde AppExtensions.cs y wwwroot/"
 | D-003 (verificación con G2) y D-017 (contrato de contacto G3-G4) | Resueltas para fase A; integración en fase C | No se añaden endpoints de ámbitos ni contacto de terceros |
 | Skill `myadmon-theme` referenciada por instrucciones de frontend | Ausente en `.github/skills/` | La T029 define tokens locales concretos; se necesita la skill para alineación visual definitiva |
 | Integración de skills en OpenCode | Resuelta | `opencode.jsonc` registra `.github/skills/`; evidencia y verificación en T008 y T059 |
+| Permisos internos de usuario (D-018) | Abierta | Bloquea T084 y la emisión de permisos explícitos de usuario |
+| Token `identity-api` para delegación desde backends (D-019) | Abierta | Bloquea la delegación desde G2/G3; no se relaja `aud` |
+| Propiedad de contactos, tutor-menor, licencias, seguros y expediente (D-020) | Abierta; posible conflicto con la constitución | Bloquea cualquier implementación fuera de los tres endpoints |
+| Consentimiento de contactos (D-021) | Abierta | Bloquea T086-T087 en producción |
+| Runtime 2.0.0 | Propuesto, no implementado | T080-T092 abiertas; no se declara conformidad |
 
 ---
 

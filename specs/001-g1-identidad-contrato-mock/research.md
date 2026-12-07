@@ -131,6 +131,58 @@ Este documento consolida las decisiones técnicas de la fase A. No repite las in
   - Incluir introspección: contradice D-005 para v1.
   - Incluir contacto de terceros: contradice D-017.
 
+## R-015: Clientes intergrupales públicos y confidenciales
+
+- **Decisión**: registrar tres clientes web públicos (`g2-web`, `g3-web`, `g4-web`) con Authorization Code + PKCE S256 y `token_endpoint_auth_method=none`, y dos clientes de servicio confidenciales (`g3-service`, `g4-service`) con Client Credentials. Mantener `cli_mock_spa` como fixture interno separado.
+- **Rationale**: G1.md v1.1 exige un cliente por aplicación, sin secretos ni refresh tokens en navegador; los servicios se autentican en backend con secretos externos. Separar `cli_mock_spa` evita confundir el fixture del mock con un cliente intergrupal.
+- **Alternativas consideradas**:
+  - Un único `client_id` compartido entre módulos: prohibido por el acuerdo.
+  - Clientes web confidenciales con secreto: expondría el secreto en el navegador.
+  - Reutilizar `cli_mock_spa` para G2/G3/G4: mezcla fixture y contrato real.
+
+## R-016: Audiencias y scopes por recurso
+
+- **Decisión**: `identity-api`/`identity.api`, `deportiva-api`/`deportiva.api`, `socios-api`/`socios.api` y `g4-api`/`g4.api`; una audiencia y un scope de recurso por access token; JWT RS256.
+- **Rationale**: cada API valida su audiencia y rechaza las demás; evita que un token de G1 autorice por error a G2/G3/G4. G1.md cierra la matriz D-016.
+- **Alternativas consideradas**:
+  - Audiencia única con scopes por módulo: no aísla APIs y contradice el acuerdo.
+  - Múltiples audiencias en un token: dificulta la validación y amplía el privilegio.
+
+## R-017: Roles y permisos independientes
+
+- **Decisión**: los roles no conceden permisos; `RolePermission` no se usa para rellenar el claim `permissions` de los tokens intergrupales. Los permisos de servicio son concesiones explícitas por audiencia; los permisos internos de usuario se asignan explícitamente (D-018).
+- **Rationale**: G1.md separa explícitamente roles y permisos y limita los permisos de servicio a los de su audiencia. Evita elevación implícita y permite que cada módulo gestione sus permisos de negocio.
+- **Alternativas consideradas**:
+  - Mantener la matriz rol-permiso como fuente del claim: contradice el acuerdo.
+  - Permisos globales sin audiencia: permitiría uso cruzado.
+
+## R-018: Códigos de error de la 2.0.0 y conflicto con la 1.0.0
+
+- **Decisión**: la 2.0.0 usa `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND`, `RATE_LIMITED` e `INTERNAL_ERROR`. La 1.0.0 conserva los códigos `identity.*` como referencia histórica; la equivalencia y el impacto se documentan en `MIGRATION-v2.md`.
+- **Rationale**: G1.md fija los códigos exactos de los contratos intergrupales; unificarlos en la 2.0.0 evita dos vocabularios en la misma API. Es un cambio incompatible y por eso la versión es mayor.
+- **Alternativas consideradas**:
+  - Usar códigos nuevos solo en los tres endpoints: mantiene dos vocabularios y complica a los consumidores.
+  - Conservar `identity.*` en toda la API: no cumple los códigos exactos de G1.md.
+  - Cambiar los códigos sin subir la versión: ruptura silenciosa.
+
+## R-019: Contactos consentidos y minimización
+
+- **Decisión**: `POST /api/v1/identity/contacts/lookup` devuelve solo canales verificados y consentidos para `club-notification`, con `verified=true` y `consentedAt`; no devuelve personas sin canal autorizado ni permite copias en G4. El consentimiento se modela por canal y propósito (D-021).
+- **Rationale**: cumple G1.md y la constitución (minimización, consentimiento, menores). Evita convertir G1 en un directorio abierto.
+- **Alternativas consideradas**:
+  - Devolver todos los canales y filtrar en G4: amplía la exposición.
+  - Incluir personas sin consentimiento con un flag: permite usos indebidos.
+  - Mantener el autoservicio de la 1.0.0: no cubre la necesidad de G4 acordada.
+
+## R-020: Versionado 2.0.0 sin cambiar rutas
+
+- **Decisión**: publicar `openapi.v2.yaml` con `info.version=2.0.0` y conservar `openapi.v1.yaml`; mantener `/api/v1/identity` porque G1.md lo fija. Documentar la diferencia entre versión del documento y versión de la ruta.
+- **Rationale**: el acuerdo es incompatible en clientes, audiencias, permisos y errores, pero no autoriza cambiar las rutas. Separar el documento histórico permite trazabilidad y comparación con `oasdiff`.
+- **Alternativas consideradas**:
+  - Sustituir `openapi.v1.yaml` por la 2.0.0: pierde la referencia histórica y la comparación.
+  - Cambiar a `/api/v2/identity`: contradice G1.md y rompe consumidores sin necesidad.
+  - Publicar la 2.0.0 como cambio aditivo de la 1.x: oculta las rupturas.
+
 ## Trazabilidad de decisiones
 
 | Decisión | Requisitos afectados |
@@ -146,7 +198,12 @@ Este documento consolida las decisiones técnicas de la fase A. No repite las in
 | R-012 | FR-046 a FR-048, SC-005, SC-008 |
 | R-013 | NFR-004, FR-040, SC-009 |
 | R-014 | D-005, D-017, FR-054, FR-057 |
+| R-015, R-016 | FR-059 a FR-065, SC-013, SC-014 |
+| R-017 | FR-063 a FR-065, FR-075, SC-015 |
+| R-018 | FR-070, FR-073, SC-018 |
+| R-019 | FR-068, FR-070, FR-071, SC-016, D-021 |
+| R-020 | FR-072, FR-073, SC-018 |
 
 ## Conclusión
 
-No quedan incógnitas técnicas que impidan el diseño de la fase A. ADR-0002 (InMemory) quedó ratificado por equipo G1 el 2026-11-25 para el alcance académico. Siguen abiertas, sin resolverse implícitamente, la ratificación de ADR-0001 (arquitectura de fase B), la persistencia relacional de D-009 antes de datos reales y el cierre de D-001 y D-016 antes de la integración.
+No quedan incógnitas técnicas que impidan el diseño de la fase A. ADR-0002 (InMemory) quedó ratificado por equipo G1 el 2026-11-25 para el alcance académico. G1.md v1.1 cierra la matriz de audiencias (D-016) y sustituye D-017 por el endpoint de contactos. Siguen abiertas, sin resolverse implícitamente, la ratificación de ADR-0001 (arquitectura de fase B), la persistencia relacional de D-009 antes de datos reales, el transporte definitivo de D-001 y las nuevas D-018 a D-021. La 2.0.0 propuesta no se declara implementada hasta completar T073–T093.
