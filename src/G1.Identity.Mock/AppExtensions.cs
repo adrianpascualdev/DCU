@@ -15,6 +15,33 @@ namespace G1.Identity.Mock.Extensions
     public static class AppExtensions
     {
         /// <summary>
+        /// Inicializa una sola vez la persistencia, los fixtures y los clientes del host.
+        /// </summary>
+        /// <param name="app">Instancia de la aplicación web.</param>
+        /// <param name="cancellationToken">Token de cancelación de la inicialización.</param>
+        /// <returns>La aplicación inicializada para encadenamiento fluido.</returns>
+        /// <exception cref="ArgumentNullException">
+        /// Se produce cuando <paramref name="app"/> es nulo.
+        /// </exception>
+        public static async Task<WebApplication> InitializeIdentityHostAsync(
+            this WebApplication app,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(app);
+
+            await PersistenceExtensions.InitializePersistenceAsync(app.Services, cancellationToken);
+            await PersistenceExtensions.InitializeSeedDataAsync(app.Services, cancellationToken);
+            await MockClients.InitializeAsync(app.Services, cancellationToken);
+            await IntegrationClients.InitializeAsync(
+                app.Services,
+                app.Services.GetRequiredService<IntegrationClientsOptions>(),
+                app.Environment,
+                cancellationToken);
+
+            return app;
+        }
+
+        /// <summary>
         /// Registra el manejador de excepciones, la correlación, la seguridad, CORS,
         /// la protección antiforgery y la limitación de peticiones.
         /// </summary>
@@ -30,14 +57,7 @@ namespace G1.Identity.Mock.Extensions
         {
             ArgumentNullException.ThrowIfNull(app);
 
-            await PersistenceExtensions.InitializePersistenceAsync(app.Services, cancellationToken);
-            await PersistenceExtensions.InitializeSeedDataAsync(app.Services, cancellationToken);
-            await MockClients.InitializeAsync(app.Services, cancellationToken);
-            await IntegrationClients.InitializeAsync(
-                app.Services,
-                app.Services.GetRequiredService<IntegrationClientsOptions>(),
-                app.Environment,
-                cancellationToken);
+            await app.InitializeIdentityHostAsync(cancellationToken);
             app.UseExceptionHandler();
             app.UseMiddleware<CorrelationIdMiddleware>();
             app.UseMiddleware<SecurityHeadersMiddleware>();

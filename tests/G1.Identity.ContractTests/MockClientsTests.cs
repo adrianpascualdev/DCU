@@ -86,7 +86,7 @@ namespace G1.Identity.ContractTests
                 Path.Combine(AppContext.BaseDirectory, "appsettings.mock.json"),
                 optional: false);
             builder.WebHost.UseUrls("https://127.0.0.1:0");
-            builder.Configure();
+            builder.Configure().ConfigureIdentityHost();
 
             var app = builder.Build();
             await app.UseMiddlewaresAsync(cancellationToken);

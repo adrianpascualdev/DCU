@@ -87,7 +87,7 @@ namespace G1.Identity.ContractTests
             builder.Configuration.AddJsonFile(
                 Path.Combine(AppContext.BaseDirectory, "appsettings.mock.json"),
                 optional: false);
-            builder.Configure();
+            builder.Configure().ConfigureIdentityHost();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
 
             var app = builder.Build();
