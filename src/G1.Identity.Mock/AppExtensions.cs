@@ -45,6 +45,11 @@ namespace G1.Identity.Mock.Extensions
         /// Registra el manejador de excepciones, la correlación, la seguridad, CORS,
         /// la protección antiforgery y la limitación de peticiones.
         /// </summary>
+        /// <remarks>
+        /// La inicialización del host —persistencia, seed, MockClients e IntegrationClients—
+        /// ya se ejecuta internamente mediante <see cref="InitializeIdentityHostAsync"/>.
+        /// Los llamadores no deben invocarla de nuevo ni repetir esas inicializaciones.
+        /// </remarks>
         /// <param name="app">Instancia de la aplicación web.</param>
         /// <param name="cancellationToken">Token de cancelación de la inicialización.</param>
         /// <returns>La aplicación configurada para encadenamiento fluido.</returns>
