@@ -56,7 +56,7 @@ namespace G1.Identity.ContractTests
             Assert.False(result.IsValid);
         }
 
-        private static async Task<(string AccessToken, string IdToken)> IssueTokensAsync(HttpClient client, CancellationToken cancellationToken)
+        internal static async Task<(string AccessToken, string IdToken)> IssueTokensAsync(HttpClient client, CancellationToken cancellationToken)
         {
             const string verifier = "verificador-pkce-seguro-para-audiencia-123456789";
             var challenge = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));

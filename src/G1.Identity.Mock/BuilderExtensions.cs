@@ -46,6 +46,7 @@ namespace Microsoft.Extensions.DependencyInjection
                 .GetSection(Constants.Configuration.Identity)
                 .Get<MockOptions>()
                 ?? throw new InvalidOperationException("La configuración Identity es obligatoria.");
+            ApplyConfiguredAuthority(identityOptions, builder.Configuration);
 
             var integrationClients = builder.Configuration
                 .GetSection(Constants.Configuration.IntegrationClients)
@@ -100,6 +101,9 @@ namespace Microsoft.Extensions.DependencyInjection
                     options => options.Issuer is { IsAbsoluteUri: true } issuer
                         && string.Equals(issuer.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase),
                     IdentityMessages.IssuerMustBeHttps);
+
+            builder.Services.PostConfigure<MockOptions>(
+                options => ApplyConfiguredAuthority(options, builder.Configuration));
 
             builder.Services.AddOptionsWithValidateOnStart<OpenIdConnectOptions>()
                 .Bind(builder.Configuration.GetSection(Constants.Configuration.Lifetimes))
@@ -201,6 +205,21 @@ namespace Microsoft.Extensions.DependencyInjection
             });
 
             return services;
+        }
+
+        private static void ApplyConfiguredAuthority(MockOptions options, IConfiguration configuration)
+        {
+            if (options.Authority is not null)
+            {
+                options.Issuer = options.Authority;
+                return;
+            }
+
+            var environmentAuthority = configuration[Constants.Configuration.OidcAuthority];
+            if (!string.IsNullOrWhiteSpace(environmentAuthority))
+            {
+                options.Issuer = new Uri(environmentAuthority, UriKind.Absolute);
+            }
         }
 
         private static bool IsNotWildcard(string origin)

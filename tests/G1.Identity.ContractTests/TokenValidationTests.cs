@@ -7,6 +7,7 @@ using System.Text.Json;
 using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Extensions;
 using G1.Identity.Mock.Fixtures;
+using G1.Identity.Mock.Settings;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -14,8 +15,11 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using OpenIddict.Server;
+using OpenIddict.Validation;
 
 namespace G1.Identity.ContractTests
 {
@@ -136,6 +140,39 @@ namespace G1.Identity.ContractTests
             Assert.Equal("true", userInfo.RootElement.GetProperty("email_verified").GetString());
             Assert.False(userInfo.RootElement.TryGetProperty("phone_verified", out _));
             Assert.False(userInfo.RootElement.TryGetProperty("phone_number_verified", out _));
+        }
+
+        [Fact]
+        public async Task AuthorityConfigurationIsConsistentAcrossOptionsDiscoveryAndTokens()
+        {
+            const string authority = "https://authority.example.test";
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await OidcHost.CreateAsync(
+                cancellationToken,
+                configuration: new Dictionary<string, string?>
+                {
+                    [@"Identity:Issuer"] = null,
+                    [@"Identity:Authority"] = authority,
+                });
+
+            var expectedIssuer = new Uri(authority);
+            var mock = host.Services.GetRequiredService<IOptions<MockOptions>>().Value;
+            var server = host.Services.GetRequiredService<IOptions<OpenIddictServerOptions>>().Value;
+            var validation = host.Services.GetRequiredService<IOptions<OpenIddictValidationOptions>>().Value;
+            Assert.Equal(expectedIssuer, mock.Issuer);
+            Assert.Equal(expectedIssuer, server.Issuer);
+            Assert.Equal(expectedIssuer, validation.Issuer);
+
+            using var response = await host.Client.GetAsync("/.well-known/openid-configuration", cancellationToken);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var discovery = JsonDocument.Parse(
+                await response.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal(expectedIssuer.AbsoluteUri, discovery.RootElement.GetProperty("issuer").GetString());
+
+            var tokens = await TokenAudienceTests.IssueTokensAsync(host.Client, cancellationToken);
+            Assert.Equal(expectedIssuer.AbsoluteUri, new JsonWebToken(tokens.AccessToken).Issuer);
+            Assert.Equal(expectedIssuer.AbsoluteUri, new JsonWebToken(tokens.IdToken).Issuer);
         }
 
         internal static async Task<JsonWebToken> ValidateTokenAsync(
