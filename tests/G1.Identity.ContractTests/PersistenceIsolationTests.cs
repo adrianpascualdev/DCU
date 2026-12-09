@@ -44,7 +44,7 @@ namespace G1.Identity.ContractTests
             builder.Configuration.AddJsonFile(
                 Path.Combine(AppContext.BaseDirectory, "appsettings.mock.json"),
                 optional: false);
-            builder.Configure();
+            builder.Configure().ConfigureIdentityHost();
 
             var app = builder.Build();
             await app.UseMiddlewaresAsync(cancellationToken);

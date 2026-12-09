@@ -20,7 +20,7 @@ namespace G1.Identity.Mock
         public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
-            builder.Configure();
+            builder.Configure().ConfigureIdentityHost();
             builder.Services
                 .AddAuthentication()
                 .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme)

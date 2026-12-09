@@ -66,8 +66,7 @@ namespace G1.Identity.E2E
             });
             builder.WebHost.ConfigureKestrel(options =>
                 options.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(_certificate)));
-            builder.Configure();
-            builder.Services.AddIdentityPersistence($"SelectorBrowser_{Guid.NewGuid():N}");
+            builder.Configure().ConfigureIdentityHost(services => services.AddIdentityPersistence($"SelectorBrowser_{Guid.NewGuid():N}"));
             builder.Services.AddAuthentication().AddCookie(CookieAuthenticationDefaults.AuthenticationScheme).AddMockPersona();
 
             // El binder del host es interno; solo las pruebas de contrato son un ensamblado amigo.
@@ -75,13 +74,6 @@ namespace G1.Identity.E2E
                 service.ServiceType.FullName == "G1.Identity.Mock.Endpoints.IAuthorizationContextBinder").ServiceType;
 
             _app = builder.Build();
-            PersistenceExtensions.InitializePersistence(_app.Services);
-            using (var scope = _app.Services.CreateScope())
-            {
-                var database = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
-                await SeedData.EnsureSeedDataAsync(database, cancellationToken);
-            }
-
             (await _app.UseMiddlewaresAsync(cancellationToken)).UseRegisterEndpointDefinitions();
             _app.MapMockPersonaEndpoints();
             // Destino mínimo exclusivo del fixture aislado: este host no expone OAuth real.

@@ -42,18 +42,6 @@ namespace Microsoft.Extensions.DependencyInjection
             /* Registro de settings/options */
             builder.ConfigureIdentityOptions();
 
-            var identityOptions = builder.Configuration
-                .GetSection(Constants.Configuration.Identity)
-                .Get<MockOptions>()
-                ?? throw new InvalidOperationException("La configuración Identity es obligatoria.");
-            ApplyConfiguredAuthority(identityOptions, builder.Configuration);
-
-            var integrationClients = builder.Configuration
-                .GetSection(Constants.Configuration.IntegrationClients)
-                .Get<IntegrationClientsOptions>()
-                ?? new IntegrationClientsOptions();
-            builder.Services.AddSingleton(integrationClients);
-
             /* Servicios de infraestructura */
             // Nota para DEV2/DEV3: el esquema de cookies (CookieAuthenticationDefaults.AuthenticationScheme)
             // debe registrarlo quien publique la autenticación real. DEV1 no lo añade aquí para no
@@ -68,7 +56,6 @@ namespace Microsoft.Extensions.DependencyInjection
                 .AddSingleton<AuthorizationContextBinder>()
                 .AddSingleton<IAuthorizationContextBinder>(provider =>
                     provider.GetRequiredService<AuthorizationContextBinder>())
-                .AddSingleton<ILogoutConfirmationContextStore, LogoutConfirmationContextStore>()
                 .AddScoped<IAuthorizationContextValidator, AuthorizationContextValidator>();
 
             builder.Services
@@ -85,8 +72,49 @@ namespace Microsoft.Extensions.DependencyInjection
                 .ConfigureRateLimiter()
                 .ConfigureAntiforgery();
 
+            return builder;
+        }
+
+        /// <summary>
+        /// Compone los servicios específicos del host: persistencia, OpenIddict y clientes.
+        /// </summary>
+        /// <param name="builder">Constructor de la aplicación web.</param>
+        /// <param name="configurePersistence">
+        /// Registro opcional de persistencia. Si es nulo se usa la persistencia InMemory por defecto.
+        /// Los tests pueden aportar aquí SQLite u otra configuración equivalente; el callback debe
+        /// registrar el DbContext y OpenIddict Core (o reutilizar AddIdentityPersistence).
+        /// </param>
+        /// <returns>El constructor de la aplicación configurado.</returns>
+        /// <exception cref="ArgumentNullException">Se produce cuando <paramref name="builder"/> es nulo.</exception>
+        public static WebApplicationBuilder ConfigureIdentityHost(
+            this WebApplicationBuilder builder,
+            Action<IServiceCollection>? configurePersistence = null)
+        {
+            ArgumentNullException.ThrowIfNull(builder);
+
+            var identityOptions = builder.Configuration
+                .GetSection(Constants.Configuration.Identity)
+                .Get<MockOptions>()
+                ?? throw new InvalidOperationException("La configuración Identity es obligatoria.");
+            ApplyConfiguredAuthority(identityOptions, builder.Configuration);
+
+            var integrationClients = builder.Configuration
+                .GetSection(Constants.Configuration.IntegrationClients)
+                .Get<IntegrationClientsOptions>()
+                ?? new IntegrationClientsOptions();
+            builder.Services.AddSingleton(integrationClients);
+
+            if (configurePersistence is null)
+            {
+                builder.Services.AddIdentityPersistence();
+            }
+            else
+            {
+                configurePersistence(builder.Services);
+            }
+
             builder.Services
-                .AddIdentityPersistence()
+                .AddSingleton<ILogoutConfirmationContextStore, LogoutConfirmationContextStore>()
                 .ConfigureOpenIddict(identityOptions, integrationClients.GetAllScopes());
 
             return builder;

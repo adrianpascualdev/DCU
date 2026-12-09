@@ -468,8 +468,7 @@ namespace G1.Identity.ContractTests
                 [@"Identity:Cors:AllowedOrigins:0"] = @"https://localhost:3000",
             });
 
-            builder.Configure();
-            builder.Services.AddIdentityPersistence($@"MockPersonaAuthTests_{Guid.NewGuid():N}");
+            builder.Configure().ConfigureIdentityHost(services => services.AddIdentityPersistence($@"MockPersonaAuthTests_{Guid.NewGuid():N}"));
 
             builder.Services.AddAuthentication(options =>
             {
@@ -482,24 +481,19 @@ namespace G1.Identity.ContractTests
             builder.WebHost.UseUrls(@"http://127.0.0.1:0");
             var app = builder.Build();
 
-            using (var scope = app.Services.CreateScope())
-            {
-                var dbContext = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
-                await dbContext.Database.EnsureCreatedAsync(cancellationToken);
-                await SeedData.EnsureSeedDataAsync(dbContext, cancellationToken);
-
-                if (seedExtraData is not null)
-                {
-                    await seedExtraData(dbContext, cancellationToken);
-                }
-            }
-
             app.Use(async (context, next) =>
             {
                 context.Request.Scheme = @"https";
                 await next();
             });
             await app.UseMiddlewaresAsync(cancellationToken);
+
+            if (seedExtraData is not null)
+            {
+                using var scope = app.Services.CreateScope();
+                var dbContext = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
+                await seedExtraData(dbContext, cancellationToken);
+            }
 
             mapEndpoints(app);
             await app.StartAsync(cancellationToken);

@@ -1151,9 +1151,8 @@ namespace G1.Identity.ContractTests
                     Path.Combine(AppContext.BaseDirectory, @"appsettings.mock.json"),
                     optional: false);
                 builder.WebHost.UseUrls(@"http://127.0.0.1:0");
-                builder.Configure();
+                builder.Configure().ConfigureIdentityHost(services => services.AddIdentityPersistence(@"SelectorHost_" + Guid.NewGuid().ToString("N")));
                 builder.Services.AddSingleton<TimeProvider>(time);
-                builder.Services.AddIdentityPersistence(@"SelectorHost_" + Guid.NewGuid().ToString("N"));
                 builder.Services.AddAuthentication().AddCookie();
                 if (registerPersonaValidator)
                 {

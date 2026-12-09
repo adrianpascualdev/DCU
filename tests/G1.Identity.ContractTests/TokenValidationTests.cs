@@ -305,7 +305,7 @@ namespace G1.Identity.ContractTests
                 builder.WebHost.UseUrls("https://127.0.0.1:0");
                 var certificate = CreateHostCertificate();
                 builder.WebHost.ConfigureKestrel(options => options.ConfigureHttpsDefaults(https => https.ServerCertificate = certificate));
-                builder.Configure();
+                builder.Configure().ConfigureIdentityHost();
                 if (timeProvider is not null)
                 {
                     builder.Services.RemoveAll<TimeProvider>();
