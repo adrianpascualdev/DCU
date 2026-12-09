@@ -94,12 +94,19 @@ jobs:
       - name: Validar el contrato 2.0.0 propuesto
         run: npx --yes @redocly/cli@2.83.0 lint "specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml"
 
+      # Los 4 cambios conocidos de 1.0.0→2.0.0 están documentados en
+      # specs/001-g1-identidad-contrato-mock/contracts/MIGRATION-v2.md.
+      # fail-on vacío mantiene el paso informativo; un error real de la
+      # herramienta sí debe hacer fallar CI. Validación local reproducible:
+      # bash scripts/check-openapi-2.0.sh
       - name: Comparar 1.0.0 con 2.0.0 (informativo)
-        continue-on-error: true
         uses: oasdiff/oasdiff-action/breaking@v0
         with:
           base: specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
           revision: specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
+          fail-on: ''
+          review: false
+          github-token: ''
 
       - name: Comprobar la copia runtime del contrato
         run: bash scripts/export-openapi.sh check
@@ -197,12 +204,6 @@ jobs:
       - name: Validar el contrato 2.0.0 propuesto
         run: npx --yes @redocly/cli@2.83.0 lint "specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml"
 
-      - name: Comparar 1.0.0 con 2.0.0 (informativo)
-        continue-on-error: true
-        uses: oasdiff/oasdiff-action/breaking@v0
-        with:
-          base: specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
-          revision: specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
 
       - name: Comprobar la copia runtime del contrato
         run: bash scripts/export-openapi.sh check
