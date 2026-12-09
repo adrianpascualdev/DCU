@@ -336,7 +336,7 @@ Resultado esperado: `items` solo con canales `verified=true` y `consentedAt`; ni
 | Refresh tokens | Sí, con `offline_access` | No para clientes intergrupales |
 | Audiencia | `identity-api` provisional | Matriz de cuatro audiencias, una por token |
 | Permisos | Matriz rol-permiso | Concesiones explícitas; roles sin permisos |
-| Errores | `identity.*` | `INVALID_REQUEST`, `UNAUTHENTICATED`, etc. |
+| Errores | `identity.*` en todos los endpoints | `identity.*` se conserva en endpoints existentes; los tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND` y `RATE_LIMITED` |
 | Contactos | Sin endpoint de terceros | `POST /contacts/lookup` con consentimiento |
 | Cookie de sesión | Sí | Se conserva para endpoints de usuario |
 

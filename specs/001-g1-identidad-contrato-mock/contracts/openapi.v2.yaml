@@ -633,17 +633,15 @@ paths:
                     userId: usr_01HXINACTIVE
                     status: inactive
         '400':
-          $ref: '#/components/responses/BadRequest'
+          $ref: '#/components/responses/IntegrationBadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/IntegrationUnauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/IntegrationForbidden'
         '404':
-          $ref: '#/components/responses/UserNotFound'
+          $ref: '#/components/responses/IntegrationUserNotFound'
         '429':
-          $ref: '#/components/responses/TooManyRequests'
-        '500':
-          $ref: '#/components/responses/InternalError'
+          $ref: '#/components/responses/IntegrationTooManyRequests'
 
   /api/v1/identity/me/delegations/{subjectUserId}:
     get:
@@ -682,14 +680,16 @@ paths:
                     subjectUserId: usr_01HXPLAYERMINOR
                     status: active
                     modules: [deportiva, socios]
+        '400':
+          $ref: '#/components/responses/IntegrationBadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/IntegrationUnauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/IntegrationForbidden'
         '404':
           $ref: '#/components/responses/DelegationNotFound'
         '429':
-          $ref: '#/components/responses/TooManyRequests'
+          $ref: '#/components/responses/IntegrationTooManyRequests'
 
   /api/v1/identity/contacts/lookup:
     post:
@@ -750,13 +750,13 @@ paths:
                             verified: true
                             consentedAt: '2026-09-01T00:00:00Z'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          $ref: '#/components/responses/IntegrationBadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/IntegrationUnauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/IntegrationForbidden'
         '429':
-          $ref: '#/components/responses/TooManyRequests'
+          $ref: '#/components/responses/IntegrationTooManyRequests'
 
   /api/v1/identity/me:
     get:
@@ -1007,7 +1007,7 @@ paths:
       tags: [Catalog]
       operationId: listRoles
       summary: Catálogo de roles
-      description: Publica los roles comunes de G1 y los roles de módulo que G1 serializa, con su propietario.
+      description: Publica los roles comunes de G1 y los roles de módulo que G1 serializa. La propiedad de cada rol de módulo se documenta en la especificación; el esquema no añade campos no definidos por G1.md.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1035,14 +1035,10 @@ paths:
                         label: Administrador del club
                         description: Administración del club. No recibe permisos deportivos implícitos.
                         assignable: true
-                        kind: common
-                        ownerModule: G1
                       - code: sports_manager
                         label: Gestor deportivo
                         description: Rol de módulo asignado por G2; alcance deportivo global.
                         assignable: true
-                        kind: module
-                        ownerModule: G2
         '401':
           $ref: '#/components/responses/Unauthorized'
         '429':
@@ -1264,7 +1260,138 @@ components:
 
   responses:
     BadRequest:
-      description: Petición mal formada.
+      description: Petición inválida en la API existente de G1.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            invalid:
+              value:
+                type: https://identity.example.test/errors/request-invalid
+                title: Petición inválida
+                status: 400
+                detail: El lote supera el máximo de 100 identificadores.
+                instance: /api/v1/identity/users/lookup
+                code: identity.request.invalid
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    Unauthorized:
+      description: Identidad ausente o inválida en la API existente de G1.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            example: Bearer error="invalid_token"
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            required:
+              value:
+                type: https://identity.example.test/errors/session-required
+                title: Sesión requerida
+                status: 401
+                detail: Debes iniciar sesión para acceder a este recurso.
+                instance: /api/v1/identity/me
+                code: identity.session.required
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+            invalid:
+              value:
+                type: https://identity.example.test/errors/session-invalid
+                title: Sesión inválida
+                status: 401
+                detail: La credencial ha caducado o no es válida.
+                instance: /api/v1/identity/me
+                code: identity.session.invalid
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    Forbidden:
+      description: Identidad válida sin permiso suficiente en la API existente de G1.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            denied:
+              value:
+                type: https://identity.example.test/errors/permission-denied
+                title: Permiso insuficiente
+                status: 403
+                detail: No tienes permiso para consultar este recurso.
+                instance: /api/v1/identity/users/usr_01HXPLAYERMINOR/summary
+                code: identity.permission.denied
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    UserNotFound:
+      description: La identidad no existe o no es visible en la API existente de G1.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            notFound:
+              value:
+                type: https://identity.example.test/errors/user-not-found
+                title: Recurso no encontrado
+                status: 404
+                detail: El recurso solicitado no existe o no es visible.
+                instance: /api/v1/identity/users/usr_01HXDESCONOCIDO/summary
+                code: identity.user.not_found
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    NotFound:
+      description: Recurso inexistente en la API existente de G1.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            notFound:
+              value:
+                type: https://identity.example.test/errors/user-not-found
+                title: Recurso no encontrado
+                status: 404
+                detail: El recurso solicitado no existe o no es visible.
+                instance: /api/v1/identity/sessions/ses_01HXDESCONOCIDA
+                code: identity.user.not_found
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    TooManyRequests:
+      description: Límite de peticiones superado en la API existente de G1.
+      headers:
+        Retry-After:
+          description: Segundos hasta reintentar.
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            limited:
+              value:
+                type: https://identity.example.test/errors/rate-limited
+                title: Demasiadas peticiones
+                status: 429
+                detail: Inténtalo de nuevo más tarde.
+                instance: /api/v1/identity/me
+                code: identity.rate_limited
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    InternalError:
+      description: Error interno no expuesto en la API existente de G1.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+          examples:
+            internal:
+              value:
+                type: https://identity.example.test/errors/internal
+                title: Error interno
+                status: 500
+                detail: Se ha producido un error inesperado.
+                instance: /api/v1/identity/me
+                code: identity.internal_error
+                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+    IntegrationBadRequest:
+      description: Petición mal formada en un contrato intergrupal (G1.md v1.1).
       content:
         application/problem+json:
           schema:
@@ -1279,8 +1406,8 @@ components:
                 instance: /api/v1/identity/contacts/lookup
                 code: INVALID_REQUEST
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
-    Unauthorized:
-      description: Token ausente, caducado, revocado, con firma o audiencia incorrectas.
+    IntegrationUnauthorized:
+      description: Token intergrupal ausente o inválido (G1.md v1.1).
       headers:
         WWW-Authenticate:
           schema:
@@ -1300,8 +1427,8 @@ components:
                 instance: /api/v1/identity/users/usr_01HXMEMBERACTIVE/verification
                 code: UNAUTHENTICATED
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
-    Forbidden:
-      description: Token válido sin el permiso necesario.
+    IntegrationForbidden:
+      description: Token intergrupal válido sin el permiso necesario (G1.md v1.1).
       content:
         application/problem+json:
           schema:
@@ -1316,8 +1443,8 @@ components:
                 instance: /api/v1/identity/contacts/lookup
                 code: FORBIDDEN
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
-    UserNotFound:
-      description: La identidad no existe.
+    IntegrationUserNotFound:
+      description: La identidad no existe (G1.md v1.1).
       content:
         application/problem+json:
           schema:
@@ -1333,7 +1460,7 @@ components:
                 code: USER_NOT_FOUND
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     DelegationNotFound:
-      description: El actor no tiene delegación activa sobre esa persona.
+      description: El actor no tiene delegación activa sobre esa persona (G1.md v1.1).
       content:
         application/problem+json:
           schema:
@@ -1348,24 +1475,8 @@ components:
                 instance: /api/v1/identity/me/delegations/usr_01HXMEMBERACTIVE
                 code: DELEGATION_NOT_FOUND
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
-    NotFound:
-      description: Recurso inexistente.
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/ProblemDetails'
-          examples:
-            notFound:
-              value:
-                type: https://identity.example.test/errors/not-found
-                title: Recurso no encontrado
-                status: 404
-                detail: El recurso no existe.
-                instance: /api/v1/identity/sessions/ses_01HXDESCONOCIDA
-                code: NOT_FOUND
-                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
-    TooManyRequests:
-      description: Límite de peticiones superado.
+    IntegrationTooManyRequests:
+      description: Límite superado en un contrato intergrupal (G1.md v1.1).
       headers:
         Retry-After:
           description: Segundos hasta reintentar.
@@ -1384,22 +1495,6 @@ components:
                 detail: Inténtalo de nuevo más tarde.
                 instance: /api/v1/identity/contacts/lookup
                 code: RATE_LIMITED
-                traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
-    InternalError:
-      description: Error interno no expuesto.
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/ProblemDetails'
-          examples:
-            internal:
-              value:
-                type: https://identity.example.test/errors/internal-error
-                title: Error interno
-                status: 500
-                detail: Se ha producido un error inesperado.
-                instance: /api/v1/identity/me
-                code: INTERNAL_ERROR
                 traceId: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
     OAuthBadRequest:
       description: Error OAuth estándar.
@@ -1446,10 +1541,18 @@ components:
         code:
           type: string
           description: >-
-            Código estable de la versión 2.0.0. La 1.0.0 usaba códigos con prefijo
-            identity.*; la tabla de migración está en contracts/MIGRATION-v2.md.
-            Trata los códigos desconocidos como error genérico.
+            Código estable. Los endpoints existentes de la 1.0.0 conservan sus
+            códigos identity.*; los tres contratos intergrupales usan los códigos
+            exactos de G1.md v1.1. La tabla de migración está en
+            contracts/MIGRATION-v2.md. Trata los códigos desconocidos como error genérico.
           enum:
+            - identity.session.required
+            - identity.session.invalid
+            - identity.permission.denied
+            - identity.user.not_found
+            - identity.request.invalid
+            - identity.rate_limited
+            - identity.internal_error
             - INVALID_REQUEST
             - UNAUTHENTICATED
             - FORBIDDEN
@@ -1457,7 +1560,6 @@ components:
             - DELEGATION_NOT_FOUND
             - NOT_FOUND
             - RATE_LIMITED
-            - INTERNAL_ERROR
         traceId:
           type: string
           description: Identificador de traza distribuida.
@@ -1644,7 +1746,7 @@ components:
 
     Role:
       type: object
-      required: [code, label, description, assignable, kind, ownerModule]
+      required: [code, label, description, assignable]
       properties:
         code:
           type: string
@@ -1655,14 +1757,10 @@ components:
           type: string
         assignable:
           type: boolean
-          description: Indica si el rol puede asignarse en la administración de G1.
-        kind:
-          type: string
-          enum: [common, module]
-          description: '`common`: rol común de G1. `module`: lo asigna el módulo propietario.'
-        ownerModule:
-          type: string
-          enum: [G1, G2, G3, G4]
+          description: >-
+            Indica si el rol puede asignarse en la administración de G1. La
+            distinción entre roles comunes y de módulo se documenta en la
+            especificación; G1.md v1.1 no define campos adicionales para ella.
 
     Permission:
       type: object

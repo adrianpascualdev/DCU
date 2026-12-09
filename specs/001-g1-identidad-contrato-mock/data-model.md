@@ -390,22 +390,35 @@ Concesión explícita de un permiso a un cliente de servicio para una audiencia.
 
 Asignación explícita de un permiso interno a una persona. **No se deduce de roles ni de `RolePermission`.**
 
+Propuesta de DEV3, acordada por DEV1/DEV3/DEV4 y pendiente de confirmación final de DEV2:
+
 | Campo | Tipo | Obligatorio | Reglas |
 | --- | --- | --- | --- |
-| `assignmentId` | string | Sí | Opaco, prefijo `upa_`. |
-| `userId` | string | Sí | FK lógica a `MockPersona.userId`. |
-| `permissionCode` | string | Sí | Permiso explícito. |
-| `module` | string | Sí | Módulo propietario del permiso. |
-| `grantedBy` | string | Sí | Actor o `system` en fixtures. |
-| `grantedAt` | datetime | Sí | UTC. |
-| `revokedAt` | datetime? | No | Si existe, no concede. |
-| `reason` | string | Sí | Motivo legible, sin datos sensibles. |
+| `Id` | string/entero | Sí | Identificador de la asignación. |
+| `UserId` | string | Sí | FK lógica a `MockPersona.userId`. |
+| `PermissionCode` | string | Sí | Permiso explícito. |
+| `AssignedAtUtc` | datetime | Sí | UTC. |
+| `RevokedAtUtc` | datetime? | No | Si existe, la asignación no concede. |
 
-**Invariantes**:
+**Invariantes propuestas**:
 
-- Una asignación revocada no contribuye a `permissions`.
-- `permissions` del token se construye solo con asignaciones explícitas de la audiencia correspondiente.
-- El modelo concreto lo acuerdan DEV2, DEV3 y DEV4; este documento fija la semántica, no la tabla definitiva.
+- Las asignaciones activas (`RevokedAtUtc` nulo) son la **fuente de verdad** de los permisos internos de usuario.
+- `UserPermissionAssignment` es **independiente de `RolePermission`**; ningún permiso se deduce de un rol.
+- No puede haber dos asignaciones activas duplicadas para el mismo `UserId` y `PermissionCode`.
+- Toda concesión y revocación queda auditada con actor, objetivo, resultado y marca temporal.
+- La misma fuente compartida alimenta la emisión de permisos, `/me` y la autenticación del mock.
+- `PermissionPolicies` autoriza mediante los permisos del token validado, respetando tipo de token, audiencia y demás requisitos; no consulta roles para conceder permisos.
+- Las concesiones de servicio (`ServicePermissionGrant`) están separadas de las asignaciones de usuario.
+
+**Revocación (D-022, propuesta pendiente de aceptación)**:
+
+- Las nuevas emisiones y `/me` reflejan las asignaciones vigentes.
+- Un JWT ya emitido puede conservar sus claims de permiso hasta `exp`.
+- Se mantienen las garantías de revocación de sesiones de G1.
+- No se promete revocación inmediata en APIs externas que validan JWT localmente.
+- No se introduce introspección ni mecanismo distribuido sin aprobación.
+
+El modelo concreto lo acuerdan DEV2, DEV3 y DEV4; este documento fija la semántica, no la tabla definitiva, y DEV1 no implementa la entidad.
 
 ### 6.4 GuardianDelegation (propuesta)
 

@@ -64,11 +64,13 @@ Los tres aplican auditoría y minimización. Contactos admite
 
 ### Errores y migración
 
-La 2.0.0 usa `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`,
-`USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND`, `RATE_LIMITED` e
-`INTERNAL_ERROR`. La 1.0.0 usaba códigos `identity.*`; la equivalencia y el
-impacto están en la [nota de migración][migracion]. Mientras el runtime siga
-en 1.0.0, devolverá los códigos antiguos.
+Los tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`,
+`FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND` y
+`RATE_LIMITED`. Los endpoints existentes conservan `identity.*`, incluido
+`identity.internal_error`; la 2.0.0 no publica `INTERNAL_ERROR` porque G1.md no
+lo enumera. La equivalencia y el impacto están en la
+[nota de migración][migracion]. Mientras el runtime siga en 1.0.0, devolverá
+los códigos antiguos también en los tres endpoints.
 
 ### Qué no cambia
 

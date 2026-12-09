@@ -31,7 +31,7 @@ La autorización se resuelve con códigos estables de rol y permiso; G1 no inter
 - Contrato: OpenAPI 3.1, `info.version=2.0.0`, rutas `/api/v1/identity`, metadatos `x-oauth-clients`, `x-audiences`, `x-service-permissions`, `x-permission-model`, `x-runtime-status` y `x-breaking-changes`.
 - Clientes: públicos con Authorization Code + PKCE S256 y `token_endpoint_auth_method=none`; confidenciales con Client Credentials y secreto externo. Sin refresh tokens para frontends.
 - Tokens: JWT RS256, una audiencia, `sub` de persona o `client_id` de servicio, `permissions` explícitos y sin `sid` en tokens de servicio.
-- Errores: familia `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND`, `RATE_LIMITED`, `INTERNAL_ERROR`; nota de migración desde los códigos `identity.*`.
+- Errores: los tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND` y `RATE_LIMITED`; los endpoints existentes conservan `identity.*`. Nota de migración y justificación en `MIGRATION-v2.md`.
 - Persistencia: se mantiene la excepción académica de ADR-0002; el modelo nuevo se documenta, no se implementa en esta entrega.
 
 **Constitution Check de la ampliación**:

@@ -22,7 +22,7 @@ Este documento es la fuente de verdad del reparto, las ramas, la propiedad de ar
 ## 2. Modelo de ramas e integración
 
 - **Rama base de trabajo**: `001-g1-identidad-contrato-mock` (rama de integración de la fase A).
-- **Ramas individuales de larga duración**: `dev1/infra-contract`, `dev2/oauth-oidc`, `dev3/users-persistence`, `dev4/authz-audit`, `dev5/ui-e2e`.
+- **Ramas individuales de larga duración**: `dev1/infra-contract`, `dev2/authentication`, `dev3/users-persistence`, `dev4/authz-audit`, `dev5/ui-e2e`. Para la actualización contractual, DEV5 trabaja en `dev5/contrato-2.0.0` desde `8355577`.
 - Cada rama se crea desde la rama de integración con `git switch -c <rama> origin/001-g1-identidad-contrato-mock` tras un `git fetch`. Si la rama de integración aún no existe en `origin`, se crea localmente desde `main` y se publica una sola vez.
 - **Flujo**: rama DEV → commit → PR a `001-g1-identidad-contrato-mock` → revisión por el propietario de archivo → merge → actualización de la rama DEV desde la integración.
 - **Prohibido**: push directo a `main` o a la rama de integración; merge de PR sin pruebas; editar archivos de otro DEV sin coordinación previa.
@@ -49,13 +49,13 @@ Este documento es la fuente de verdad del reparto, las ramas, la propiedad de ar
 
 ### DEV2 — Autenticación, OAuth/OIDC, emisión y validación de tokens
 
-- **Rama**: `dev2/oauth-oidc`
+- **Rama**: `dev2/authentication`
 - **Tareas**: T015, T025, T026, T027, T028, T031, T032, T043, T049, T067
 - **Prioridades**: P0 de Foundational, P1 de US2, P2 de sesión/casos límite
 - **Archivos afectados**:
   - `src/G1.Identity.Mock/Auth/OpenIddictConfiguration.cs`, `Auth/ClaimsTransformation.cs`
   - `src/G1.Identity.Mock/Endpoints/OidcEndpoints.cs` (incluye `/connect/logout` en T043)
-  - `src/G1.Identity.Mock/Fixtures/MockClients.cs`, `Fixtures/EdgeCaseTokens.cs`
+  - `src/G1.Identity.Mock/Fixtures/IntegrationClients.cs` (clientes intergrupales), `Fixtures/MockClients.cs` (fixture `cli_mock_spa`), `Fixtures/EdgeCaseTokens.cs`
   - `tests/G1.Identity.ContractTests/PkceFlowTests.cs`, `TokenValidationTests.cs`, `TokenAudienceTests.cs`
 - **Dependencias**: T001, T002, T009, T014 (DEV1); T010 y T016 (DEV3) para la autenticación de persona y el DbContext.
 - **Entregables**: solo `authorization_code` + `refresh_token` con PKCE S256; descubrimiento, JWKS, token, userinfo y revocación delegados a OpenIddict; access token con `aud=identity-api` e ID token con `aud=client_id`; refresh rotativo y casos `token.*` sin vía alternativa de emisión.
@@ -93,8 +93,9 @@ Este documento es la fuente de verdad del reparto, las ramas, la propiedad de ar
 
 ### DEV5 — Frontend React, accesibilidad, E2E y documentación de consumo
 
-- **Rama**: `dev5/ui-e2e`
-- **Tareas**: T004, T029, T053, T054, T057, T058, T061, T062, T063, T070, T072
+- **Rama fase A**: `dev5/ui-e2e`
+- **Rama contractual 2.0.0**: `dev5/contrato-2.0.0` desde `8355577`
+- **Tareas**: T004, T029, T053, T054, T057, T058, T061, T062, T063, T070, T072; T091-T092 en `dev5/contrato-2.0.0`
 - **Prioridades**: P1 de US2, P2 de guía/calidad, P3 de E2E
 - **Archivos afectados**:
   - `src/G1.Identity.Mock.Ui/` completo (`package.json`, `package-lock.json`, `tsconfig.json`, `vite.config.ts`, `src/components/PersonaSelector.tsx`, `src/App.tsx`, `src/styles/tokens.css`)
@@ -113,7 +114,7 @@ Este documento es la fuente de verdad del reparto, las ramas, la propiedad de ar
 | `.github/workflows/`, `scripts/` | DEV1 | Gate de CI y exportación del contrato |
 | `Program.cs`, `BuilderExtensions.cs`, `AppExtensions.cs`, `Settings/`, `OpenApi/`, `Constants.cs`, `Resources/` | DEV1 | Pipeline y documento OpenAPI |
 | `contracts/openapi.v1.yaml`, `contracts/README.md` | DEV1 | Cambio incompatible exige `v2`, nota de migración y aviso |
-| `Auth/OpenIddictConfiguration.cs`, `Auth/ClaimsTransformation.cs`, `Endpoints/OidcEndpoints.cs`, `Fixtures/MockClients.cs`, `Fixtures/EdgeCaseTokens.cs` | DEV2 | Incluye logout OIDC |
+| `Auth/OpenIddictConfiguration.cs`, `Auth/ClaimsTransformation.cs`, `Endpoints/OidcEndpoints.cs`, `Fixtures/IntegrationClients.cs`, `Fixtures/MockClients.cs`, `Fixtures/EdgeCaseTokens.cs` | DEV2 | Incluye logout OIDC; `IntegrationClients.cs` separado de `MockClients.cs` |
 | `Auth/MockPersonaAuthentication.cs`, `Persistence/`, `Fixtures/SeedData.cs`, `Endpoints/IdentityEndpoints.cs`, `Endpoints/MockPersonaEndpoints.cs` | DEV3 | `IdentityEndpoints.cs`: T036 antes que T037 |
 | `Auth/PermissionPolicies.cs`, `Endpoints/CatalogEndpoints.cs`, `Endpoints/SessionEndpoints.cs`, `Services/`, `Abstractions/ISessionService.cs`, `Endpoints/ErrorMapping.cs` | DEV4 | `SessionEndpoints.cs`: T042 antes que T044 |
 | `src/G1.Identity.Mock.Ui/`, `tests/G1.Identity.E2E/` | DEV5 | `wwwroot/` pertenece a DEV1; publicación en T030 |

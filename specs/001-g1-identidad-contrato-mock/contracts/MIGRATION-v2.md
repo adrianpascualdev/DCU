@@ -8,7 +8,7 @@
 
 ## Por qué es una versión mayor
 
-La 2.0.0 no es solo aditiva: cambia el modelo de clientes, la audiencia de los tokens, el modelo de permisos y los códigos de error. Un consumidor de la 1.0.0 que no actualice su configuración puede dejar de recibir tokens válidos o interpretar mal un error. Por eso se publica como `2.0.0` y no como un cambio compatible dentro de `1.x`.
+La 2.0.0 no es solo aditiva: cambia el modelo de clientes, la audiencia de los tokens, el modelo de permisos y añade códigos de error para los contratos intergrupales. Un consumidor de la 1.0.0 que no actualice su configuración puede dejar de recibir tokens válidos o interpretar mal el error de un endpoint nuevo. Por eso se publica como `2.0.0` y no como un cambio compatible dentro de `1.x`.
 
 ## Cambios incompatibles
 
@@ -22,9 +22,9 @@ La 2.0.0 no es solo aditiva: cambia el modelo de clientes, la audiencia de los t
 | Scopes | `identity.api` y scopes OIDC | `identity.api`, `deportiva.api`, `socios.api`, `g4.api`, un scope de recurso por token | Pedir dos scopes de recurso devuelve `invalid_scope` |
 | Permisos | Matriz rol-permiso rellenaba `permissions` | Los roles no conceden permisos; `RolePermission` no se usa para el claim intergrupal | Los permisos son concesiones explícitas por audiencia |
 | Permisos de servicio | No definidos | `g3-service` e `g4-service` reciben solo los permisos de G1.md | No se emiten permisos de otra audiencia |
-| Códigos de error | `identity.session.required`, `identity.permission.denied`, etc. | `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND`, `RATE_LIMITED`, `INTERNAL_ERROR` | Los clientes deben actualizar el mapeo de errores; los estados HTTP no cambian |
-| Catálogo de permisos | Incluía `identity.admin` | Se retira `identity.admin`; se añaden `identity.users.verify` e `identity.contacts.read` | `identity.admin` estaba reservado y no habilitaba ningún endpoint |
-| Catálogo de roles | 10 roles sin distinción de propietario | Roles comunes y de módulo con `kind` y `ownerModule`; se conserva `assignable` | Los roles siguen sin conceder permisos por sí solos |
+| Códigos de error | `identity.*` en toda la API | Los endpoints existentes **conservan `identity.*`**; los tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `RATE_LIMITED` | Solo los consumidores de los tres endpoints nuevos deben usar la nueva familia; los existentes no cambian |
+| Catálogo de permisos | Incluía `identity.admin` | Se retira `identity.admin`; se añaden `identity.users.verify` e `identity.contacts.read` | `identity.admin` no aparece en G1.md, estaba reservado y no habilitaba ningún endpoint |
+| Catálogo de roles | 10 roles sin campos de propietario | Se conserva el esquema de la 1.0.0 (`code`, `label`, `description`, `assignable`); la distinción común/módulo se documenta en prosa | G1.md no define `kind` ni `ownerModule`; no se añaden campos no respaldados |
 | Personas del mock | Roles, permisos y estado | Añaden `verificationStatus`, `channels` y `delegations` para probar los contratos intergrupales | Solo afecta a fixtures de desarrollo/pruebas |
 | Cookie de sesión | `cookieAuth` admitida | Se conserva para los endpoints de usuario existentes; los contratos intergrupales usan Bearer | No se debilita la validación de sesión ni se cierra D-001 |
 | Contacto de terceros | No existía endpoint | `POST /api/v1/identity/contacts/lookup` para G4, solo canales verificados y consentidos | Cambia la decisión D-017: G1 pasa a ser fuente de contactos consentidos |
@@ -37,20 +37,40 @@ La 2.0.0 no es solo aditiva: cambia el modelo de clientes, la audiencia de los t
 - Permisos de servicio y sus audiencias, publicados en `x-service-permissions`.
 - Registro de clientes en `x-oauth-clients` y matriz de audiencias en `x-audiences`.
 
-## Códigos de error: equivalencia
+## Códigos de error: alcance y equivalencia
 
-| 1.0.0 | 2.0.0 | HTTP |
+G1.md enumera los errores de los **contratos intergrupales**, no de toda la API histórica. Por eso la 2.0.0 no renombra los errores de los endpoints existentes.
+
+| Contexto | Códigos |
+| --- | --- |
+| Endpoints existentes (`/me`, `/summary`, `/lookup`, sesiones, logout, catálogos) | `identity.session.required`, `identity.session.invalid`, `identity.permission.denied`, `identity.user.not_found`, `identity.request.invalid`, `identity.rate_limited`, `identity.internal_error` |
+| Tres contratos intergrupales | `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `RATE_LIMITED`; `NOT_FOUND` queda disponible como código común de G1.md |
+| Errores OAuth `/connect/*` | Formato estándar (`invalid_request`, `invalid_grant`, etc.) |
+
+Equivalencia informativa para quien compare ambos contextos:
+
+| 1.0.0 | Código G1.md equivalente | HTTP |
 | --- | --- | --- |
 | `identity.session.required` | `UNAUTHENTICATED` | 401 |
 | `identity.session.invalid` | `UNAUTHENTICATED` | 401 |
 | `identity.permission.denied` | `FORBIDDEN` | 403 |
-| `identity.user.not_found` | `USER_NOT_FOUND` o `NOT_FOUND` según el recurso | 404 |
+| `identity.user.not_found` | `USER_NOT_FOUND`/`NOT_FOUND` | 404 |
 | `identity.request.invalid` | `INVALID_REQUEST` | 400 |
 | `identity.rate_limited` | `RATE_LIMITED` | 429 |
-| `identity.internal_error` | `INTERNAL_ERROR` | 500 |
-| — | `DELEGATION_NOT_FOUND` | 404 |
+| `identity.internal_error` | — (G1.md no lo enumera) | 500 |
 
-La 2.0.0 usa una única familia de códigos para toda la API. La 1.0.0 conserva sus códigos con prefijo `identity.*` como referencia histórica. Mientras el runtime siga en 1.0.0, devolverá los códigos antiguos: los consumidores no deben asumir que la 2.0.0 ya está desplegada.
+`INTERNAL_ERROR` no se publica: G1.md no lo enumera y los endpoints existentes mantienen `identity.internal_error`. Los tres contratos nuevos solo documentan los códigos que G1.md establece.
+
+## Revisión dirigida de decisiones
+
+| Decisión | Contraste con G1.md | Resultado |
+| --- | --- | --- |
+| Retirar `identity.admin` | G1.md no menciona `identity.admin`; solo establece permisos de servicio y deja el modelo interno de usuario a DEV2/DEV3/DEV4 (D-018). El permiso estaba reservado y no habilitaba ningún endpoint. | **Se mantiene la retirada** del catálogo 2.0.0; no se reasigna a ningún rol. |
+| Campos `kind` y `ownerModule` | G1.md distingue roles comunes y de módulo, pero no define esos campos. | **Se eliminan** del esquema y de los ejemplos. La distinción queda en prosa; el esquema conserva `code`, `label`, `description` y `assignable`. |
+| Código `INTERNAL_ERROR` | G1.md no enumera un código 500. | **Se elimina** de la 2.0.0. Los endpoints existentes conservan `identity.internal_error`; los nuevos no prometen un código no acordado. |
+| Cambiar códigos en endpoints existentes | G1.md fija los códigos de los contratos intergrupales, no de los endpoints históricos. | **Se corrige**: los endpoints existentes conservan `identity.*`; solo los tres nuevos usan los códigos de G1.md. |
+| Restringir `client_id` a clientes registrados | G1.md exige un cliente independiente por aplicación y no compartir `client_id`. | **Se mantiene**: el enum impide clientes no acordados; `cli_mock_spa` queda descrito como fixture interno. |
+| Retirar `refresh_token` y `offline_access` | G1.md deshabilita `offline_access` en la primera versión y no emite refresh a frontends. | **Se mantiene**: se retiran del grant y de la petición de token de los clientes intergrupales. |
 
 ## Resultado de `oasdiff`
 
@@ -64,12 +84,12 @@ oasdiff breaking \
 
 Resultado: **4 cambios** detectables por la herramienta (3 errores y 1 aviso).
 
-| Regla | Cambio | Valoración |
-| --- | --- | --- |
-| `request-parameter-became-enum` | `client_id` de `/connect/authorize` restringido a los clientes registrados | Intencionado: impide clientes no acordados |
-| `request-property-enum-value-removed` | Se retira `refresh_token` de `grant_type` | Intencionado: G1.md deshabilita `offline_access` |
-| `request-property-enum-value-removed` | Se retira `refresh_token` de `token_type_hint` en `/connect/revoke` | Intencionado: no hay refresh tokens |
-| `request-property-removed` | Se retira el campo `refresh_token` de la petición de token | Intencionado: no hay refresh tokens |
+| Regla | Cambio | Base en G1.md | Valoración |
+| --- | --- | --- | --- |
+| `request-parameter-became-enum` | `client_id` de `/connect/authorize` restringido a los clientes registrados | «Hay un cliente independiente por aplicación de módulo. No se comparte el `client_id` de un shell entre módulos.» | Intencionado: impide clientes no acordados; `cli_mock_spa` queda como fixture interno |
+| `request-property-enum-value-removed` | Se retira `refresh_token` de `grant_type` | «`offline_access` queda deshabilitado en la primera versión. No se emiten refresh tokens a los frontends.» | Intencionado: los clientes intergrupales no renuevan con refresh |
+| `request-property-enum-value-removed` | Se retira `refresh_token` de `token_type_hint` en `/connect/revoke` | La misma regla anterior: no hay refresh tokens que revocar en los clientes intergrupales | Intencionado: se evita documentar una capacidad que el acuerdo no concede |
+| `request-property-removed` | Se retira el campo `refresh_token` de la petición de token | La misma regla anterior | Intencionado: la petición de token no acepta refresh |
 
 `oasdiff` **no detecta** los cambios semánticos de audiencia, permisos, clientes ni códigos de error, porque el documento 1.0.0 no los modelaba como esquemas. Por eso esta nota de migración es normativa y acompaña al diff automático.
 
@@ -79,7 +99,7 @@ Resultado: **4 cambios** detectables por la herramienta (3 errores y 1 aviso).
 2. Solicitar un único scope de recurso: `deportiva.api`, `socios.api`, `g4.api` o `identity.api`.
 3. Validar `iss`, `aud` esperada, firma RS256 con JWKS, `exp`, `nbf`, scopes y permisos. Rechazar el ID token como bearer de API.
 4. Dejar de depender de refresh tokens y de `offline_access`.
-5. Actualizar el mapeo de errores a los códigos de la 2.0.0.
+5. Mantener el mapeo `identity.*` en los endpoints existentes. Solo los tres contratos intergrupales usan los códigos de G1.md (`INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `RATE_LIMITED`).
 6. Para servicio, obtener el token con Client Credentials y el secreto desde configuración externa; no enviarlo nunca al navegador.
 7. Para contactos, enviar `purpose=club-notification` y entre 1 y 100 `userIds`; no conservar copias locales.
 

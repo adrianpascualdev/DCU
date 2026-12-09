@@ -23,7 +23,7 @@ El equipo necesita un contrato estable para implementar sin deducir permisos de 
 4. Separar roles y permisos: los roles no conceden permisos; `RolePermission` no se usa para rellenar el claim `permissions` de los tokens intergrupales. Los permisos de servicio son concesiones explícitas por audiencia; los permisos internos de usuario se asignan explícitamente (D-018).
 5. Especificar los tres contratos intergrupales: verificación de identidad (G3), delegación tutor-menor (G2/G3) y contactos consentidos (G4).
 6. Mantener la cookie de sesión para los endpoints de usuario existentes y no debilitar sus validaciones. Los tokens de servicio no llevan `sid` ni roles de persona.
-7. Adoptar los códigos de error de G1.md (`INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND`, `RATE_LIMITED`, `INTERNAL_ERROR`) y documentar la migración desde `identity.*`.
+7. Adoptar los códigos de error de G1.md **solo en los tres contratos intergrupales** (`INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND`, `RATE_LIMITED`). Los endpoints existentes conservan `identity.*`. No se publica `INTERNAL_ERROR` porque G1.md no lo enumera; la API existente mantiene `identity.internal_error`.
 
 ## 3. Consecuencias
 
@@ -36,11 +36,12 @@ El equipo necesita un contrato estable para implementar sin deducir permisos de 
 
 ### Negativas y riesgos
 
-- La 2.0.0 es incompatible: cambia clientes, refresh, audiencias, permisos y errores.
+- La 2.0.0 es incompatible: cambia clientes, refresh, audiencias y permisos, y añade códigos de error en los contratos intergrupales. Los endpoints existentes conservan `identity.*`.
 - El runtime actual sigue en 1.0.0; existe una brecha documentada hasta completar T073–T093.
 - La delegación requiere un token `identity-api` que el backend de G2/G3 no recibe hoy (D-019).
 - La ampliación de alcance (licencias, seguros, expediente federativo) puede contradecir la constitución y requiere D-020.
 - El endpoint de contactos amplía la superficie de datos personales y exige consentimiento y auditoría (D-021).
+- La revocación de permisos no es inmediata en APIs que validan JWT localmente; se propone documentarla y probarla (D-022).
 
 ### Neutrales
 

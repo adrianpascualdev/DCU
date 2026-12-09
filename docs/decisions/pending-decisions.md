@@ -31,6 +31,7 @@ Este registro es la fuente única de las decisiones de identidad, tanto las pend
 | D-019 | Obtención del token `identity-api` para delegación desde backends de módulo | Segundo flujo interactivo o intercambio acordado | Integración G2/G3 | Abierta |
 | D-020 | Propiedad de contactos, tutor-menor, licencias, seguros y expediente federativo | Confirmar el reparto G1/G2 y la enmienda de alcance | Fase B | Abierta (requiere acuerdo) |
 | D-021 | Modelo y ciclo de vida del consentimiento de contactos | Consentimiento por canal y propósito, con revocación y auditoría | Fase B | Abierta (DEV3/DEV4) |
+| D-022 | Revocación de permisos internos de usuario | Nuevas emisiones y `/me` reflejan asignaciones vigentes; JWT ya emitido conserva claims hasta `exp` | Fase B | Propuesta pendiente de aceptación |
 
 ## D-001: BFF con cookies o SPA pública con tokens
 
@@ -275,15 +276,28 @@ Este registro es la fuente única de las decisiones de identidad, tanto las pend
 ## D-018: Modelo de permisos internos de usuario
 
 - **Contexto**: G1.md v1.1 separa roles y permisos: los roles no conceden permisos y `RolePermission` no se usa para rellenar el claim `permissions`. Los permisos de negocio de usuario pertenecen al módulo correspondiente; los permisos internos de G1 deben asignarse explícitamente.
-- **Opciones**:
-  - Entidad `UserPermissionAssignment` con `userId`, `permissionCode`, `grantedBy`, `grantedAt`, `revokedAt` y motivo.
-  - Tabla de concesiones por audiencia y permiso, con la misma semántica.
-  - Reutilizar `RoleAssignment` con permisos explícitos separados (no recomendado: mezcla roles y permisos).
-- **Recomendación**: `UserPermissionAssignment` o modelo equivalente acordado por DEV2, DEV3 y DEV4, separado de `RolePermission`, auditado y con denegación por defecto.
-- **Impacto**: `/me`, emisión de claims, fixtures, seeds, persistencia y pruebas de autorización.
+- **Propuesta de DEV3, acordada por DEV1, DEV3 y DEV4**: entidad `UserPermissionAssignment` con:
+  - `Id`.
+  - `UserId`.
+  - `PermissionCode`.
+  - `AssignedAtUtc`.
+  - `RevokedAtUtc` nullable.
+- **Estado**: acuerdo de DEV1/DEV3/DEV4; **pendiente de confirmación final de DEV2**. No se marca como cerrada definitivamente ni se implementa la entidad desde DEV1.
+- **Invariantes propuestas**:
+  - Las asignaciones activas son la **fuente de verdad** de los permisos internos de usuario.
+  - `UserPermissionAssignment` es **independiente de `RolePermission`**; ningún permiso se deduce de un rol.
+  - No puede haber dos asignaciones activas duplicadas para el mismo `UserId` y `PermissionCode`.
+  - Toda concesión y revocación queda auditada con actor, objetivo, resultado y marca temporal.
+  - La misma fuente compartida alimenta la emisión de permisos, `/me` y la autenticación del mock.
+  - `PermissionPolicies` autoriza mediante los permisos del token validado, respetando el tipo de token, la audiencia y los demás requisitos; no consulta roles para conceder permisos.
+  - Las concesiones de servicio (`ServicePermissionGrant`) están separadas de las asignaciones de usuario.
+- **Opciones descartadas**:
+  - Reutilizar `RoleAssignment` o `RolePermission`: mezcla roles y permisos y contradice G1.md.
+  - Deducir permisos internos de roles: elevación implícita de privilegios.
+- **Impacto**: `/me`, emisión de claims, `PermissionPolicies`, fixtures, seeds, persistencia y pruebas de autorización.
 - **Responsable**: DEV2, DEV3 y DEV4, con coordinación de DEV1.
 - **Bloquea**: implementación de permisos internos de usuario en la 2.0.0.
-- **Criterio de cierre**: modelo aprobado, persistido y probado con asignación explícita, revocación y ausencia de deducción desde roles.
+- **Criterio de cierre**: DEV2 confirma la propuesta; el modelo se persiste y se prueba con asignación explícita, revocación, duplicados y ausencia de deducción desde roles.
 
 ## D-019: Token `identity-api` para la delegación desde backends de módulo
 
@@ -323,6 +337,20 @@ Este registro es la fuente única de las decisiones de identidad, tanto las pend
 - **Responsable**: DEV3 y DEV4 con el responsable de protección de datos.
 - **Bloquea**: implementación del endpoint de contactos.
 - **Criterio de cierre**: modelo aprobado y probado con consentido, no consentido, revocado y menor.
+
+## D-022: Revocación de permisos internos de usuario
+
+- **Contexto**: `UserPermissionAssignment` puede revocarse, pero un access token JWT ya emitido conserva sus claims hasta `exp`. G1 no debe prometer revocación inmediata en APIs externas que validan el JWT localmente.
+- **Propuesta pendiente de aceptación**:
+  - Las **nuevas emisiones** y `/me` reflejan las asignaciones vigentes en el momento de la consulta/emisión.
+  - Un **JWT previamente emitido** puede conservar sus claims de permiso hasta expirar.
+  - Se mantienen las garantías existentes de **revocación de sesiones de G1** (sesión y refresh).
+  - **No se promete** revocación inmediata de permisos en APIs externas que validan JWT localmente; la ventana máxima es el TTL del access token.
+  - **No se introduce** introspección, denylist distribuida ni otro mecanismo sin aprobación explícita.
+- **Impacto**: `/me`, emisión, `PermissionPolicies`, sesiones, documentación de consumidores y pruebas.
+- **Responsable**: G1 con DEV2 y DEV4.
+- **Bloquea**: la aceptación de la semántica de revocación de permisos en la 2.0.0; no bloquea la documentación.
+- **Criterio de cierre**: propuesta aceptada y probada con permiso revocado, nueva emisión sin el permiso, JWT anterior aún válido hasta `exp` y revocación de sesión intacta.
 
 ## Decisiones ya cerradas
 

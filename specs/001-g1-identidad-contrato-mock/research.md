@@ -158,12 +158,12 @@ Este documento consolida las decisiones técnicas de la fase A. No repite las in
 
 ## R-018: Códigos de error de la 2.0.0 y conflicto con la 1.0.0
 
-- **Decisión**: la 2.0.0 usa `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND`, `RATE_LIMITED` e `INTERNAL_ERROR`. La 1.0.0 conserva los códigos `identity.*` como referencia histórica; la equivalencia y el impacto se documentan en `MIGRATION-v2.md`.
-- **Rationale**: G1.md fija los códigos exactos de los contratos intergrupales; unificarlos en la 2.0.0 evita dos vocabularios en la misma API. Es un cambio incompatible y por eso la versión es mayor.
+- **Decisión**: los tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND` y `RATE_LIMITED`. Los endpoints existentes conservan los códigos `identity.*` de la 1.0.0. `INTERNAL_ERROR` no se publica porque G1.md no lo enumera; la API existente conserva `identity.internal_error`. La equivalencia y el impacto se documentan en `MIGRATION-v2.md`.
+- **Rationale**: G1.md fija los códigos exactos de los contratos intergrupales, no obliga a renombrar los históricos. Mantener dos familias acotadas por contexto evita una ruptura innecesaria en los consumidores de la 1.0.0 y cumple los códigos de los tres endpoints nuevos.
 - **Alternativas consideradas**:
-  - Usar códigos nuevos solo en los tres endpoints: mantiene dos vocabularios y complica a los consumidores.
-  - Conservar `identity.*` en toda la API: no cumple los códigos exactos de G1.md.
-  - Cambiar los códigos sin subir la versión: ruptura silenciosa.
+  - Unificar toda la API en la familia nueva: rompe consumidores existentes sin respaldo en G1.md y obliga a migrar endpoints que el acuerdo no toca.
+  - Conservar `identity.*` también en los tres endpoints nuevos: no cumple los códigos exactos de G1.md.
+  - Añadir `INTERNAL_ERROR`: no está en el acuerdo; se prefiere conservar `identity.internal_error` en los endpoints existentes y no prometer un código no acordado en los nuevos.
 
 ## R-019: Contactos consentidos y minimización
 

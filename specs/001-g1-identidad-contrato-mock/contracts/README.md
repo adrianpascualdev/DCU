@@ -53,6 +53,8 @@ Los clientes web usan `token_endpoint_auth_method=none`, no tienen secreto y no 
 
 Roles comunes del acuerdo: `club_admin`, `coach`, `player`, `tutor`, `member`, `sponsor`, `supporter`. G1 serializa también roles de módulo cuando su propietario los asigna: `sports_manager` (G2), `kit_staff` y `communications_staff` (G4). **Ningún rol concede permisos por sí solo.** `RolePermission` puede seguir existiendo para la autorización interna de G1, pero **no se usa para rellenar el claim `permissions` de los tokens intergrupales**.
 
+G1.md distingue roles comunes y de módulo, pero **no define los campos `kind` ni `ownerModule`**. La 2.0.0 no los añade al esquema: la distinción se documenta aquí y en la especificación, y el catálogo conserva los campos estables de la 1.0.0 (`code`, `label`, `description`, `assignable`).
+
 Los permisos internos de usuario de G1 se asignan de forma explícita mediante el modelo que coordinen DEV2, DEV3 y DEV4 (D-018). No se presupone en esta versión.
 
 ## 4. Contratos intergrupales
@@ -73,12 +75,26 @@ Las tres operaciones quedan auditadas y aplican minimización de datos. Los deta
 
 - Los **tokens de servicio** se obtienen con Client Credentials, tienen `sub=client_id`, una audiencia, scopes y permisos de servicio, y **no llevan `sid` ni roles de persona**. No se les exige una sesión de usuario.
 - Los **tokens de usuario** se obtienen con Authorization Code + PKCE, llevan `sub=userId`, `sid`, roles y permisos explícitos de usuario.
-- Un token de servicio no se acepta en endpoints de usuario (`/me`, sesiones, delegación) y responde `403 FORBIDDEN`. Un token de usuario no se acepta donde se exige permiso de servicio.
+- Un token de servicio no se acepta en endpoints de usuario (`/me`, sesiones, delegación): responde `403 identity.permission.denied` en la API existente y `403 FORBIDDEN` en los contratos intergrupales. Un token de usuario no se acepta donde se exige permiso de servicio.
 - La validación de sesión existente no se debilita: los endpoints de usuario siguen comprobando la sesión y la cookie/Bearer configurados.
 
 ## 6. Errores
 
 `application/problem+json` con `type`, `title`, `status`, `detail`, `instance`, `code` y `traceId` (más `errors` cuando es seguro exponerlos).
+
+**Endpoints existentes de la 1.0.0** (se conservan sin cambio):
+
+| `code` | HTTP | Cuándo |
+| --- | --- | --- |
+| `identity.session.required` | 401 | No se ha enviado credencial. |
+| `identity.session.invalid` | 401 | Credencial caducada, revocada o inválida. |
+| `identity.permission.denied` | 403 | Identidad válida sin permiso suficiente. |
+| `identity.user.not_found` | 404 | Usuario inexistente o no visible. |
+| `identity.request.invalid` | 400 | Petición mal formada. |
+| `identity.rate_limited` | 429 | Límite superado; ver `Retry-After`. |
+| `identity.internal_error` | 500 | Error no expuesto. |
+
+**Contratos intergrupales nuevos** (códigos exactos de G1.md v1.1):
 
 | `code` | HTTP | Cuándo |
 | --- | --- | --- |
@@ -87,13 +103,12 @@ Las tres operaciones quedan auditadas y aplican minimización de datos. Los deta
 | `FORBIDDEN` | 403 | Token válido sin el permiso necesario, o de servicio donde se exige uno de usuario. |
 | `USER_NOT_FOUND` | 404 | La identidad no existe. |
 | `DELEGATION_NOT_FOUND` | 404 | No hay delegación activa. |
-| `NOT_FOUND` | 404 | Otro recurso inexistente. |
+| `NOT_FOUND` | 404 | Otro recurso inexistente en un contrato intergrupal. |
 | `RATE_LIMITED` | 429 | Límite superado; ver `Retry-After`. |
-| `INTERNAL_ERROR` | 500 | Error no expuesto. |
 
 Los errores OAuth de `/connect/*` usan el formato estándar (`invalid_request`, `invalid_client`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`, `access_denied`).
 
-**Conflicto con la 1.0.0**: la 1.0.0 usaba códigos `identity.*`. La 2.0.0 los sustituye por la familia anterior. La equivalencia y el impacto están en [`MIGRATION-v2.md`](./MIGRATION-v2.md). Mientras el runtime siga en 1.0.0, seguirá devolviendo los códigos antiguos.
+**Decisión sobre el conflicto**: G1.md define los códigos de los contratos intergrupales, no obliga a cambiar los endpoints existentes. Por eso la 2.0.0 **conserva `identity.*` en los endpoints existentes** y usa los códigos de G1.md solo en los tres contratos nuevos. `INTERNAL_ERROR` no se usa: G1.md no lo enumera y la API existente conserva `identity.internal_error`. La equivalencia y el impacto están en [`MIGRATION-v2.md`](./MIGRATION-v2.md).
 
 ## 7. Claims
 

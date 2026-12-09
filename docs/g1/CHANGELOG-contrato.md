@@ -39,17 +39,19 @@ cumplida por el runtime.
 - Los roles ya no conceden permisos. `RolePermission` no se usa para rellenar
   el claim `permissions` de los tokens intergrupales; los permisos son
   concesiones explícitas.
-- Códigos de error: `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`,
-  `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND`, `RATE_LIMITED`,
-  `INTERNAL_ERROR`. La equivalencia con la 1.0.0 está en
-  [`MIGRATION-v2.md`][migracion].
+- Códigos de error: los endpoints existentes **conservan `identity.*`**; los
+  tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`,
+  `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND` y `RATE_LIMITED`.
+  `INTERNAL_ERROR` no se publica porque G1.md no lo enumera. La equivalencia
+  está en [`MIGRATION-v2.md`][migracion].
 - La API distingue tokens de servicio (Client Credentials, sin `sid` ni roles
   de persona) de tokens de usuario (PKCE, con `sid` y sesión validada).
 - Se retira `identity.admin` del catálogo; estaba reservado y no habilitaba
   ningún endpoint. Se añaden `identity.users.verify` e
   `identity.contacts.read`.
-- El catálogo de roles distingue roles comunes y de módulo con `kind` y
-  `ownerModule`; conserva `assignable`.
+- El catálogo de roles conserva `code`, `label`, `description` y `assignable`.
+  La distinción entre roles comunes y de módulo se documenta en prosa; no se
+  añaden `kind` ni `ownerModule` porque G1.md no los define.
 
 ### Conservado deliberadamente
 
