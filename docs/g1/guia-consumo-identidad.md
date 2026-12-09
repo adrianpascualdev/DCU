@@ -1,13 +1,96 @@
 # Guía de consumo de identidad G1
 
 Para G2 (Gestión Deportiva), G3 (Socios y Cuotas) y G4 (Comunicaciones y
-Equipaciones). La fuente normativa es [OpenAPI 3.1, versión `1.0.0`][openapi].
+Equipaciones). La fuente normativa del runtime actual es [OpenAPI 3.1, versión
+`1.0.0`][openapi]; la propuesta acordada es [OpenAPI 3.1, versión `2.0.0`][openapi2].
 Consulta las [reglas del contrato][contrato] y su [CHANGELOG][changelog].
 
-> **Alcance contractual:** esta guía describe el contrato `1.0.0` de la rama
-> actual. Los acuerdos de integración G1 v1.1 y el contrato técnico `2.0.0`
-> de la rama `g1/contrato-mock-nuget-frontend` siguen pendientes de
-> coordinación; su adopción no se presupone para la PR #11.
+> **Alcance contractual:** las secciones 1–14 describen el contrato `1.0.0`,
+> que es el que sirve el runtime actual de esta rama. El acuerdo de
+> integración [`G1.md` v1.1][g1] ya está incorporado a la especificación y al
+> contrato propuesto [`2.0.0`][openapi2]. El resumen siguiente recoge los cambios y
+> el estado de implementación; la 2.0.0 **no se declara desplegada** hasta
+> completar T073–T093.
+
+## Resumen de la actualización 2.0.0 propuesta (G1.md v1.1)
+
+> **Estado**: propuesta contractual. El runtime de esta rama sigue en 1.0.0.
+> No uses esta sección para asumir que los cinco clientes, las cuatro
+> audiencias o los tres endpoints ya están desplegados. La implementación se
+> reparte en T073–T093 de [`tasks.md`][tasks].
+
+### Clientes
+
+| Cliente | Tipo | Flujo | Callback | Refresh |
+| --- | --- | --- | --- | --- |
+| `g2-web` | Público | Authorization Code + PKCE S256 | `https://localhost:5173/auth/callback` | No |
+| `g3-web` | Público | Authorization Code + PKCE S256 | ídem | No |
+| `g4-web` | Público | Authorization Code + PKCE S256 | ídem | No |
+| `g3-service` | Confidencial | Client Credentials | — | No |
+| `g4-service` | Confidencial | Client Credentials | — | No |
+
+Los clientes web usan `token_endpoint_auth_method=none` y no tienen secreto.
+`cli_mock_spa` es un fixture interno del mock y no forma parte de los clientes
+intergrupales.
+
+### Audiencias, scopes y permisos
+
+| Recurso | Audiencia | Scope |
+| --- | --- | --- |
+| API de identidad G1 | `identity-api` | `identity.api` |
+| API deportiva G2 | `deportiva-api` | `deportiva.api` |
+| API de socios G3 | `socios-api` | `socios.api` |
+| API de G4 | `g4-api` | `g4.api` |
+
+Cada access token tiene una sola audiencia. `g3-service` recibe
+`identity.users.verify` para `identity-api`. `g4-service` recibe
+`identity.contacts.read` para `identity-api`, `deportiva.scope.read` y
+`deportiva.integration.read` para `deportiva-api`, y
+`socios.quota.status.read`, `socios.events.read` y
+`socios.recipients.resolve` para `socios-api`. Los roles no conceden permisos
+y `RolePermission` no rellena el claim `permissions`.
+
+### Endpoints
+
+| Operación | Token | Respuesta |
+| --- | --- | --- |
+| `GET /api/v1/identity/users/{userId}/verification` | Servicio con `identity.users.verify` | `200 {userId, status}` o `404 USER_NOT_FOUND` |
+| `GET /api/v1/identity/me/delegations/{subjectUserId}` | Usuario tutor con `identity-api` | `200 {subjectUserId, status, modules}` o `404 DELEGATION_NOT_FOUND` |
+| `POST /api/v1/identity/contacts/lookup` | Servicio con `identity.contacts.read` | `200 {items}`; solo canales verificados y consentidos |
+
+Los tres aplican auditoría y minimización. Contactos admite
+`purpose=club-notification` y entre 1 y 100 `userIds`; más de 100 devuelve
+`400 INVALID_REQUEST`.
+
+### Errores y migración
+
+Los tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`,
+`FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND` y
+`RATE_LIMITED`. Los endpoints existentes conservan `identity.*`, incluido
+`identity.internal_error`; la 2.0.0 no publica `INTERNAL_ERROR` porque G1.md no
+lo enumera. La equivalencia y el impacto están en la
+[nota de migración][migracion]. Mientras el runtime siga en 1.0.0, devolverá
+los códigos antiguos también en los tres endpoints.
+
+### Qué no cambia
+
+- Las rutas siguen en `/api/v1/identity`; la versión `2.0.0` es la del
+  documento OpenAPI.
+- La cookie de sesión se conserva para los endpoints de usuario existentes;
+  D-001 sigue abierta.
+- `cli_mock_spa` se conserva como fixture interno.
+- La 1.0.0 permanece en [`openapi.v1.yaml`][openapi] como referencia histórica.
+
+### Qué debes hacer tú
+
+1. No empieces a integrar la 2.0.0 hasta que DEV1 confirme la disponibilidad
+   del runtime y la PR contractual esté revisada.
+2. Si vas a preparar el cliente, genera tipos desde [`openapi.v2.yaml`][openapi2]
+   en una rama de tu módulo, sin sustituir aún la 1.0.0.
+3. Revisa tu mapeo de errores y tu configuración de audiencia.
+4. No solicites `offline_access` ni refresh tokens.
+5. Para servicio, lee el secreto de configuración externa; nunca lo incluyas
+   en el repositorio ni en el navegador.
 
 **Estado de la rama:** el host publica Swagger y el documento OpenAPI, y
 registra sesiones, logout de la API y catálogos. Dispone del montaje del
@@ -261,8 +344,15 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
   fixtures y `/me`, seguir la guía desde un clon y registrar un `200` de
   `/me` en 15 minutos o menos (SC-001). Falta además ejecutar con el host
   integrado las comprobaciones de audiencias, contacto y revocación.
+- **2.0.0 propuesta:** no se declara disponible hasta completar T073–T093.
+  La implementación de clientes, audiencias, permisos y endpoints debe
+  integrarse y probarse; esta guía solo describe el contrato acordado.
 
 [openapi]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
+[openapi2]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
+[g1]: G1.md
+[migracion]: ../../specs/001-g1-identidad-contrato-mock/contracts/MIGRATION-v2.md
+[tasks]: ../../specs/001-g1-identidad-contrato-mock/tasks.md
 [contrato]: ../../specs/001-g1-identidad-contrato-mock/contracts/README.md
 [changelog]: CHANGELOG-contrato.md
 [cobertura]: ../../tests/G1.Identity.ContractTests/README.md

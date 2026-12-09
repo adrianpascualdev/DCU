@@ -1,6 +1,6 @@
 # Quickstart: validación del contrato y del mock (fase A)
 
-**Feature**: `001-g1-identidad-contrato-mock` | **Fecha**: 2026-11-24
+**Feature**: `001-g1-identidad-contrato-mock` | **Fecha**: 2026-11-24 (actualizado 2026-12-07)
 
 Guía ejecutable para comprobar que el contrato y el mock cumplen los escenarios de la fase A. No sustituye a las pruebas automatizadas ni incluye código de implementación: describe comandos, resultados esperados y criterios de aceptación.
 
@@ -252,4 +252,92 @@ Resultado esperado: sin errores de validación y sin rupturas no versionadas.
 - El registro real, contraseñas, verificación, recuperación o 2FA.
 - La persistencia relacional, migraciones o copias de seguridad.
 - La revocación inmediata de access tokens JWT en módulos externos.
-- La matriz definitiva de audiencias (D-016), el modo BFF/SPA (D-001) ni la política de consentimiento de producción (D-012).
+- La matriz definitiva de audiencias (D-016), el modo BFF/SPA (D-001) ni la política de consentimiento de producción (D-012) en la 1.0.0.
+
+## 15. Contrato 2.0.0 propuesto (G1.md v1.1)
+
+> **Estado**: la implementación de esta rama sigue sirviendo la 1.0.0. Los comandos de esta sección validan el contrato propuesto; no acreditan que el runtime 2.0.0 esté implementado.
+
+```bash
+# Validar el contrato propuesto
+npx --yes @redocly/cli@2.83.0 lint \
+  specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
+
+# Comparar con la 1.0.0 histórica
+oasdiff breaking \
+  specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml \
+  specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
+
+# Comprobar que las rutas siguen en /api/v1/identity
+grep -nE "^  /api/v1/identity" \
+  specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
+```
+
+Resultado esperado:
+
+- Redocly valida OpenAPI 3.1.
+- `oasdiff` detecta los cambios intencionados de `client_id`, `refresh_token` y `grant_type`; el resto de diferencias semánticas está en `contracts/MIGRATION-v2.md`.
+- Las rutas no cambian a `/api/v2`.
+
+## 16. Clientes, audiencias y permisos de la 2.0.0
+
+| Cliente | Tipo | Flujo | Audiencia | Scope |
+| --- | --- | --- | --- | --- |
+| `g2-web` | Público | Authorization Code + PKCE S256 | `deportiva-api` | `deportiva.api` |
+| `g3-web` | Público | Authorization Code + PKCE S256 | `socios-api` | `socios.api` |
+| `g4-web` | Público | Authorization Code + PKCE S256 | `g4-api` | `g4.api` |
+| `g3-service` | Confidencial | Client Credentials | `identity-api` | `identity.api` |
+| `g4-service` | Confidencial | Client Credentials | `identity-api`, `deportiva-api`, `socios-api` | `identity.api`, `deportiva.api`, `socios.api` |
+
+Los clientes web usan `token_endpoint_auth_method=none`, no tienen secreto y no reciben refresh tokens. `cli_mock_spa` sigue siendo un fixture interno del mock y no se usa en G2/G3/G4.
+
+Permisos de servicio exactos:
+
+- `g3-service` → `identity-api`: `identity.users.verify`.
+- `g4-service` → `identity-api`: `identity.contacts.read`.
+- `g4-service` → `deportiva-api`: `deportiva.scope.read`, `deportiva.integration.read`.
+- `g4-service` → `socios-api`: `socios.quota.status.read`, `socios.events.read`, `socios.recipients.resolve`.
+
+## 17. Probar los endpoints intergrupales (cuando el runtime 2.0.0 esté implementado)
+
+Verificación (token de servicio de `g3-service`):
+
+```bash
+curl -sS -k "https://localhost:7180/api/v1/identity/users/usr_01HXMEMBERACTIVE/verification" \
+  -H "Authorization: Bearer $SERVICE_TOKEN" | jq
+```
+
+Resultado esperado: `200 {userId, status}` o `404 USER_NOT_FOUND`; sin perfil ni contacto.
+
+Delegación (token de usuario tutor con `identity-api`):
+
+```bash
+curl -sS -k "https://localhost:7180/api/v1/identity/me/delegations/usr_01HXPLAYERMINOR" \
+  -H "Authorization: Bearer $TUTOR_TOKEN" | jq
+```
+
+Resultado esperado: `200 {subjectUserId, status, modules}` o `404 DELEGATION_NOT_FOUND`. No se envía `guardianUserId`; el actor es el `sub`.
+
+Contactos (token de servicio de `g4-service`):
+
+```bash
+curl -sS -k -X POST "https://localhost:7180/api/v1/identity/contacts/lookup" \
+  -H "Authorization: Bearer $SERVICE_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"purpose":"club-notification","userIds":["usr_01HXMEMBERACTIVE"]}' | jq
+```
+
+Resultado esperado: `items` solo con canales `verified=true` y `consentedAt`; ninguna persona sin canal autorizado. Entre 1 y 100 `userIds`; más de 100 devuelve `400 INVALID_REQUEST`.
+
+## 18. Diferencias con la 1.0.0 y runtime
+
+| Tema | 1.0.0 | 2.0.0 propuesta |
+| --- | --- | --- |
+| Refresh tokens | Sí, con `offline_access` | No para clientes intergrupales |
+| Audiencia | `identity-api` provisional | Matriz de cuatro audiencias, una por token |
+| Permisos | Matriz rol-permiso | Concesiones explícitas; roles sin permisos |
+| Errores | `identity.*` en todos los endpoints | `identity.*` se conserva en endpoints existentes; los tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND` y `RATE_LIMITED` |
+| Contactos | Sin endpoint de terceros | `POST /contacts/lookup` con consentimiento |
+| Cookie de sesión | Sí | Se conserva para endpoints de usuario |
+
+La implementación de la 2.0.0 no forma parte de esta entrega. Las pruebas de contrato/E2E actuales siguen validando la 1.0.0 y no se debilitan para simular una conformidad que aún no existe.

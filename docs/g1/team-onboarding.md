@@ -35,11 +35,14 @@ Si la rama de integración ya existe en remoto:
 
 ```bash
 git switch -c dev1/infra-contract origin/001-g1-identidad-contrato-mock   # DEV1
-git switch -c dev2/oauth-oidc origin/001-g1-identidad-contrato-mock       # DEV2
+git switch -c dev2/authentication origin/001-g1-identidad-contrato-mock       # DEV2
 git switch -c dev3/users-persistence origin/001-g1-identidad-contrato-mock # DEV3
 git switch -c dev4/authz-audit origin/001-g1-identidad-contrato-mock      # DEV4
-git switch -c dev5/ui-e2e origin/001-g1-identidad-contrato-mock           # DEV5
+git switch -c dev5/ui-e2e origin/001-g1-identidad-contrato-mock           # DEV5 fase A
 ```
+
+Para la actualización contractual 2.0.0, DEV5 trabaja en `dev5/contrato-2.0.0` (base `8355577`). No es una rama nueva de DEV1: la mantiene DEV5.
+
 
 Si todavía no existe en remoto, DEV1 la crea una vez desde `main`:
 
