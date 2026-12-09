@@ -1,16 +1,58 @@
 # Implementation Plan: Contrato de identidad y mock para G2, G3 y G4 (fase A)
 
-**Branch**: `001-g1-identidad-contrato-mock` | **Date**: 2026-11-24 | **Spec**: [spec.md](./spec.md)
+**Branch**: `001-g1-identidad-contrato-mock` | **Date**: 2026-11-24 (actualizado 2026-12-07) | **Spec**: [spec.md](./spec.md)
 
 **Input**: Feature specification from `/specs/001-g1-identidad-contrato-mock/spec.md`, ya clarificada; ADR-0001 y ADR-0002; registro `docs/decisions/pending-decisions.md`.
 
-**Alcance de este plan**: exclusivamente la **fase A** (contrato OpenAPI 3.1 + mock de identidad + Swagger UI + pruebas de contrato/E2E + guía de consumo). No se planifica ni se implementa el servidor OAuth real, el registro real de usuarios ni la persistencia de producción. ASP.NET Core Identity y OpenIddict quedan como arquitectura prevista para la fase B; en fase A OpenIddict se usa solo como motor de protocolo del mock, con personas ficticias y claves efímeras.
+**Alcance de este plan**: la sección principal describe la **fase A** (contrato OpenAPI 3.1 + mock de identidad + Swagger UI + pruebas de contrato/E2E + guía de consumo). La sección «Actualización contractual 2.0.0» documenta la propuesta derivada de G1.md v1.1 y su reparto, sin implementarla. No se planifica ni se implementa el servidor OAuth real, el registro real de usuarios ni la persistencia de producción. ASP.NET Core Identity y OpenIddict quedan como arquitectura prevista para la fase B; en fase A OpenIddict se usa solo como motor de protocolo del mock, con personas ficticias y claves efímeras.
 
 ## Summary
 
 Entregar un contrato OpenAPI 3.1 versionado y un mock de identidad fiel que permita a G2, G3 y G4 desarrollar y probar sus flujos sin esperar al servidor real. El mock reproduce la superficie OIDC/OAuth observable (descubrimiento, JWKS, Authorization Code + PKCE S256, token, userinfo, revocación y logout) y la API de identidad (`/me`, resumen y lote de usuarios, sesiones, logout, catálogos y fixtures de desarrollo), usando OpenIddict 7.8.0 sobre ASP.NET Core Minimal APIs y EF Core InMemory con `DisableBulkOperations()`.
 
 La autorización se resuelve con códigos estables de rol y permiso; G1 no interpreta ámbitos de negocio (D-003) y no expone datos de contacto de terceros (D-017). El mock no introduce atajos de autorización: la única vía de emisión de tokens es `/connect/token` tras un código obtenido con PKCE. El contrato se publica antes de implementar el mock y se valida en CI con pruebas de esquema y detección de cambios incompatibles.
+
+## Actualización contractual 2.0.0 (propuesta, 2026-12-07)
+
+**Input**: [`docs/g1/G1.md`](../../docs/g1/G1.md), versión 1.1 del 2 de diciembre de 2026 («Decisiones cerradas para iniciar implementación»), y el contrato técnico previo de la rama `g1/contrato-mock-nuget-frontend`, revisado sin fusionar su rama.
+
+**Alcance**: actualizar la especificación, el contrato OpenAPI, el modelo de datos, la guía, las decisiones y las tareas para incorporar:
+
+- Clientes `g2-web`, `g3-web`, `g4-web`, `g3-service` y `g4-service`, con `cli_mock_spa` separado como fixture interno.
+- Audiencias `identity-api`, `deportiva-api`, `socios-api` y `g4-api`; una por access token; JWT RS256; scopes y permisos.
+- Roles y permisos independientes; `RolePermission` no rellena el claim `permissions` intergrupal; permisos de servicio explícitos.
+- Los tres endpoints intergrupales: verificación (G3), delegación tutor-menor (G2/G3) y contactos consentidos (G4).
+- Contrato `2.0.0` propuesto en `openapi.v2.yaml`, conservando `openapi.v1.yaml` como referencia histórica y las rutas `/api/v1/identity`.
+
+**Fuera de alcance de esta actualización**: implementar el runtime 2.0.0, modificar la constitución, cambiar las rutas a `/api/v2`, implementar licencias, seguros o expediente federativo, o fusionar la actualización contractual. La implementación se reparte en T073–T093 y no se declara completada.
+
+**Technical Context (cambios)**:
+
+- Contrato: OpenAPI 3.1, `info.version=2.0.0`, rutas `/api/v1/identity`, metadatos `x-oauth-clients`, `x-audiences`, `x-service-permissions`, `x-permission-model`, `x-runtime-status` y `x-breaking-changes`.
+- Clientes: públicos con Authorization Code + PKCE S256 y `token_endpoint_auth_method=none`; confidenciales con Client Credentials y secreto externo. Sin refresh tokens para frontends.
+- Tokens: JWT RS256, una audiencia, `sub` de persona o `client_id` de servicio, `permissions` explícitos y sin `sid` en tokens de servicio.
+- Errores: los tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND` y `RATE_LIMITED`; los endpoints existentes conservan `identity.*`. Nota de migración y justificación en `MIGRATION-v2.md`.
+- Persistencia: se mantiene la excepción académica de ADR-0002; el modelo nuevo se documenta, no se implementa en esta entrega.
+
+**Constitution Check de la ampliación**:
+
+| Principio / restricción | Evaluación | Estado |
+| --- | --- | --- |
+| I. Fidelidad al dominio y control del alcance | G1.md amplía G1 a contactos consentidos, relación tutor-menor, licencias, seguros y expediente federativo; la constitución atribuye datos federados a G2 y exige aprobación explícita. | **PENDIENTE**: D-020; no se implementa sin acuerdo/enmienda |
+| II. Arquitectura modular | Los contratos intergrupales usan REST, `userId` y permisos por audiencia; no se accede a persistencias ajenas. | PASS |
+| III. API-First | El contrato 2.0.0 se escribe antes de implementar; `oasdiff` y nota de migración documentan las rupturas. | PASS |
+| IV. Seguridad y mínimo privilegio | Roles sin permisos implícitos, permisos explícitos por audiencia, una audiencia por token, minimización y auditoría. | PASS (sujeto a pruebas T073–T093) |
+| V. Integridad y trazabilidad | Auditoría de los tres contratos; InMemory sigue siendo excepción académica. | PASS con la excepción ADR-0002 |
+| IX. Decisiones pendientes | D-018 a D-021 quedan abiertas y no se resuelven por código. | PASS |
+| Restricción de alcance | Licencias, seguros y expediente federativo no se implementan. | PASS |
+
+**Reparto de implementación**: DEV2 (clientes OAuth, emisión, claims, audiencias, Client Credentials), DEV3 (permisos explícitos de usuario, persistencia, `/me`, fixtures y endpoints), DEV4 (políticas, autorización, auditoría, sesiones y revocación), DEV5 (aceptación de US6, pruebas pendientes y adaptación mínima), DEV1 (contrato, especificación, integración, CI y validación final). El detalle está en `tasks.md` (T073–T093).
+
+**Validación de esta entrega**:
+
+- `openapi.v2.yaml` valida con Redocly; `oasdiff` detecta solo los cambios intencionados de `client_id`, `refresh_token` y `grant_type`.
+- La 1.0.0 sigue siendo el contrato que validan las pruebas actuales; no se debilitan ni se falsea una validación de runtime.
+- La PR contractual no se fusiona hasta la revisión del equipo.
 
 ## Technical Context
 
@@ -48,7 +90,7 @@ La autorización se resuelve con códigos estables de rol y permiso; G1 no inter
 - Sin secretos, contraseñas fijas ni datos personales reales en el repositorio.
 - Este comando de planificación no genera código de aplicación: la implementación del mock se ejecutará solo tras la aprobación del plan y de las excepciones pendientes.
 
-**Scale/Scope**: 15 personas ficticias más 4 casos de token, 10 roles, 3 permisos de G1, 7 rutas OIDC/OAuth (8 operaciones), 9 rutas de identidad y 2 rutas de mock; 19 operaciones documentadas en 18 rutas, más la página del selector de personas.
+**Scale/Scope**: 15 personas ficticias más 4 casos de token, 10 roles, 3 permisos de G1, 7 rutas OIDC/OAuth (8 operaciones), 9 rutas de identidad y 2 rutas de mock; 19 operaciones documentadas en 18 rutas, más la página del selector de personas. La **2.0.0 propuesta** añade 3 operaciones intergrupales (22 en total), 5 clientes intergrupales + `cli_mock_spa`, 4 audiencias y permisos de servicio explícitos.
 
 ## Constitution Check
 

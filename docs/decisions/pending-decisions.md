@@ -2,7 +2,7 @@
 
 Este registro es la fuente única de las decisiones de identidad, tanto las pendientes como las cerradas para la fase A. Una decisión pendiente no se resuelve con un valor por defecto, una suposición o una implementación silenciosa. Mientras siga abierta, el código la trata como configurable o explícitamente no soportada, y las pruebas lo reflejan.
 
-- **Última actualización**: 2026-11-25
+- **Última actualización**: 2026-12-07 (acuerdo G1.md v1.1 del 2026-12-02)
 - **Responsable del registro**: equipo G1
 - **Ámbito**: identidad, autenticación y autorización de G1, con impacto en G2, G3 y G4
 
@@ -10,8 +10,8 @@ Este registro es la fuente única de las decisiones de identidad, tanto las pend
 
 | ID | Decisión | Recomendación | Bloquea | Estado |
 | --- | --- | --- | --- | --- |
-| D-001 | BFF con cookies o SPA pública con tokens | BFF con cookies `HttpOnly` | Fase B | Abierta |
-| D-002 | Catálogo de roles y matriz de permisos | Catálogo provisional v1 deny-by-default | Ratificación en fase B | Resuelta para fase A (provisional) |
+| D-001 | BFF con cookies o SPA pública con tokens | Clientes web públicos con PKCE; BFF no exigido; sin refresh tokens | Fase B (transporte definitivo) | Parcial para v1.1 |
+| D-002 | Catálogo de roles y matriz de permisos | Roles sin permisos implícitos; permisos explícitos por audiencia | Ratificación en fase B | Actualizada por G1.md v1.1 (2026-12-02) |
 | D-003 | Ámbitos de rol y propiedad | G1 emite roles; cada módulo resuelve su ámbito | Fase C (verificación con G2) | Resuelta para fase A (2026-11-24) |
 | D-004 | Duración de tokens, refresco y sesión | Valores de desarrollo/pruebas aprobados; producción pendiente | Fase B (valores de producción) | Resuelta para fase A (mock) |
 | D-005 | Estrategia de revocación | Sin introspección en v1; JWT corto + revocación de sesión/refresh | Producción | Parcial para fase A |
@@ -25,8 +25,13 @@ Este registro es la fuente única de las decisiones de identidad, tanto las pend
 | D-013 | Eliminación y anonimización | Soft delete + anonimización tras retención | Fase B y RGPD | Abierta |
 | D-014 | Deprecación de versiones | Seis meses o duración del curso | Fase B | Abierta |
 | D-015 | Multi-club o multi-tenancy | Fuera de alcance inicial | Futuro | Abierta |
-| D-016 | Audiencias definitivas por API | Matriz de audiencias antes de integración; validar `aud` siempre | Fase B e integración G2/G3/G4 | Abierta |
-| D-017 | Fuente de datos de contacto para G4 | G1 solo expone el contacto propio; G4 lo obtiene de G3 | Fase C (contrato G3-G4) | Resuelta para fase A (2026-11-24) |
+| D-016 | Audiencias definitivas por API | Matriz `identity-api`, `deportiva-api`, `socios-api`, `g4-api`; una por token | Integración G2/G3/G4 | Resuelta por G1.md v1.1 (2026-12-02) |
+| D-017 | Fuente de datos de contacto para G4 | G1 expone contactos verificados y consentidos mediante permiso de servicio | Integración G4 | Sustituida por G1.md v1.1 (2026-12-02) |
+| D-018 | Modelo de permisos internos de usuario | Asignación explícita `UserPermissionAssignment` o equivalente, separada de roles | Fase B | Abierta (DEV2/DEV3/DEV4) |
+| D-019 | Obtención del token `identity-api` para delegación desde backends de módulo | Segundo flujo interactivo o intercambio acordado | Integración G2/G3 | Abierta |
+| D-020 | Propiedad de contactos, tutor-menor, licencias, seguros y expediente federativo | Confirmar el reparto G1/G2 y la enmienda de alcance | Fase B | Abierta (requiere acuerdo) |
+| D-021 | Modelo y ciclo de vida del consentimiento de contactos | Consentimiento por canal y propósito, con revocación y auditoría | Fase B | Abierta (DEV3/DEV4) |
+| D-022 | Revocación de permisos internos de usuario | Nuevas emisiones y `/me` reflejan asignaciones vigentes; JWT ya emitido conserva claims hasta `exp` | Fase B | Propuesta pendiente de aceptación |
 
 ## D-001: BFF con cookies o SPA pública con tokens
 
@@ -36,9 +41,11 @@ Este registro es la fuente única de las decisiones de identidad, tanto las pend
   - SPA pública con Authorization Code + PKCE, token de acceso en memoria y refresco rotativo. Los tokens viven en el navegador.
   - Híbrido: BFF para la web de gestión y SPA pública para la web pública.
 - **Recomendación**: BFF para la web de gestión y para la PWA autenticada; la SPA pública solo para contenido abierto.
+- **Actualización G1.md v1.1 (2026-12-02)**: los tres frontends intergrupales son clientes públicos con Authorization Code + PKCE S256, `token_endpoint_auth_method=none`, sin secreto y sin refresh tokens. La 2.0.0 conserva además la cookie de sesión para los endpoints de usuario existentes, porque el acuerdo no elimina ese transporte. El modo BFF/almacenamiento definitivo sigue abierto.
+- **Estado**: parcial para v1.1. La decisión de transporte definitivo (BFF o SPA con tokens) no se cierra por el acuerdo.
 - **Impacto**: el contrato debe declarar el modo activo por despliegue; el mock admite ambos para pruebas.
 - **Responsable**: G1 con el responsable de frontend.
-- **Bloquea**: fase B.
+- **Bloquea**: fase B (transporte definitivo).
 - **Criterio de cierre**: ADR específico o actualización de este registro, con pruebas de CSRF, CORS, logout y expiración.
 
 ## D-002: Catálogo de roles y matriz de permisos
@@ -50,8 +57,9 @@ Este registro es la fuente única de las decisiones de identidad, tanto las pend
   - Matriz provisional en el mock y matriz definitiva antes de la fase B.
 - **Recomendación**: aprobar un catálogo mínimo y una matriz deny-by-default antes de la fase B; publicar códigos estables y etiquetas en castellano.
 - **Decisión adoptada (2026-11-22)**: catálogo provisional v1 con diez roles: `club_admin`, `sports_manager`, `coach`, `player`, `tutor`, `member`, `sponsor`, `supporter`, `kit_staff` y `communications_staff`. Los siete perfiles exigidos quedan cubiertos, incluidos `sponsor` y `supporter`. La matriz se limita a los permisos propiedad de G1 (`identity.users.summary.read`, `identity.users.lookup` y `identity.admin`), con denegación por defecto; los permisos de G2, G3 y G4 los publicarán sus propietarios. El catálogo se publica con `catalogVersion` y `provisional: true`.
-- **Estado**: resuelta para la fase A como catálogo provisional, pendiente de validación del equipo. La ratificación definitiva corresponde a la fase B.
-- **Impacto**: define los códigos de rol y permiso, los fixtures y la autorización real.
+- **Actualización G1.md v1.1 (2026-12-02)**: los roles **no conceden permisos automáticamente**. `RolePermission` no se utiliza para rellenar el claim `permissions` de los tokens intergrupales. Los permisos de servicio son concesiones explícitas por audiencia (`g3-service` y `g4-service`). Los permisos internos de usuario de G1 se asignan explícitamente mediante el modelo coordinado entre DEV2, DEV3 y DEV4 (D-018). El catálogo retira `identity.admin` y añade `identity.users.verify` e `identity.contacts.read`.
+- **Estado**: actualizada por G1.md v1.1; el catálogo de roles y la autorización interna siguen pendientes de ratificación en fase B.
+- **Impacto**: define los códigos de rol y permiso, los fixtures, el claim `permissions` y la autorización real.
 - **Responsable**: G1 con los propietarios de G2, G3 y G4.
 - **Bloquea**: ratificación en fase B.
 - **Criterio de cierre**: catálogo y matriz publicados en `/api/v1/identity/catalog/*`, marcados como provisionales y cubiertos por pruebas de acceso permitido y denegado.
@@ -244,11 +252,11 @@ Este registro es la fuente única de las decisiones de identidad, tanto las pend
   - Audiencia única `identity-api` para todas las APIs; cada módulo autoriza por scopes y permisos.
   - Una audiencia por API (`identity-api`, `g2-api`, `g3-api`, `g4-api`), con emisión o intercambio de tokens por audiencia.
   - Audiencia única más un scope obligatorio por módulo (`g2.read`, `g3.write`, etc.).
-- **Recomendación**: decidir una matriz de audiencias antes de la integración. Como mínimo, cada API DEBE validar `aud` y rechazar audiencias que no le correspondan. No se asume que `identity-api` sea válida para G2, G3 o G4.
-- **Impacto**: validación de tokens, flujos de intercambio, configuración de clientes y superficie de ataque.
+- **Decisión adoptada (G1.md v1.1, 2026-12-02)**: matriz definitiva `identity-api`/`identity.api`, `deportiva-api`/`deportiva.api`, `socios-api`/`socios.api` y `g4-api`/`g4.api`. Cada access token tiene **una sola audiencia**; JWT RS256; cada API valida `iss`, `aud`, firma, `exp`, `nbf`, scopes y permisos. Un token de `identity-api` no autoriza las demás APIs.
+- **Estado**: resuelta por el acuerdo. La implementación y las pruebas de runtime quedan en T073–T093.
+- **Impacto**: validación de tokens, configuración de clientes y superficie de ataque.
 - **Responsable**: G1 con G2, G3 y G4.
-- **Bloquea**: fase B e integración de G2, G3 y G4.
-- **Criterio de cierre**: matriz de audiencias aprobada, publicada en la guía de consumo y probada con un token válido y otro rechazado en cada API.
+- **Criterio de cierre de implementación**: token válido y token rechazado probados en cada API.
 
 ## D-017: Fuente de datos de contacto para G4
 
@@ -259,14 +267,96 @@ Este registro es la fuente única de las decisiones de identidad, tanto las pend
   - Solo autoservicio vía userinfo; G4 obtiene los contactos de G3.
 - **Recomendación**: endpoint dedicado, minimizado y auditado, si G1 debe ser la fuente; en su defecto, autoservicio y coordinación con G3.
 - **Decisión adoptada (2026-11-24)**: opción C. G1 no expone datos de contacto de terceros ni actúa como directorio. `/connect/userinfo` devuelve únicamente los datos del usuario autenticado (`sub`, `name`, `email`, `email_verified` con scope `email`; el teléfono no se publica en v1 porque no hay scope `phone`). G4 obtiene los contactos de G3, que los gestiona en la ficha de socio.
-- **Estado**: resuelta para la fase A (contrato y mock). La integración depende del contrato de contacto que publique G3.
-- **Impacto**: evita un directorio sensible en G1 y duplica la coordinación con G3; cualquier ampliación futura exige permiso explícito, auditoría y consentimiento de tutor para menores.
-- **Responsable**: G1 con G3 y G4.
-- **Bloquea**: fase C (contrato G3-G4).
-- **Criterio de cierre**: contrato de contacto de G3 publicado y probado con G4; prueba de que G1 no expone contacto ajeno.
+- **Sustituida por G1.md v1.1 (2026-12-02)**: G1 expone `POST /api/v1/identity/contacts/lookup` para G4, con audiencia `identity-api`, scope `identity.api`, permiso de servicio `identity.contacts.read`, propósito `club-notification`, entre 1 y 100 `userIds` y solo canales verificados y consentidos. G4 no conserva copias. El consentimiento y su ciclo de vida se registran en D-021.
+- **Estado**: la restricción de autoservicio de la 1.0.0 queda sustituida por el contrato de contactos de la 2.0.0 propuesta. No se implementa hasta completar T073–T093.
+- **Impacto**: amplía la superficie de datos personales de G1 y exige consentimiento, minimización y auditoría.
+- **Responsable**: G1 con G4 y el responsable de protección de datos.
+- **Criterio de cierre de implementación**: endpoint probado con canal consentido, no consentido, no verificado e identidad inexistente.
+
+## D-018: Modelo de permisos internos de usuario
+
+- **Contexto**: G1.md v1.1 separa roles y permisos: los roles no conceden permisos y `RolePermission` no se usa para rellenar el claim `permissions`. Los permisos de negocio de usuario pertenecen al módulo correspondiente; los permisos internos de G1 deben asignarse explícitamente.
+- **Propuesta de DEV3, acordada por DEV1, DEV3 y DEV4**: entidad `UserPermissionAssignment` con:
+  - `Id`.
+  - `UserId`.
+  - `PermissionCode`.
+  - `AssignedAtUtc`.
+  - `RevokedAtUtc` nullable.
+- **Estado**: acuerdo de DEV1/DEV3/DEV4; **pendiente de confirmación final de DEV2**. No se marca como cerrada definitivamente ni se implementa la entidad desde DEV1.
+- **Invariantes propuestas**:
+  - Las asignaciones activas son la **fuente de verdad** de los permisos internos de usuario.
+  - `UserPermissionAssignment` es **independiente de `RolePermission`**; ningún permiso se deduce de un rol.
+  - No puede haber dos asignaciones activas duplicadas para el mismo `UserId` y `PermissionCode`.
+  - Toda concesión y revocación queda auditada con actor, objetivo, resultado y marca temporal.
+  - La misma fuente compartida alimenta la emisión de permisos, `/me` y la autenticación del mock.
+  - `PermissionPolicies` autoriza mediante los permisos del token validado, respetando el tipo de token, la audiencia y los demás requisitos; no consulta roles para conceder permisos.
+  - Las concesiones de servicio (`ServicePermissionGrant`) están separadas de las asignaciones de usuario.
+- **Opciones descartadas**:
+  - Reutilizar `RoleAssignment` o `RolePermission`: mezcla roles y permisos y contradice G1.md.
+  - Deducir permisos internos de roles: elevación implícita de privilegios.
+- **Impacto**: `/me`, emisión de claims, `PermissionPolicies`, fixtures, seeds, persistencia y pruebas de autorización.
+- **Responsable**: DEV2, DEV3 y DEV4, con coordinación de DEV1.
+- **Bloquea**: implementación de permisos internos de usuario en la 2.0.0.
+- **Criterio de cierre**: DEV2 confirma la propuesta; el modelo se persiste y se prueba con asignación explícita, revocación, duplicados y ausencia de deducción desde roles.
+
+## D-019: Token `identity-api` para la delegación desde backends de módulo
+
+- **Contexto**: `GET /api/v1/identity/me/delegations/{subjectUserId}` exige el token del tutor con audiencia `identity-api`. El backend de G2 o G3 recibe del frontend un token con su propia audiencia (`deportiva-api` o `socios-api`), que no sirve para G1.
+- **Opciones**:
+  - Segundo flujo interactivo del frontend con scope `identity.api` y audiencia `identity-api`.
+  - Intercambio de token acordado entre módulos (token exchange) con audiencia `identity-api`.
+  - Mantener la consulta de delegación en el frontend con un token `identity-api`.
+- **Recomendación**: acordar el flujo antes de implementar; no reutilizar un token de otra audiencia ni relajar la validación de `aud`.
+- **Impacto**: UX de tutor, llamadas de G2/G3 y configuración de clientes.
+- **Responsable**: G1 con G2 y G3.
+- **Bloquea**: implementación de la delegación en backends de módulo.
+- **Criterio de cierre**: flujo aprobado y probado con un tutor real del mock.
+
+## D-020: Propiedad de contactos, tutor-menor, licencias, seguros y expediente federativo
+
+- **Contexto**: G1.md v1.1 atribuye a G1 la fuente de verdad de identidad, contactos verificados/consentimiento, relación tutor-menor, licencias, seguros y expediente federativo oficial/trámites. La constitución atribuye datos deportivos y federados a G2 y exige especificación y aprobación explícitas para ampliar el alcance (Principio I).
+- **Opciones**:
+  - Confirmar que G1 es propietario de esos datos y actualizar la especificación y la constitución por el procedimiento de enmienda.
+  - Mantener en G1 solo identidad, contactos consentidos y relación tutor-menor, y dejar licencias, seguros y expediente en G2.
+  - Reparto mixto acordado por módulo.
+- **Recomendación**: no implementar fuera de los tres endpoints acordados; documentar el reparto y resolver la contradicción con la constitución antes de ampliar el alcance.
+- **Impacto**: modelo de datos, permisos, RGPD y propiedad de módulo.
+- **Responsable**: responsable del proyecto con G1 y G2.
+- **Bloquea**: cualquier implementación de licencias, seguros o expediente federativo en G1.
+- **Criterio de cierre**: acuerdo escrito y actualización de la especificación; si contradice un MUST de la constitución, enmienda previa.
+
+## D-021: Modelo y ciclo de vida del consentimiento de contactos
+
+- **Contexto**: el endpoint de contactos solo devuelve canales verificados y consentidos para `club-notification`. Falta definir cómo se registra, revoca y audita el consentimiento, y cómo se trata a menores.
+- **Opciones**:
+  - Consentimiento por canal (`email`, `phone`) y propósito, con fecha, origen y revocación.
+  - Consentimiento global por persona y propósito.
+  - Consentimiento del tutor para menores, con vigencia y revocación.
+- **Recomendación**: consentimiento por canal y propósito, con `consentedAt`, revocación, auditoría y regla específica para menores.
+- **Impacto**: modelo de datos, endpoint de contactos, minimización, RGPD y pruebas.
+- **Responsable**: DEV3 y DEV4 con el responsable de protección de datos.
+- **Bloquea**: implementación del endpoint de contactos.
+- **Criterio de cierre**: modelo aprobado y probado con consentido, no consentido, revocado y menor.
+
+## D-022: Revocación de permisos internos de usuario
+
+- **Contexto**: `UserPermissionAssignment` puede revocarse, pero un access token JWT ya emitido conserva sus claims hasta `exp`. G1 no debe prometer revocación inmediata en APIs externas que validan el JWT localmente.
+- **Propuesta pendiente de aceptación**:
+  - Las **nuevas emisiones** y `/me` reflejan las asignaciones vigentes en el momento de la consulta/emisión.
+  - Un **JWT previamente emitido** puede conservar sus claims de permiso hasta expirar.
+  - Se mantienen las garantías existentes de **revocación de sesiones de G1** (sesión y refresh).
+  - **No se promete** revocación inmediata de permisos en APIs externas que validan JWT localmente; la ventana máxima es el TTL del access token.
+  - **No se introduce** introspección, denylist distribuida ni otro mecanismo sin aprobación explícita.
+- **Impacto**: `/me`, emisión, `PermissionPolicies`, sesiones, documentación de consumidores y pruebas.
+- **Responsable**: G1 con DEV2 y DEV4.
+- **Bloquea**: la aceptación de la semántica de revocación de permisos en la 2.0.0; no bloquea la documentación.
+- **Criterio de cierre**: propuesta aceptada y probada con permiso revocado, nueva emisión sin el permiso, JWT anterior aún válido hasta `exp` y revocación de sesión intacta.
 
 ## Decisiones ya cerradas
 
+- **D-001 — parcial para v1.1 (2026-12-02)**: los frontends intergrupales son clientes públicos con PKCE y sin refresh; el transporte BFF/SPA definitivo sigue abierto.
+- **D-016 — cerrada por G1.md v1.1 (2026-12-02)**: matriz de audiencias `identity-api`, `deportiva-api`, `socios-api` y `g4-api`; una sola audiencia por access token.
+- **D-017 — sustituida por G1.md v1.1 (2026-12-02)**: G1 expone contactos verificados y consentidos a G4 mediante permiso de servicio; ya no se limita al autoservicio.
 - **D-002 — cerrada para la fase A (2026-11-22)**: catálogo provisional v1 de roles y matriz deny-by-default, pendiente de validación del equipo y de ratificación formal en fase B.
 - **D-003 — cerrada para la fase A (2026-11-24)**: G1 emite roles y permisos; cada módulo resuelve su ámbito con `userId` y sus propios datos. La verificación de integración con G2 queda para la fase C.
 - **D-004 — cerrada para la fase A (2026-11-22)**: valores de desarrollo y pruebas aprobados y configurables; los valores de producción siguen pendientes.

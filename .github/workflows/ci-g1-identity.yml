@@ -91,6 +91,9 @@ jobs:
       - name: Validar el contrato con Redocly
         run: npx --yes @redocly/cli@2.83.0 lint "$CONTRACT"
 
+      - name: Validar el contrato 2.0.0 propuesto
+        run: npx --yes @redocly/cli@2.83.0 lint "specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml"
+
       - name: Comprobar la copia runtime del contrato
         run: bash scripts/export-openapi.sh check
 
@@ -183,6 +186,9 @@ jobs:
 
       - name: Validar el contrato con Redocly
         run: npx --yes @redocly/cli@2.83.0 lint "$CONTRACT"
+
+      - name: Validar el contrato 2.0.0 propuesto
+        run: npx --yes @redocly/cli@2.83.0 lint "specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml"
 
       - name: Comprobar la copia runtime del contrato
         run: bash scripts/export-openapi.sh check

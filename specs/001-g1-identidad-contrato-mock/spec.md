@@ -4,9 +4,9 @@
 
 **Created**: 2026-11-11
 
-**Clarified**: 2026-11-24
+**Clarified**: 2026-11-24; actualizada por G1.md v1.1 el 2026-12-02
 
-**Status**: Clarified — ready for plan (fase A); decisiones de fase B abiertas
+**Status**: Fase A implementada; actualización contractual 2.0.0 propuesta (2026-12-07), pendiente de implementación y revisión del equipo
 
 **Input**: El usuario solicita el primer entregable de G1: contrato OpenAPI y mock de identidad para desbloquear a G2, G3 y G4, sin generar todavía el servidor OAuth real ni modificar la constitución.
 
@@ -46,6 +46,19 @@ Al finalizar esta especificación debe existir:
 - Q: ¿Qué información de autorización debe devolver `/me` para que G2, G3 y G4 puedan decidir permisos sin duplicar reglas de identidad? → A: Opción A: `/me` devuelve `roles` y `permissions`; G1 publica códigos estables y cada módulo resuelve sus ámbitos (equipo, categoría, colectivo) con `userId` y sus propios datos. El catálogo mínimo se versiona y se amplía sin romper consumidores.
 - Q: ¿Cómo debe exponer G1 el correo o teléfono de socios y familias que G4 necesita para comunicaciones, sin romper la minimización? → A: Solo autoservicio vía userinfo: G1 no expone datos de contacto de terceros; `/connect/userinfo` devuelve únicamente los datos del usuario autenticado y G4 obtiene los contactos de G3, que los gestiona en la ficha de socio.
 
+### Session 2026-12-07 — acuerdo G1.md v1.1
+
+El equipo aporta el documento original [`docs/g1/G1.md`](../../docs/g1/G1.md), versión 1.1 del 2 de diciembre de 2026, con estado «Decisiones cerradas para iniciar implementación». Esta sesión actualiza la especificación y el contrato; **no implementa** todavía los cambios.
+
+- Q: ¿Los roles conceden permisos? → A: No. Los roles y los permisos son independientes. `RolePermission` no se usa para rellenar el claim `permissions` de los tokens intergrupales; los permisos son concesiones explícitas.
+- Q: ¿Qué clientes intergrupales existen? → A: `g2-web`, `g3-web` y `g4-web` (públicos, Authorization Code + PKCE S256, `token_endpoint_auth_method=none`, sin secreto ni refresh tokens) y `g3-service` y `g4-service` (confidenciales, Client Credentials, nunca en navegador). `cli_mock_spa` se mantiene separado como fixture interno.
+- Q: ¿Qué audiencias y scopes se usan? → A: `identity-api`/`identity.api`, `deportiva-api`/`deportiva.api`, `socios-api`/`socios.api` y `g4-api`/`g4.api`. Una única audiencia por access token; JWT RS256; validación de `iss`, `aud`, firma, `exp`, `nbf`, scopes y permisos.
+- Q: ¿Qué permisos reciben los servicios? → A: `g3-service`: `identity.users.verify` para `identity-api`. `g4-service`: `identity.contacts.read` para `identity-api`; `deportiva.scope.read` y `deportiva.integration.read` para `deportiva-api`; `socios.quota.status.read`, `socios.events.read` y `socios.recipients.resolve` para `socios-api`.
+- Q: ¿Qué endpoints nuevos se especifican? → A: `GET /api/v1/identity/users/{userId}/verification`, `GET /api/v1/identity/me/delegations/{subjectUserId}` y `POST /api/v1/identity/contacts/lookup`, con los campos, límites, errores y minimización de G1.md.
+- Q: ¿Se cambian las rutas a `/api/v2`? → A: No. G1.md fija `/api/v1/identity`. La versión `2.0.0` es la del documento OpenAPI y no cambia la ruta.
+- Q: ¿Se elimina la cookie de sesión? → A: No. G1.md no la elimina; la 2.0.0 conserva cookie y Bearer para los endpoints de usuario existentes y usa Bearer para los contratos intergrupales. D-001 sigue abierta.
+- Q: ¿Se implementan licencias, seguros o expediente federativo? → A: No en esta entrega. Se documentan como ampliación de alcance y se registran las decisiones necesarias (D-020).
+
 ## 2. Alcance
 
 ### 2.1 Incluido
@@ -57,6 +70,7 @@ Al finalizar esta especificación debe existir:
 - Pruebas de contrato con xUnit y pruebas E2E con Playwright.
 - La guía de consumo, el registro de cambios y la política de versionado del contrato.
 - La documentación de limitaciones, decisiones pendientes y riesgos.
+- La actualización contractual 2.0.0 propuesta (G1.md v1.1): cinco clientes intergrupales, cuatro audiencias, permisos explícitos y los tres endpoints de verificación, delegación y contactos consentidos, documentados pero no implementados en esta entrega.
 
 ### 2.2 Excluido
 
@@ -66,7 +80,7 @@ Al finalizar esta especificación debe existir:
 - El envío real de correo o SMS, la verificación de teléfono y el segundo factor.
 - La recuperación de contraseña y el cambio de contraseña reales.
 - Cualquier dato o endpoint de negocio de G2, G3 o G4.
-- La exposición de datos de contacto de terceros: G1 no actúa como directorio; G4 los obtiene de G3.
+- La exposición de datos de contacto de terceros en la 1.0.0: G1 no actúa como directorio y G4 los obtiene de G3. La 2.0.0 propuesta la sustituye por un endpoint de contactos consentidos con permiso de servicio (FR-068); su implementación queda en T073–T093.
 - El despliegue en producción, la gestión real de claves y el endurecimiento de infraestructura.
 - La modificación de la constitución o de sus restricciones técnicas.
 - Cualquier atajo de autorización en el mock que pueda confundirse con una vía válida en producción.
@@ -179,6 +193,26 @@ Como responsable de calidad, quiero que el contrato, el mock y el flujo de naveg
 3. **Dado** un cambio incompatible en el contrato, **cuando** se ejecuta CI, **entonces** el pipeline falla y solicita versión nueva o plan de migración.
 4. **Dado** el selector de personas del mock, **cuando** se prueba solo con teclado y con un lector de pantalla básico, **entonces** cumple los criterios de accesibilidad definidos.
 
+### US7 — Clientes intergrupales, permisos explícitos y contratos de servicio (P1, 2.0.0 propuesta)
+
+Como responsable de G2, G3 o G4, quiero un contrato estable de clientes, audiencias, scopes y permisos, y los tres endpoints intergrupales acordados, para integrar mi módulo sin deducir permisos ni compartir clientes.
+
+**Por qué tiene prioridad**: desbloquea la integración real entre G1, G2, G3 y G4 y elimina la ambigüedad de roles, permisos y audiencias.
+
+**Prueba independiente**: se puede validar el contrato 2.0.0 con Redocly y `oasdiff`, y probar los tres endpoints con tokens de servicio y de usuario del mock, sin depender de la interfaz de un módulo consumidor.
+
+**Escenarios de aceptación**:
+
+1. **Dado** un frontend de G2, G3 o G4, **cuando** inicia sesión, **entonces** usa su propio `client_id` público con PKCE S256, sin secreto y sin refresh token, y obtiene un access token con una única audiencia.
+2. **Dado** `g3-service` o `g4-service`, **cuando** solicita un token con Client Credentials, **entonces** recibe solo los scopes y permisos de la audiencia solicitada y nunca un token utilizable en navegador.
+3. **Dado** un token de servicio de `g3-service` con `identity.users.verify`, **cuando** llama a la verificación, **entonces** recibe `200 {userId, status}` o `404 USER_NOT_FOUND`, sin perfil ni contacto.
+4. **Dado** el token de un tutor, **cuando** consulta la delegación de un menor, **entonces** G1 usa el `sub` como actor, ignora cualquier `guardianUserId` del cliente y devuelve `200 {subjectUserId, status, modules}` o `404 DELEGATION_NOT_FOUND`.
+5. **Dado** un token de servicio de `g4-service` con `identity.contacts.read`, **cuando** consulta entre 1 y 100 `userIds` con `purpose=club-notification`, **entonces** recibe solo canales verificados y consentidos; las personas sin canal autorizado no aparecen.
+6. **Dado** un token de una audiencia, **cuando** se presenta en otra API o se intenta usar un permiso de otra audiencia, **entonces** se rechaza y no se emite el permiso cruzado.
+7. **Dado** un rol asignado a una persona, **cuando** se emite un token intergrupal, **entonces** el claim `permissions` no se rellena desde `RolePermission`; solo contiene concesiones explícitas.
+8. **Dado** un token de servicio, **cuando** llama a un endpoint de usuario (`/me`, sesiones o delegación), **entonces** recibe `403 FORBIDDEN`; no se le exige `sid` en su propio endpoint de servicio.
+9. **Dado** un error en los nuevos contratos, **cuando** se devuelve, **entonces** usa `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND` o `RATE_LIMITED`, según G1.md; los endpoints existentes conservan `identity.*`.
+
 ## 4. Casos límite
 
 - Token de acceso caducado por unos segundos; se admite una tolerancia de reloj documentada y se rechaza fuera de ella.
@@ -201,6 +235,13 @@ Como responsable de calidad, quiero que el contrato, el mock y el flujo de naveg
 - Reinicio del mock o de InMemory; las sesiones y tokens se pierden y los fixtures se vuelven a sembrar.
 - Reset del mock durante una prueba concurrente; las pruebas deben aislarse por colección o por instancia.
 - Persona menor que cumple 18 años o tutor que deja de serlo; fuera de la fase A, pero el modelo no debe impedir resolverlo.
+- Token de servicio con `sid` de usuario o token de usuario con permisos de servicio; se rechaza por tipo de token y audiencia.
+- Petición de contactos con 0, 101 o identificadores duplicados; se rechaza con `INVALID_REQUEST` o se deduplica según el contrato.
+- Persona sin consentimiento, con consentimiento revocado, con canal no verificado o inexistente; no aparece en `items`.
+- Delegación inexistente, revocada, sobre un sujeto que no es menor o consultada por un actor distinto del tutor; `404 DELEGATION_NOT_FOUND`.
+- Verificación de una identidad inactiva; `200 status=inactive`, sin confundir con `404`.
+- Permiso de servicio para una audiencia distinta de la del token; no se emite y la API lo rechaza.
+- Token de servicio sin `sid`; no se le exige sesión de usuario, pero tampoco puede acceder a endpoints de usuario.
 
 ## 5. Requisitos
 
@@ -291,6 +332,32 @@ Como responsable de calidad, quiero que el contrato, el mock y el flujo de naveg
 - **FR-057**: El contrato v1 NO DEBE exponer el correo, el teléfono ni otros datos de contacto de terceros. `/connect/userinfo` DEBE devolver solo los datos del usuario autenticado: `sub`, `name`, `email` y `email_verified` cuando se conceda el scope `email`. El teléfono no se publica en v1 porque no existe scope `phone`. G4 DEBE obtener los contactos de G3, propietario de la ficha de socio; G1 no actúa como directorio de contacto.
 - **FR-058**: Cualquier ampliación futura de datos de contacto DEBE exigir permiso explícito, minimización, auditoría y consentimiento vigente para menores. No se implementa en la fase A.
 
+#### Clientes intergrupales, audiencias y permisos (2.0.0 propuesta, G1.md v1.1)
+
+- **FR-059**: G1 DEBE registrar exactamente cinco clientes intergrupales: `g2-web`, `g3-web` y `g4-web` públicos con Authorization Code + PKCE S256, `token_endpoint_auth_method=none`, sin secreto y sin refresh tokens; y `g3-service` y `g4-service` confidenciales con Client Credentials, nunca usados en navegador.
+- **FR-060**: `cli_mock_spa` DEBE conservarse separado como fixture interno del mock, solo en `Development`/`Testing`, documentado como no perteneciente a los clientes web intergrupales.
+- **FR-061**: Cada access token DEBE ser JWT RS256, contener una única audiencia y validarse por `iss`, `aud`, firma con JWKS, `exp`, `nbf`, scopes y permisos. El ID token NO DEBE aceptarse como bearer de API.
+- **FR-062**: El issuer, los endpoints de discovery y JWKS DEBEN configurarse por entorno (`Identity:Authority`/`OIDC_AUTHORITY`); no DEBEN codificarse hosts de producción ni secretos en el repositorio.
+- **FR-063**: Los roles NO DEBEN conceder permisos automáticamente. `RolePermission` NO DEBE utilizarse para rellenar el claim `permissions` de los tokens intergrupales; los permisos DEBEN ser concesiones explícitas y solo de la audiencia del token.
+- **FR-064**: `g3-service` DEBE recibir únicamente `identity.users.verify` para `identity-api`.
+- **FR-065**: `g4-service` DEBE recibir únicamente `identity.contacts.read` para `identity-api`, `deportiva.scope.read` y `deportiva.integration.read` para `deportiva-api`, y `socios.quota.status.read`, `socios.events.read` y `socios.recipients.resolve` para `socios-api`. NO DEBE emitirse un permiso para una audiencia distinta de la del token.
+
+#### Endpoints intergrupales
+
+- **FR-066**: `GET /api/v1/identity/users/{userId}/verification` DEBE exigir token de servicio con audiencia `identity-api`, scope `identity.api` y permiso `identity.users.verify`; DEBE devolver `200 {userId, status}` con `status=active|inactive`, o `404 USER_NOT_FOUND`; NO DEBE incluir perfil ni datos de contacto.
+- **FR-067**: `GET /api/v1/identity/me/delegations/{subjectUserId}` DEBE usar el token del tutor, obtener el actor desde `sub` y NO aceptar `guardianUserId` del cliente; DEBE devolver `200 {subjectUserId, status=active, modules}` con `modules` de `deportiva` y/o `socios`, o `404 DELEGATION_NOT_FOUND`. El rol `tutor` por sí solo NO concede acceso.
+- **FR-068**: `POST /api/v1/identity/contacts/lookup` DEBE exigir audiencia `identity-api`, scope `identity.api` y permiso `identity.contacts.read`; el cuerpo DEBE contener `purpose=club-notification` y entre 1 y 100 `userIds`; DEBE devolver `items` con `userId` y `channels`, cada canal con `type`, `address`, `verified=true` y `consentedAt`; solo canales verificados y consentidos, sin copias en G4.
+- **FR-069**: G1 DEBE distinguir tokens de servicio de sesiones de usuario: los tokens de servicio no llevan `sid` ni roles de persona y no se les exige sesión; los endpoints de usuario siguen validando sesión y no se debilitan.
+- **FR-070**: Las tres operaciones DEBEN quedar auditadas con actor, objetivo, resultado y marca temporal, sin tokens ni datos personales innecesarios; sus errores DEBEN usar los códigos exactos de G1.md y documentar la equivalencia con la 1.0.0. Los endpoints existentes DEBEN conservar sus códigos `identity.*`.
+- **FR-071**: Los límites DEBEN aplicarse en servidor: entre 1 y 100 `userIds` en contactos, `429 RATE_LIMITED` con `Retry-After`, y rechazo de identificadores inválidos o duplicados según el contrato.
+
+#### Versionado y alcance
+
+- **FR-072**: La 1.0.0 DEBE conservarse como referencia histórica en `contracts/openapi.v1.yaml`; la 2.0.0 propuesta DEBE publicarse en `contracts/openapi.v2.yaml` con `info.version=2.0.0`. Las rutas DEBEN seguir en `/api/v1/identity`; la versión del documento NO DEBE confundirse con la versión de la ruta.
+- **FR-073**: Los cambios incompatibles DEBEN evaluarse con `oasdiff` y documentarse en una nota de migración, incluidos los cambios semánticos que la herramienta no detecta (audiencias, permisos, clientes, refresh y códigos de error).
+- **FR-074**: Las ampliaciones de alcance de G1.md (contactos consentidos, relación tutor-menor, licencias, seguros y expediente federativo) DEBEN documentarse y contrastarse con la constitución; NO DEBEN implementarse funcionalidades adicionales fuera de los tres endpoints acordados sin aprobación.
+- **FR-075**: Los permisos internos de usuario de G1 DEBEN asignarse explícitamente mediante el modelo coordinado entre DEV2, DEV3 y DEV4 (D-018); NO DEBEN deducirse de roles ni de `RolePermission`.
+
 ### 5.2 Requisitos no funcionales
 
 - **NFR-001**: Un desarrollador DEBE poder pasar de un clon a una llamada exitosa a `/me` en 15 minutos o menos siguiendo la guía.
@@ -303,6 +370,8 @@ Como responsable de calidad, quiero que el contrato, el mock y el flujo de naveg
 - **NFR-008**: Las pruebas de contrato DEBEN completarse en menos de 5 minutos y las E2E en menos de 10 minutos en un entorno de CI estándar.
 - **NFR-009**: Los logs DEBEN ser estructurados, incluir `correlationId` y no DEBEN contener tokens, contraseñas ni datos personales innecesarios.
 - **NFR-010**: El mock DEBE funcionar en Linux y Windows con el SDK .NET 10.0.404 y Node.js LTS.
+- **NFR-011**: Los secretos de `g3-service` y `g4-service` DEBEN provenir del gestor de secretos del entorno, rotarse y no aparecer nunca en el repositorio, en logs ni en el navegador.
+- **NFR-012**: Los tres contratos intergrupales DEBEN aplicar minimización de datos y auditoría; las respuestas no DEBEN incluir campos no documentados ni datos de otra audiencia.
 
 ### 5.3 Restricciones técnicas confirmadas
 
@@ -333,6 +402,12 @@ La verificación de versiones y la evidencia de compatibilidad se documentan en 
 - **Evento de auditoría**: registro de un evento de identidad con actor, objetivo, tipo, resultado, correlación y marca temporal, sin secretos.
 - **Persona de prueba**: fixture del mock con clave estable, identidad ficticia, roles, permisos, estado y etiquetas de caso. Solo existe en desarrollo y pruebas.
 - **Error de contrato**: problema RFC 9457 con código estable, mensaje para la interfaz y campos afectados cuando sea seguro.
+- **Cliente intergrupal**: registro OAuth con `clientId`, tipo público o confidencial, flujo permitido, método de autenticación en el token endpoint, URIs exactas, audiencias, scopes y si puede usarse en navegador. Los cinco clientes del acuerdo son `g2-web`, `g3-web`, `g4-web`, `g3-service` y `g4-service`; `cli_mock_spa` es un fixture interno separado.
+- **Concesión de permiso de servicio**: permiso explícito de un cliente de servicio para una audiencia concreta, con origen en G1.md. No se deduce de roles ni se emite para otra audiencia.
+- **Asignación de permiso de usuario** (propuesta, D-018): `UserPermissionAssignment` con `Id`, `UserId`, `PermissionCode`, `AssignedAtUtc` y `RevokedAtUtc` nullable. Las asignaciones activas son la fuente de verdad de los permisos internos; es independiente de `RolePermission`, no admite duplicados activos, se audita y alimenta la emisión, `/me` y la autenticación del mock. Pendiente de confirmación final de DEV2.
+- **Delegación tutor-menor** (propuesta, D-020): relación entre el actor (`sub` del tutor) y el `subjectUserId`, con estado y módulos `deportiva`/`socios`. No se acepta el actor desde el cliente.
+- **Consentimiento de canal de contacto** (propuesta, D-021): consentimiento por persona, tipo de canal (`email`/`phone`), dirección, verificación y propósito `club-notification`, con fecha y revocación.
+- **Expediente federativo, licencias y seguros** (documentado, no implementado): datos cuyo reparto G1/G2 debe confirmarse antes de modelarse; no se implementan en esta entrega.
 
 ### 5.5 Superficie del contrato
 
@@ -364,7 +439,38 @@ La verificación de versiones y la evidencia de compatibilidad se documentan en 
 | GET | `/api/v1/identity/catalog/roles` | Cookie o Bearer | Catálogo de roles | 200 | 401 |
 | GET | `/api/v1/identity/catalog/permissions` | Cookie o Bearer | Catálogo de permisos | 200 | 401 |
 
-No se publica ningún endpoint de contacto de terceros en v1. `/connect/userinfo` solo devuelve los datos del usuario autenticado y G4 obtiene los contactos de G3 (FR-057).
+**Contratos intergrupales de la 2.0.0 propuesta** (G1.md v1.1):
+
+| Método | Ruta | Autenticación | Propósito | Éxito | Errores principales |
+| --- | --- | --- | --- | --- | --- |
+| GET | `/api/v1/identity/users/{userId}/verification` | Token de servicio + `identity.users.verify` | Verificar identidad para G3 | 200 | 400, 401, 403, 404, 429, 500 |
+| GET | `/api/v1/identity/me/delegations/{subjectUserId}` | Token de usuario (tutor) | Delegación tutor-menor | 200 | 400, 401, 403, 404, 429 |
+| POST | `/api/v1/identity/contacts/lookup` | Token de servicio + `identity.contacts.read` | Contactos consentidos para G4 | 200 | 400, 401, 403, 429 |
+
+En la **1.0.0** no se publica ningún endpoint de contacto de terceros: `/connect/userinfo` solo devuelve los datos del usuario autenticado y G4 obtiene los contactos de G3 (FR-057). La **2.0.0 propuesta** sustituye esa restricción por `POST /api/v1/identity/contacts/lookup`, con permiso de servicio, consentimiento y minimización (FR-068, D-021).
+
+**Clientes, audiencias y scopes de la 2.0.0 propuesta**:
+
+| Cliente | Tipo | Flujo | Audiencia por defecto | Scope de recurso | Refresh |
+| --- | --- | --- | --- | --- | --- |
+| `g2-web` | Público | Authorization Code + PKCE S256 | `deportiva-api` | `deportiva.api` | No |
+| `g3-web` | Público | Authorization Code + PKCE S256 | `socios-api` | `socios.api` | No |
+| `g4-web` | Público | Authorization Code + PKCE S256 | `g4-api` | `g4.api` | No |
+| `g3-service` | Confidencial | Client Credentials | `identity-api` | `identity.api` | No |
+| `g4-service` | Confidencial | Client Credentials | `identity-api`, `deportiva-api`, `socios-api` | `identity.api`, `deportiva.api`, `socios.api` | No |
+
+Cada access token tiene una sola audiencia. Los clientes web pueden solicitar además `identity.api` cuando necesiten un endpoint de identidad de G1, pero no pueden combinar dos scopes de recurso en el mismo token. `cli_mock_spa` es un fixture interno y no forma parte de esta tabla.
+
+**Permisos de servicio exactos**:
+
+| Cliente | Audiencia | Permisos |
+| --- | --- | --- |
+| `g3-service` | `identity-api` | `identity.users.verify` |
+| `g4-service` | `identity-api` | `identity.contacts.read` |
+| `g4-service` | `deportiva-api` | `deportiva.scope.read`, `deportiva.integration.read` |
+| `g4-service` | `socios-api` | `socios.quota.status.read`, `socios.events.read`, `socios.recipients.resolve` |
+
+Los permisos son concesiones explícitas. Ningún rol concede permisos y `RolePermission` no se usa para rellenar el claim `permissions` de estos tokens.
 
 #### Solo para desarrollo y pruebas
 
@@ -454,9 +560,9 @@ Cualquier permiso no concedido explícitamente se deniega. El ámbito de los per
 - **Correlación**: se acepta y devuelve `X-Correlation-ID`; los errores incluyen `traceId`.
 - **Caché**: las respuestas de identidad usan `Cache-Control: no-store`; los catálogos pueden cachearse con `ETag` y validación.
 - **Idempotencia**: logout, revocación y reset son idempotentes; repetir la operación no cambia el resultado observable.
-- **Versionado**: cambios aditivos dentro de `v1`; cambios incompatibles requieren `v2`, nota de migración y periodo de convivencia.
+- **Versionado**: cambios aditivos dentro de la misma versión mayor; cambios incompatibles requieren una nueva versión mayor del documento OpenAPI, nota de migración y periodo de convivencia. La 1.0.0 se conserva en `openapi.v1.yaml`; la 2.0.0 propuesta en `openapi.v2.yaml`. Las rutas siguen en `/api/v1/identity` por mandato de G1.md.
 - **Compatibilidad**: los consumidores deben ignorar campos desconocidos y tratar códigos desconocidos como no concedidos.
-- **Audiencia y scopes (provisional)**: el access token de G1 usa `aud=identity-api` y el ID token usa `aud=client_id`; los scopes son `openid`, `profile`, `email`, `offline_access` e `identity.api`. `identity.api` autoriza la API de identidad de G1, no las APIs de G2, G3 o G4. Cada API consumidora DEBE validar `aud` y aplicar su propia política de autorización; la aceptación de `identity-api` por otros módulos queda pendiente de D-016. Los scopes no sustituyen a los permisos: la autorización fina se resuelve con la matriz de permisos.
+- **Audiencia y scopes (2.0.0 propuesta)**: cada access token usa una sola audiencia: `identity-api` con `identity.api`, `deportiva-api` con `deportiva.api`, `socios-api` con `socios.api` o `g4-api` con `g4.api`. El ID token usa `aud=client_id`. Los scopes OIDC son `openid`, `profile` y, cuando se necesita, `email`; `offline_access` está deshabilitado. Cada API valida `aud` y rechaza las demás. Los scopes no sustituyen a los permisos: la autorización fina se resuelve con permisos explícitos.
 - **Catálogos**: las respuestas de roles y permisos incluyen `catalogVersion` y `provisional`; un código desconocido se trata como no concedido.
 
 ### 5.7 Modelo de errores
@@ -487,14 +593,30 @@ Códigos estables mínimos:
 | `identity.rate_limited` | 429 | Límite de peticiones superado |
 | `identity.internal_error` | 500 | Error no expuesto al cliente |
 
+**Códigos de los tres contratos intergrupales de la 2.0.0 propuesta (G1.md v1.1)**:
+
+| Código | HTTP | Significado |
+| --- | --- | --- |
+| `INVALID_REQUEST` | 400 | Petición mal formada. |
+| `UNAUTHENTICATED` | 401 | Token ausente, caducado, revocado, con firma o audiencia incorrectas. |
+| `FORBIDDEN` | 403 | Token válido sin el permiso necesario, o de servicio donde se exige uno de usuario. |
+| `USER_NOT_FOUND` | 404 | La identidad no existe. |
+| `DELEGATION_NOT_FOUND` | 404 | No hay delegación activa. |
+| `NOT_FOUND` | 404 | Otro recurso inexistente. |
+| `RATE_LIMITED` | 429 | Límite superado; incluye `Retry-After`. |
+
+**Alcance del cambio**: G1.md fija los errores de los contratos intergrupales, no los de los endpoints históricos. Por eso la 2.0.0 **conserva `identity.*` en los endpoints existentes** y usa la familia anterior solo en verificación, delegación y contactos. `INTERNAL_ERROR` no se publica: G1.md no lo enumera y la API existente conserva `identity.internal_error`. La equivalencia informativa y el impacto están en `contracts/MIGRATION-v2.md`.
+
 Los errores OAuth usan los códigos estándar (`invalid_request`, `invalid_client`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`, `access_denied`, `server_error`, `temporarily_unavailable`) y no reutilizan los códigos de la API de negocio.
 
 ### 5.8 Reglas de seguridad del contrato
 
-- La autenticación se basa en Authorization Code + PKCE S256; no se admiten implicit flow, password grant, `client_credentials` para identidad de usuario ni tokens emitidos por una vía alternativa.
-- La validación de tokens en los módulos comprueba firma con JWKS, emisor, audiencia, `exp`, `nbf`, `jti` cuando corresponda y ámbito; nunca confía en un `userId` o rol enviado por el cliente.
-- La audiencia `identity-api` es provisional y solo identifica la API de G1. Un token de G1 NO DEBE aceptarse en G2, G3 o G4 por el mero hecho de estar firmado; cada API valida `aud` y sus propios scopes y permisos. La decisión de audiencias definitivas es D-016.
-- Los permisos efectivos se calculan en el servidor; el cliente no puede elevar privilegios modificando el token, la interfaz o un parámetro.
+- Los usuarios se autentican con Authorization Code + PKCE S256; no se admiten implicit flow, password grant ni tokens emitidos por una vía alternativa. Los clientes de servicio usan Client Credentials solo para identidad de servicio, nunca para representar a una persona ni en navegador.
+- La validación de tokens en los módulos comprueba firma con JWKS, emisor, audiencia, `exp`, `nbf`, `jti` cuando corresponda, scopes y permisos; nunca confía en un `userId`, rol o permiso enviado por el cliente.
+- En la 2.0.0 propuesta cada access token tiene una sola audiencia (`identity-api`, `deportiva-api`, `socios-api` o `g4-api`). Un token de G1 NO DEBE aceptarse en otra API por el mero hecho de estar firmado; cada API valida `aud` y sus propios scopes y permisos. La matriz de audiencias está cerrada por G1.md v1.1 (D-016).
+- Los permisos son concesiones explícitas y se calculan en el servidor; los roles no los conceden y `RolePermission` no rellena el claim `permissions` intergrupal. El cliente no puede elevar privilegios modificando el token, la interfaz o un parámetro.
+- **Revocación de permisos (D-022, propuesta pendiente de aceptación)**: las nuevas emisiones y `/me` reflejan las asignaciones vigentes; un JWT ya emitido puede conservar sus claims hasta `exp`. Se mantienen las garantías de revocación de sesiones de G1 y no se promete revocación inmediata en APIs externas que validan JWT localmente. No se introduce introspección ni mecanismo distribuido sin aprobación.
+- Los tokens de servicio no llevan `sid` ni roles de persona y no se les exige sesión; los endpoints de usuario siguen validando la sesión. Un token de servicio no accede a endpoints de usuario y un token de usuario no accede a contratos de servicio.
 - Las cookies, si se adoptan, son `HttpOnly`, `Secure`, `SameSite=Lax` o más estricta y con prefijo `__Host-`; las escrituras requieren antiforgery.
 - Los access tokens son de corta duración (5 minutos por defecto). La revocación de sesión y refresh tokens es efectiva en G1 en la siguiente validación; un access token JWT sigue siendo aceptado hasta su `exp` salvo que exista un mecanismo verificable. No se promete revocación inmediata del JWT en 30 segundos.
 - No se publica `/connect/introspect` en v1. La validación JWKS no aporta revocación inmediata; la introspección podrá añadirse en una versión posterior si se ratifica para producción.
@@ -535,20 +657,20 @@ flowchart LR
     G4 -->|JWKS| AS
 ```
 
-La aceptación de tokens emitidos para `identity-api` por parte de G2, G3 o G4 no está decidida y se registra en D-016. Hasta entonces, cada API debe validar la audiencia y rechazar la que no le corresponda.
+La matriz de audiencias está cerrada por G1.md v1.1 (D-016): `identity-api`, `deportiva-api`, `socios-api` y `g4-api`, una por access token. Cada API valida su audiencia y rechaza las demás; la implementación queda en T073–T093.
 
 Flujos que la fase B deberá implementar y probar:
 
 - **Registro**: correo y teléfono obligatorios, verificación, política de contraseñas, consentimiento y tratamiento de menores según las decisiones pendientes.
 - **Login**: página interactiva de G1 o BFF; Identity valida credenciales y bloqueo; OpenIddict emite código; nunca se expone un endpoint de password grant.
-- **Emisión**: canje de código con PKCE, token de acceso, token de identidad y refresh rotativo; claves asimétricas y JWKS.
-- **Validación**: los módulos validan JWT localmente con JWKS; comprueban emisor, audiencia, firma, expiración y permisos. La introspección no forma parte de v1 y no se presupone revocación inmediata de access tokens.
-- **Roles y permisos**: catálogo provisional v1, matriz explícita, denegación por defecto, asignación auditada y permisos efectivos en el token o resolubles en G1. G1 no interpreta ámbitos de negocio: cada módulo resuelve su ámbito (equipo, categoría, colectivo) con el `userId` y sus propios datos. El catálogo está versionado y se amplía de forma aditiva sin romper a los consumidores.
-- **Sesiones**: `sid` en los tokens, registro de sesión, expiración por inactividad y absoluta, listado y revocación.
-- **Logout y revocación**: fin de sesión OIDC, revocación de sesión y refresh tokens; los access tokens expiran por TTL. La revocación inmediata de access tokens queda pendiente de D-005.
+- **Emisión**: canje de código con PKCE y, para servicios, Client Credentials; claves asimétricas y JWKS. La 2.0.0 propuesta no emite refresh tokens a frontends (`offline_access` deshabilitado); los tokens de servicio tampoco usan refresh.
+- **Validación**: los módulos validan JWT localmente con JWKS; comprueban emisor, audiencia, firma, expiración, scopes y permisos. La introspección no forma parte de v1 y no se presupone revocación inmediata de access tokens.
+- **Roles y permisos**: roles y permisos independientes; los roles no conceden permisos y `RolePermission` no rellena el claim `permissions` intergrupal. Los permisos de servicio son concesiones explícitas por audiencia; los permisos internos de usuario se asignan explícitamente (D-018). G1 no interpreta ámbitos de negocio: cada módulo resuelve su ámbito (equipo, categoría, colectivo) con el `userId` y sus propios datos.
+- **Sesiones**: `sid` en los tokens de usuario, registro de sesión, expiración por inactividad y absoluta, listado y revocación. Los tokens de servicio no llevan `sid` ni se les exige sesión.
+- **Logout y revocación**: fin de sesión OIDC y revocación de sesión; en la 1.0.0 también de refresh tokens. La 2.0.0 propuesta no emite refresh a frontends. Los access tokens expiran por TTL; la revocación inmediata queda pendiente de D-005.
 - **Refresco**: rotación, detección de reutilización y revocación de la familia.
-- **Datos de contacto**: G1 solo expone el contacto del usuario autenticado en `/me` y `/connect/userinfo` (scope `email`). No hay directorio de contacto ni endpoint de contacto de terceros; G4 obtiene los contactos de G3 y cualquier ampliación futura exige permiso, auditoría y consentimiento de tutor para menores (FR-057, FR-058).
-- **Audiencias**: definir la matriz definitiva de audiencias por API antes de la integración (D-016).
+- **Datos de contacto**: la 1.0.0 solo expone el contacto del usuario autenticado en `/me` y `/connect/userinfo` (scope `email`). La 2.0.0 propuesta añade `POST /api/v1/identity/contacts/lookup` para G4, con permiso de servicio `identity.contacts.read`, propósito `club-notification`, solo canales verificados y consentidos y sin copias en G4 (FR-068, D-021). Cualquier ampliación exige consentimiento, auditoría y regla para menores.
+- **Audiencias**: matriz cerrada por G1.md v1.1 (`identity-api`, `deportiva-api`, `socios-api`, `g4-api`); una por access token. La implementación y sus pruebas quedan en T073–T093.
 - **2FA**: TOTP y códigos de recuperación como opción; métodos y obligatoriedad pendientes.
 
 Los detalles de versión, compatibilidad y limitaciones están en `docs/g1/diagnostico-tecnico.md`.
@@ -568,7 +690,13 @@ Los detalles de versión, compatibilidad y limitaciones están en `docs/g1/diagn
 - **SC-009**: El escaneo de secretos no encuentra claves privadas, contraseñas ni tokens reales en el repositorio.
 - **SC-010**: La revocación de una sesión o refresh token se refleja en la siguiente validación de G1; el access token emitido deja de aceptarse como máximo al expirar su TTL (5 min por defecto). La prueba mide ambos plazos por separado y no exige revocación inmediata del JWT.
 - **SC-011**: El contrato declara `aud=identity-api` para el access token, `aud=client_id` para el ID token y los scopes acordados; una API consumidora que no tenga una decisión de audiencia explícita rechaza el access token. La comprobación se documenta en la guía y se cubre con una prueba de configuración.
-- **SC-012**: Ninguna respuesta de G1 expone correo, teléfono ni datos de contacto de terceros; `/connect/userinfo` solo devuelve los datos del usuario autenticado. Se cubre con una prueba de contrato que confirma que no existe endpoint de contacto ajeno y que userinfo ignora cualquier identificador de otro usuario.
+- **SC-012**: Ninguna respuesta de G1 expone correo, teléfono ni datos de contacto de terceros en la 1.0.0; `/connect/userinfo` solo devuelve los datos del usuario autenticado. En la 2.0.0 propuesta, el único acceso a contactos ajenos es `POST /api/v1/identity/contacts/lookup`, con permiso de servicio, consentimiento, límite de 100 y minimización.
+- **SC-013**: Los cinco clientes intergrupales están registrados con el tipo, flujo, método de autenticación, URI y refresh correctos; `cli_mock_spa` queda separado como fixture interno y no se usa como cliente web intergrupal.
+- **SC-014**: Cada access token contiene una sola audiencia y un solo scope de recurso; un token de una audiencia es rechazado por las demás APIs y no se emiten permisos de otra audiencia.
+- **SC-015**: `permissions` no se deduce de roles ni de `RolePermission`; contiene solo concesiones explícitas. `g3-service` y `g4-service` reciben exactamente los permisos de G1.md.
+- **SC-016**: Los tres endpoints intergrupales devuelven los esquemas, límites, códigos de error, auditoría y minimización documentados, incluidos `USER_NOT_FOUND` y `DELEGATION_NOT_FOUND`.
+- **SC-017**: Un token de servicio no requiere `sid` ni se acepta en endpoints de usuario; un token de usuario no se acepta en contratos de servicio. Las validaciones de sesión existentes no se debilitan.
+- **SC-018**: La 1.0.0 permanece en `openapi.v1.yaml`; la 2.0.0 propuesta está en `openapi.v2.yaml`, valida con Redocly y sus cambios incompatibles están documentados y evaluados con `oasdiff`. El runtime no se declara conforme a la 2.0.0 hasta completar T073–T093.
 
 ### 6.2 Métodos de validación
 
@@ -580,8 +708,11 @@ Los detalles de versión, compatibilidad y limitaciones están en `docs/g1/diagn
 - Prueba de sustitución del mock por una configuración de emisor distinta.
 - Prueba de audiencia: un access token con `aud=identity-api` se acepta en G1 y se rechaza en una configuración de consumidor que no declare esa audiencia; el ID token se valida con `aud=client_id`.
 - Comprobación de que `/connect/introspect` no está publicado en v1 ni en el mock.
-- Comprobación de que no existe endpoint de contacto de terceros y de que `/connect/userinfo` solo devuelve los datos del usuario autenticado.
+- Comprobación de que en la 1.0.0 no existe endpoint de contacto de terceros y de que `/connect/userinfo` solo devuelve los datos del usuario autenticado; en la 2.0.0 se prueba el endpoint de contactos consentidos con permiso de servicio.
 - Medición separada de la revocación de sesión/refresh y de la expiración del access token por TTL.
+- Validación del contrato 2.0.0 con Redocly y comparación `oasdiff` contra la 1.0.0, con nota de migración para los cambios semánticos no detectables.
+- Pruebas de los tres endpoints intergrupales con tokens de servicio y de usuario del mock, incluyendo permisos, audiencias, límites, minimización y errores.
+- Prueba de que los roles no rellenan `permissions` y de que un permiso de otra audiencia no se emite.
 
 ## 7. Supuestos
 
@@ -603,8 +734,8 @@ Las decisiones se registran también en `docs/decisions/pending-decisions.md`. L
 
 | ID | Decisión | Por qué importa | Recomendación | Bloquea |
 | --- | --- | --- | --- | --- |
-| D-001 | BFF con cookies o SPA pública con tokens | Cambia el transporte, CSRF, CORS y el almacenamiento de tokens | BFF con cookies `HttpOnly` para el cliente web; el contrato admite ambos | Fase B |
-| D-002 | Catálogo provisional v1 de roles y matriz de permisos | Define los códigos, la autorización real y los fixtures | Aprobado para fase A: catálogo de 10 roles, incluidos `sponsor` y `supporter`, matriz deny-by-default; pendiente de validación del equipo | Ratificación en fase B |
+| D-001 | BFF con cookies o SPA pública con tokens | Cambia el transporte, CSRF, CORS y el almacenamiento de tokens | G1.md v1.1 fija clientes web públicos con PKCE y sin refresh; la 2.0.0 conserva cookie para endpoints de usuario. El transporte BFF/SPA definitivo sigue abierto | Fase B (transporte definitivo) |
+| D-002 | Catálogo de roles y matriz de permisos | Define los códigos, la autorización real y los fixtures | G1.md v1.1: roles y permisos independientes; `RolePermission` no rellena el claim intergrupal; permisos de servicio explícitos; permisos internos de usuario en D-018 | Ratificación en fase B |
 | D-003 | Ámbitos de rol y propiedad de los ámbitos | G2 posee equipos; G1 no debe duplicar reglas de G2 | Resuelta (2026-11-24, respuesta A): G1 emite roles y permisos; cada módulo resuelve su ámbito con `userId` y sus propios datos; catálogo versionado y ampliable | Fase C (verificación con G2) |
 | D-004 | Duración de tokens, refresco, rotación y ventana de revocación | Afecta a seguridad, UX y propagación de revocación | Valores de desarrollo/pruebas aprobados: código 5 min, access 5 min, id 5 min, refresh rotativo 8 h, inactividad 30 min, absoluta 12 h, skew 2 min; producción pendiente de ratificar | Fase B (valores de producción) |
 | D-005 | Revocación por JWT corto, introspección o denylist | Un JWT es válido hasta expirar aunque se revoque la sesión | Sin introspección en v1; JWT corto + revocación de sesión/refresh; la revocación inmediata de access tokens sigue abierta para producción | Producción |
@@ -618,17 +749,23 @@ Las decisiones se registran también en `docs/decisions/pending-decisions.md`. L
 | D-013 | Eliminación y anonimización de cuentas | RGPD y auditoría | Definir tombstone, anonimización y conservación mínima | Fase B |
 | D-014 | Política de deprecación de versiones | Los módulos necesitan tiempo de migración | Ventana mínima de un semestre o la duración del curso | Fase B |
 | D-015 | Multi-club o multi-tenancy | Cambia el modelo de identidad y los ámbitos | Fuera de alcance inicial; no diseñar para múltiples clubes sin requisito | Futuro |
-| D-016 | Audiencias definitivas por API | Un token para `identity-api` no debe aceptarse por defecto en G2/G3/G4 | Decidir la matriz de audiencias antes de la integración; validar `aud` en cada API | Fase B e integración G2/G3/G4 |
-| D-017 | Fuente de los datos de contacto para comunicaciones de G4 | G4 necesita correo o teléfono, pero G1 no debe convertirse en directorio | Resuelta (2026-11-24): G1 solo expone el contacto propio vía `/me` y userinfo; G4 obtiene los contactos de G3 | Fase C (contrato G3-G4) |
+| D-016 | Audiencias definitivas por API | Un token para `identity-api` no debe aceptarse por defecto en G2/G3/G4 | Resuelta por G1.md v1.1: `identity-api`, `deportiva-api`, `socios-api`, `g4-api`; una por token; validar `aud` en cada API | Implementación T073–T093 |
+| D-017 | Fuente de los datos de contacto para comunicaciones de G4 | G4 necesita correo o teléfono, pero G1 no debe convertirse en directorio | Sustituida por G1.md v1.1: `POST /contacts/lookup` con permiso de servicio, consentimiento y minimización; G4 no conserva copias | Implementación T073–T093 |
+| D-018 | Modelo de permisos internos de usuario | G1.md separa roles y permisos; falta el modelo explícito | `UserPermissionAssignment` o equivalente, separado de `RolePermission`, auditado y deny-by-default | DEV2/DEV3/DEV4 |
+| D-019 | Token `identity-api` para delegación desde backends de módulo | El backend recibe un token de su audiencia, no de `identity-api` | Acordar segundo flujo interactivo o intercambio; no relajar `aud` | G1/G2/G3 |
+| D-020 | Propiedad de contactos, tutor-menor, licencias, seguros y expediente federativo | G1.md amplía el alcance; la constitución atribuye parte a G2 | Confirmar reparto y, si contradice un MUST, enmendar la constitución antes de implementar | Responsable del proyecto/G1/G2 |
+| D-021 | Modelo y ciclo de vida del consentimiento de contactos | El endpoint solo devuelve canales consentidos; falta cómo se registra y revoca | Consentimiento por canal y propósito, con fecha, revocación, auditoría y regla para menores | DEV3/DEV4 |
+| D-022 | Revocación de permisos internos de usuario | Un JWT ya emitido conserva claims hasta `exp`; no se debe prometer revocación inmediata | Nuevas emisiones y `/me` reflejan asignaciones vigentes; JWT anterior hasta `exp`; sesiones de G1 intactas; sin introspección ni mecanismo distribuido | G1/DEV2/DEV4 |
 
-D-002, D-003, D-004, D-005 y D-017 quedan cerradas para la fase A en el alcance indicado. D-009 tiene ratificada solo la excepción académica de ADR-0002; su persistencia definitiva sigue abierta. D-001 y D-016 siguen abiertas y no bloquean el plan de la fase A; D-004 y D-005 mantienen abiertos sus valores y mecanismos de producción, la verificación de D-003 con G2 corresponde a la fase C y D-017 depende del contrato de contacto de G3.
+D-002, D-003, D-004, D-005 y D-017 quedaron cerradas para la fase A en el alcance indicado. G1.md v1.1 (2026-12-02) cierra D-016 con la matriz de audiencias y sustituye D-017 por el endpoint de contactos consentidos; también actualiza D-002 (roles sin permisos implícitos) y D-001 (clientes web públicos PKCE, sin cerrar el transporte BFF/SPA definitivo). D-009 mantiene solo la excepción académica de ADR-0002; su persistencia definitiva sigue abierta. D-004 y D-005 mantienen abiertos sus valores y mecanismos de producción; la verificación de D-003 con G2 corresponde a la fase C. D-018 a D-022 son nuevas decisiones derivadas del acuerdo y no se resuelven por implementación. D-018 está acordada por DEV1/DEV3/DEV4 y pendiente de confirmación final de DEV2.
 
 ## 9. Dependencias y riesgos
 
 ### 9.1 Dependencias
 
 - Aprobación de esta especificación. ADR-0002 quedó ratificado por equipo G1 el 2026-11-25 para el alcance académico, por lo que no bloquea la implementación del mock de fase A. ADR-0001 bloquea la arquitectura de la fase B, pero no impide el mock de fase A con OpenIddict como motor temporal.
-- Ratificación de D-001, D-004 (valores de producción), D-005 (revocación de access tokens) y D-016 (audiencias) antes de la fase B; D-002 y D-003 quedan aprobadas para la fase A, con la verificación de ámbitos de D-003 en la fase C.
+- Ratificación de D-001 (transporte definitivo), D-004 (valores de producción) y D-005 (revocación de access tokens) antes de la fase B; D-002 y D-003 quedan aprobadas para la fase A, con la verificación de ámbitos de D-003 en la fase C.
+- Implementación de la 2.0.0 propuesta (T073–T093) y cierre de D-018 (permisos internos), D-019 (token de delegación), D-020 (propiedad de datos ampliada) y D-021 (consentimiento de contactos) antes de declarar la integración completa.
 - Disponibilidad de .NET SDK 10.0.404 y de los paquetes verificados.
 - Coordinación con G2, G3 y G4 para la validación del catálogo provisional y la matriz de audiencias.
 - Coordinación con G3 para el contrato de datos de contacto que consume G4 (D-017).
@@ -650,6 +787,10 @@ D-002, D-003, D-004, D-005 y D-017 quedan cerradas para la fase A en el alcance 
 | El mock se expone por error | Bypass de autorización | Deshabilitado fuera de desarrollo, comprobación de entorno y escaneo de configuración |
 | La UI de Swagger se publica en producción | Divulgación de superficie de API | Deshabilitada por defecto y revisión de configuración |
 | El equipo no ratifica las decisiones | Bloqueo de la fase B | Registro de decisiones con responsable y fecha objetivo |
+| Un módulo acepta un token de otra audiencia | Acceso cruzado no autorizado | Validación obligatoria de `aud`, una audiencia por token y pruebas de rechazo |
+| Un rol o `RolePermission` rellena `permissions` | Elevación de privilegios | Claim construido solo con concesiones explícitas; prueba de regresión |
+| El endpoint de contactos filtra canales no consentidos | Incumplimiento RGPD y daño a menores | Consentimiento por canal/propósito, minimización, auditoría y pruebas negativas |
+| La 2.0.0 se declara implementada sin estarlo | Falsa confianza en la integración | `x-runtime-status`, nota de migración y tareas T073–T093 sin marcar como completadas |
 
 ## 10. Fuera de alcance
 
@@ -662,6 +803,8 @@ D-002, D-003, D-004, D-005 y D-017 quedan cerradas para la fase A en el alcance 
 - Modificación de la constitución o de las restricciones técnicas.
 - Uso de proveedores de identidad externos.
 - Implementación manual de criptografía o de un servidor OAuth casero.
+- Implementación de licencias, seguros, expediente federativo oficial o relación tutor-menor más allá de los tres endpoints acordados; su propiedad y modelo se documentan en D-020.
+- Implementación de la 2.0.0 propuesta en runtime: esta entrega actualiza especificación y contrato; el código se reparte en T073–T093.
 
 ## 11. Trazabilidad
 
@@ -676,8 +819,11 @@ D-002, D-003, D-004, D-005 y D-017 quedan cerradas para la fase A en el alcance 
 | FR-038 a FR-045 | US3, US4 | Pruebas de errores, CORS, rate limit y auditoría |
 | FR-046 a FR-052 | US6 | CI, Playwright y revisión de documentación |
 | FR-053 a FR-058 | US2, US3, US5 | Pruebas de audiencia, ausencia de introspección, refresco, catálogo provisional y ausencia de contacto de terceros |
-| NFR-001 a NFR-010 | Todos | Medición, revisión y CI |
-| SC-001 a SC-012 | Todos | Criterios de aceptación medibles |
+| FR-059 a FR-065 | US7 | Registro de clientes, audiencias, scopes, permisos explícitos y pruebas de rechazo cruzado |
+| FR-066 a FR-071 | US7 | Pruebas de los tres endpoints intergrupales, límites, auditoría, minimización y tipos de token |
+| FR-072 a FR-075 | US7 | Redocly, `oasdiff`, nota de migración y contraste de alcance con la constitución |
+| NFR-001 a NFR-012 | Todos | Medición, revisión, CI y secretos de servicio |
+| SC-001 a SC-018 | Todos | Criterios de aceptación medibles |
 
 ## 12. Glosario
 
@@ -700,6 +846,14 @@ D-002, D-003, D-004, D-005 y D-017 quedan cerradas para la fase A en el alcance 
 - **SPA**: aplicación de página única en React + TypeScript.
 - **Token de acceso**: credencial de corta duración para llamar a una API.
 - **Token de identidad**: JWT OIDC con claims de identidad para el cliente.
+- **Cliente público**: cliente OAuth sin secreto que usa Authorization Code + PKCE S256; los tres frontends intergrupales son públicos.
+- **Cliente confidencial**: cliente OAuth con secreto externo; `g3-service` y `g4-service` usan Client Credentials y nunca se ejecutan en navegador.
+- **Client Credentials**: grant OAuth para que un servicio obtenga un token de servicio en su propio nombre, sin persona ni `sid`.
+- **Audiencia**: valor `aud` que identifica la API destinataria; en la 2.0.0 cada access token tiene una sola.
+- **Permiso explícito**: concesión concreta a un cliente o usuario, no deducida de un rol.
+- **Delegación tutor-menor**: relación que permite al tutor consultar determinados módulos de un menor; el actor se obtiene del `sub`, no del cliente.
+- **Consentimiento de contacto**: autorización de una persona para recibir comunicaciones por un canal y propósito concretos.
+- **`cli_mock_spa`**: fixture interno del mock, separado de los cinco clientes intergrupales.
 
 ## 13. Clarificaciones (2026-11-22 y 2026-11-24)
 
@@ -711,3 +865,4 @@ D-002, D-003, D-004, D-005 y D-017 quedan cerradas para la fase A en el alcance 
 | 4 | Vigencias y revocación (D-004) | Opción A de la clarificación (valores configurables). Código 5 min, access token 5 min, ID token 5 min, refresh rotativo 8 h, inactividad 30 min, duración absoluta 12 h, tolerancia de reloj 2 min. La revocación de sesión/refresh se prueba por separado de la caducidad del access token; no se promete revocación de JWT en 30 segundos. |
 | 5 | Modelo de autorización y ámbitos (D-003) | Opción A de la clarificación (2026-11-24). `/me` devuelve `roles` y `permissions`; G1 publica códigos estables y cada módulo resuelve sus ámbitos (equipo, categoría, colectivo) con el `userId` y sus propios datos. G1 no interpreta ámbitos de negocio. El catálogo está versionado y se amplía sin romper a los consumidores. |
 | 6 | Contacto para G4 (D-017) | Opción C de la clarificación (2026-11-24). Solo autoservicio vía userinfo: G1 no expone datos de contacto de terceros y `/connect/userinfo` solo devuelve los datos del usuario autenticado. G4 obtiene los contactos de G3, que los gestiona en la ficha de socio. Cualquier ampliación futura exige permiso, auditoría y consentimiento de tutor para menores. |
+| 7 | Acuerdo de integración G1.md v1.1 (2026-12-02) | Sustituye la restricción de contacto de D-017 por `POST /api/v1/identity/contacts/lookup` con permiso de servicio, consentimiento y minimización. Cierra D-016 con la matriz de audiencias. Separa roles y permisos: los roles no conceden permisos y `RolePermission` no rellena el claim intergrupal. Mantiene `cli_mock_spa` como fixture interno. La 2.0.0 del documento OpenAPI no cambia las rutas `/api/v1/identity`. |
