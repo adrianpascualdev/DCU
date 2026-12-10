@@ -4,32 +4,59 @@ using G1.Identity.Mock.Abstractions;
 using G1.Identity.Mock.Exceptions;
 using G1.Identity.Mock.Persistence;
 using G1.Identity.Mock.Persistence.Entities;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace G1.Identity.Mock.Endpoints
 {
     /// <summary>
-    /// Publica los endpoints de identidad del usuario autenticado y de consulta mínima
-    /// de resúmenes de terceros conforme al contrato OpenAPI v1 (T036 y T037).
+    /// Publica los endpoints de identidad del usuario autenticado, consulta mínima de resúmenes
+    /// de terceros y contratos intergrupales v2.0.0 (T036, T037 y T086).
     /// </summary>
     public static class IdentityEndpoints
     {
         private const string MePath = @"/api/v1/identity/me";
         private const string UserSummaryPath = @"/api/v1/identity/users/{userId}/summary";
         private const string UserLookupPath = @"/api/v1/identity/users/lookup";
+        private const string UserVerificationPath = @"/api/v1/identity/users/{userId}/verification";
+        private const string MeDelegationPath = @"/api/v1/identity/me/delegations/{subjectUserId}";
+        private const string ContactsLookupPath = @"/api/v1/identity/contacts/lookup";
         private const string GetCurrentIdentityOperationName = @"getCurrentIdentity";
         private const string GetUserSummaryOperationName = @"getUserSummary";
         private const string LookupUsersOperationName = @"lookupUsers";
+        private const string VerifyUserOperationName = @"verifyUser";
+        private const string GetDelegationOperationName = @"getDelegation";
+        private const string LookupContactsOperationName = @"lookupContacts";
         private const string IdentityTag = @"Identity";
+        private const string IntegrationTag = @"Integration";
+        private const string IdentityAudience = @"identity-api";
+        private const string IdentityScope = @"identity.api";
+        private const string G3ServiceClient = @"g3-service";
+        private const string G4ServiceClient = @"g4-service";
+        private const string ClubNotificationPurpose = @"club-notification";
+        private const string EmailChannelType = @"email";
+        private const string PhoneChannelType = @"phone";
+        private const string ActiveDelegationStatus = @"active";
+        private const string DeportivaModule = @"deportiva";
+        private const string SociosModule = @"socios";
         private const string UserIdPrefix = @"usr_";
         private const string SessionIdPrefix = @"ses_";
+        private const string AuditEventIdPrefix = @"evt_";
+        private const string UnknownActorId = @"unknown";
+        private const string InvalidTargetId = @"invalid";
+        private const string BearerInvalidTokenChallenge = @"Bearer error=""invalid_token""";
+        private const string InvalidRequestErrorCode = @"INVALID_REQUEST";
+        private const string UserNotFoundErrorCode = @"USER_NOT_FOUND";
+        private const string DelegationNotFoundErrorCode = @"DELEGATION_NOT_FOUND";
+        private const string InvalidRequestErrorType = @"https://identity.example.test/errors/invalid-request";
+        private const string DelegationNotFoundErrorType = @"https://identity.example.test/errors/delegation-not-found";
         private const int MinimumLookupBatchSize = 1;
         private const int MaximumLookupBatchSize = 100;
+        private const int MaximumIdentifierLength = 128;
 
         /// <summary>
-        /// Registra las rutas <c>GET /api/v1/identity/me</c>,
-        /// <c>GET /api/v1/identity/users/{userId}/summary</c> y
-        /// <c>POST /api/v1/identity/users/lookup</c> en el enrutador de la aplicación.
+        /// Registra las rutas de identidad y los contratos intergrupales de <c>openapi.v2.yaml</c>
+        /// en el enrutador de la aplicación.
         /// </summary>
         /// <param name="endpoints">Constructor de rutas de la aplicación.</param>
         /// <returns>El mismo constructor de rutas para encadenamiento fluido.</returns>
@@ -78,6 +105,54 @@ namespace G1.Identity.Mock.Endpoints
                 .WithDescription(
                     @"Resuelve hasta 100 identificadores por petición, deduplica y separa users y missing.")
                 .Produces<UserLookupResponse>(StatusCodes.Status200OK, Constants.ContentTypes.Json)
+                .ProducesProblem(StatusCodes.Status400BadRequest, Constants.ContentTypes.ProblemJson)
+                .ProducesValidationProblem(StatusCodes.Status400BadRequest, Constants.ContentTypes.ProblemJson)
+                .ProducesProblem(StatusCodes.Status401Unauthorized, Constants.ContentTypes.ProblemJson)
+                .ProducesProblem(StatusCodes.Status403Forbidden, Constants.ContentTypes.ProblemJson)
+                .ProducesProblem(StatusCodes.Status429TooManyRequests, Constants.ContentTypes.ProblemJson);
+
+            // T086 (FR-066): verificación intergrupal de existencia y estado para G3.
+            endpoints.MapGet(UserVerificationPath, VerifyUserAsync)
+                .RequireAuthorization(Constants.Permissions.UserVerify)
+                .RequireRateLimiting(Constants.Policies.Summary)
+                .WithName(VerifyUserOperationName)
+                .WithTags(IntegrationTag)
+                .WithSummary(@"Verificar una identidad (G3)")
+                .WithDescription(
+                    @"Indica si la identidad existe y está activa, sin perfil ni contacto. Requiere un token de servicio con audiencia identity-api, scope identity.api y permiso identity.users.verify.")
+                .Produces<IdentityVerificationResponse>(StatusCodes.Status200OK, Constants.ContentTypes.Json)
+                .ProducesProblem(StatusCodes.Status400BadRequest, Constants.ContentTypes.ProblemJson)
+                .ProducesProblem(StatusCodes.Status401Unauthorized, Constants.ContentTypes.ProblemJson)
+                .ProducesProblem(StatusCodes.Status403Forbidden, Constants.ContentTypes.ProblemJson)
+                .ProducesProblem(StatusCodes.Status404NotFound, Constants.ContentTypes.ProblemJson)
+                .ProducesProblem(StatusCodes.Status429TooManyRequests, Constants.ContentTypes.ProblemJson);
+
+            // T086 (FR-067): delegación activa del tutor autenticado para G2 y G3.
+            endpoints.MapGet(MeDelegationPath, GetDelegationAsync)
+                .RequireAuthorization()
+                .RequireRateLimiting(Constants.Policies.Summary)
+                .WithName(GetDelegationOperationName)
+                .WithTags(IntegrationTag)
+                .WithSummary(@"Delegación del tutor autenticado (G2, G3)")
+                .WithDescription(
+                    @"Devuelve la delegación activa del tutor autenticado sobre subjectUserId obteniendo el actor exclusivamente desde sub.")
+                .Produces<DelegationResponse>(StatusCodes.Status200OK, Constants.ContentTypes.Json)
+                .ProducesProblem(StatusCodes.Status400BadRequest, Constants.ContentTypes.ProblemJson)
+                .ProducesProblem(StatusCodes.Status401Unauthorized, Constants.ContentTypes.ProblemJson)
+                .ProducesProblem(StatusCodes.Status403Forbidden, Constants.ContentTypes.ProblemJson)
+                .ProducesProblem(StatusCodes.Status404NotFound, Constants.ContentTypes.ProblemJson)
+                .ProducesProblem(StatusCodes.Status429TooManyRequests, Constants.ContentTypes.ProblemJson);
+
+            // T086 (FR-068 y FR-071): contactos verificados y consentidos para G4.
+            endpoints.MapPost(ContactsLookupPath, LookupContactsAsync)
+                .RequireAuthorization(Constants.Permissions.ContactsRead)
+                .RequireRateLimiting(Constants.Policies.Summary)
+                .WithName(LookupContactsOperationName)
+                .WithTags(IntegrationTag)
+                .WithSummary(@"Contactos verificados y consentidos (G4)")
+                .WithDescription(
+                    @"Requiere token de servicio con audiencia identity-api, scope identity.api y permiso identity.contacts.read. Devuelve solo canales verificados y consentidos para club-notification.")
+                .Produces<ContactsLookupResponse>(StatusCodes.Status200OK, Constants.ContentTypes.Json)
                 .ProducesProblem(StatusCodes.Status400BadRequest, Constants.ContentTypes.ProblemJson)
                 .ProducesValidationProblem(StatusCodes.Status400BadRequest, Constants.ContentTypes.ProblemJson)
                 .ProducesProblem(StatusCodes.Status401Unauthorized, Constants.ContentTypes.ProblemJson)
@@ -267,18 +342,461 @@ namespace G1.Identity.Mock.Endpoints
             return TypedResults.Ok(response);
         }
 
-        private static void ApplyIdentityResponseHeaders(HttpContext httpContext)
+        private static async Task<IResult> VerifyUserAsync(
+            HttpContext httpContext,
+            string userId,
+            G1IdentityDbContext dbContext,
+            CancellationToken cancellationToken)
+        {
+            var correlationId = ApplyIdentityResponseHeaders(httpContext);
+            var actorId = GetServiceActorId(httpContext.User);
+
+            if (!IsValidUserId(userId))
+            {
+                await RecordVerificationAuditAsync(
+                    httpContext,
+                    dbContext,
+                    actorId,
+                    userId,
+                    @"invalid",
+                    AuditEventResult.Denied,
+                    correlationId,
+                    cancellationToken);
+
+                return await WriteIntegrationProblemAsync(
+                    httpContext,
+                    StatusCodes.Status400BadRequest,
+                    InvalidRequestErrorType,
+                    @"Petición inválida",
+                    @"El identificador de usuario no tiene un formato válido.",
+                    InvalidRequestErrorCode,
+                    correlationId,
+                    includeWwwAuthenticate: false,
+                    cancellationToken);
+            }
+
+            var persona = await dbContext.MockPersonas
+                .AsNoTracking()
+                .FirstOrDefaultAsync(candidate => candidate.UserId == userId, cancellationToken);
+
+            if (persona is null)
+            {
+                await RecordVerificationAuditAsync(
+                    httpContext,
+                    dbContext,
+                    actorId,
+                    userId,
+                    @"not_found",
+                    AuditEventResult.Denied,
+                    correlationId,
+                    cancellationToken);
+
+                return await WriteIntegrationProblemAsync(
+                    httpContext,
+                    StatusCodes.Status404NotFound,
+                    Constants.ErrorTypes.UserNotFound,
+                    @"Identidad no encontrada",
+                    @"La identidad no existe.",
+                    UserNotFoundErrorCode,
+                    correlationId,
+                    includeWwwAuthenticate: false,
+                    cancellationToken);
+            }
+
+            var status = persona.GetVerificationStatus();
+            await RecordVerificationAuditAsync(
+                httpContext,
+                dbContext,
+                actorId,
+                persona.UserId,
+                status,
+                AuditEventResult.Success,
+                correlationId,
+                cancellationToken);
+
+            var response = new IdentityVerificationResponse
+            {
+                UserId = persona.UserId,
+                Status = status,
+            };
+
+            return TypedResults.Ok(response);
+        }
+
+        private static async Task<IResult> GetDelegationAsync(
+            HttpContext httpContext,
+            string subjectUserId,
+            G1IdentityDbContext dbContext,
+            CancellationToken cancellationToken)
+        {
+            var correlationId = ApplyIdentityResponseHeaders(httpContext);
+
+            if (IsServicePrincipal(httpContext.User))
+            {
+                await RecordAccessDeniedAuditAsync(
+                    httpContext,
+                    dbContext,
+                    GetServiceActorId(httpContext.User),
+                    MeDelegationPath,
+                    correlationId,
+                    cancellationToken);
+
+                return await WriteIntegrationProblemAsync(
+                    httpContext,
+                    StatusCodes.Status403Forbidden,
+                    Constants.ErrorTypes.IntegrationForbidden,
+                    @"Permiso insuficiente",
+                    @"El token no concede el permiso necesario.",
+                    Constants.ErrorCodes.IntegrationForbidden,
+                    correlationId,
+                    includeWwwAuthenticate: false,
+                    cancellationToken);
+            }
+
+            if (!HasValidIntegrationUserAudience(httpContext.User))
+            {
+                return await WriteIntegrationProblemAsync(
+                    httpContext,
+                    StatusCodes.Status401Unauthorized,
+                    Constants.ErrorTypes.IntegrationUnauthenticated,
+                    @"No autenticado",
+                    @"Falta el token o no es válido para este recurso.",
+                    Constants.ErrorCodes.IntegrationUnauthenticated,
+                    correlationId,
+                    includeWwwAuthenticate: true,
+                    cancellationToken);
+            }
+
+            if (!HasValidIntegrationUserScope(httpContext.User))
+            {
+                return await WriteIntegrationProblemAsync(
+                    httpContext,
+                    StatusCodes.Status403Forbidden,
+                    Constants.ErrorTypes.IntegrationForbidden,
+                    @"Permiso insuficiente",
+                    @"El token no concede el permiso necesario.",
+                    Constants.ErrorCodes.IntegrationForbidden,
+                    correlationId,
+                    includeWwwAuthenticate: false,
+                    cancellationToken);
+            }
+
+            // Reutiliza la validación de sesión activa y obtiene el actor exclusivamente desde sub.
+            var caller = await ValidateActiveCallerSessionAsync(httpContext, dbContext, cancellationToken);
+            if (caller is null)
+            {
+                return await WriteIntegrationProblemAsync(
+                    httpContext,
+                    StatusCodes.Status401Unauthorized,
+                    Constants.ErrorTypes.IntegrationUnauthenticated,
+                    @"No autenticado",
+                    @"Falta el token o no es válido para este recurso.",
+                    Constants.ErrorCodes.IntegrationUnauthenticated,
+                    correlationId,
+                    includeWwwAuthenticate: true,
+                    cancellationToken);
+            }
+
+            var guardianUserId = caller.Persona.UserId;
+            if (!IsValidUserId(subjectUserId))
+            {
+                await RecordDelegationAuditAsync(
+                    httpContext,
+                    dbContext,
+                    guardianUserId,
+                    subjectUserId,
+                    @"invalid",
+                    AuditEventResult.Denied,
+                    correlationId,
+                    cancellationToken);
+
+                return await WriteIntegrationProblemAsync(
+                    httpContext,
+                    StatusCodes.Status400BadRequest,
+                    InvalidRequestErrorType,
+                    @"Petición inválida",
+                    @"El identificador del menor no tiene un formato válido.",
+                    InvalidRequestErrorCode,
+                    correlationId,
+                    includeWwwAuthenticate: false,
+                    cancellationToken);
+            }
+
+            var timeProvider = httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var nowUtc = timeProvider.GetUtcNow();
+
+            var candidateDelegations = await dbContext.GuardianDelegations
+                .AsNoTracking()
+                .Where(delegation => delegation.GuardianUserId == guardianUserId
+                    && delegation.SubjectUserId == subjectUserId
+                    && delegation.RevokedAtUtc == null)
+                .ToListAsync(cancellationToken);
+
+            var activeDelegation = candidateDelegations.FirstOrDefault(delegation => delegation.IsActive(nowUtc));
+            var allowedModules = activeDelegation is null
+                ? Array.Empty<string>()
+                : activeDelegation.Modules
+                    .Where(IsSupportedDelegationModule)
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(module => module, StringComparer.Ordinal)
+                    .ToArray();
+
+            if (activeDelegation is null || allowedModules.Length == 0)
+            {
+                await RecordDelegationAuditAsync(
+                    httpContext,
+                    dbContext,
+                    guardianUserId,
+                    subjectUserId,
+                    @"not_found",
+                    AuditEventResult.Denied,
+                    correlationId,
+                    cancellationToken);
+
+                return await WriteIntegrationProblemAsync(
+                    httpContext,
+                    StatusCodes.Status404NotFound,
+                    DelegationNotFoundErrorType,
+                    @"Delegación no encontrada",
+                    @"No hay una delegación activa sobre esa persona.",
+                    DelegationNotFoundErrorCode,
+                    correlationId,
+                    includeWwwAuthenticate: false,
+                    cancellationToken);
+            }
+
+            await RecordDelegationAuditAsync(
+                httpContext,
+                dbContext,
+                guardianUserId,
+                activeDelegation.SubjectUserId,
+                @"active",
+                AuditEventResult.Success,
+                correlationId,
+                cancellationToken);
+
+            var response = new DelegationResponse
+            {
+                SubjectUserId = activeDelegation.SubjectUserId,
+                Status = ActiveDelegationStatus,
+                Modules = allowedModules,
+            };
+
+            return TypedResults.Ok(response);
+        }
+
+        private static async Task<IResult> LookupContactsAsync(
+            HttpContext httpContext,
+            G1IdentityDbContext dbContext,
+            CancellationToken cancellationToken)
+        {
+            var correlationId = ApplyIdentityResponseHeaders(httpContext);
+            var actorId = GetServiceActorId(httpContext.User);
+
+            ContactsLookupRequest? request;
+            try
+            {
+                if (!httpContext.Request.HasJsonContentType())
+                {
+                    await RecordContactsLookupAuditAsync(
+                        httpContext,
+                        dbContext,
+                        actorId,
+                        requestedCount: 0,
+                        @"invalid",
+                        AuditEventResult.Denied,
+                        correlationId,
+                        cancellationToken);
+
+                    return await WriteIntegrationProblemAsync(
+                        httpContext,
+                        StatusCodes.Status400BadRequest,
+                        InvalidRequestErrorType,
+                        @"Petición inválida",
+                        @"Indica el propósito club-notification y entre 1 y 100 identificadores en userIds.",
+                        InvalidRequestErrorCode,
+                        correlationId,
+                        includeWwwAuthenticate: false,
+                        cancellationToken);
+                }
+
+                request = await httpContext.Request.ReadFromJsonAsync<ContactsLookupRequest>(cancellationToken);
+            }
+            catch (Exception exception) when (exception is JsonException or NotSupportedException or InvalidOperationException)
+            {
+                await RecordContactsLookupAuditAsync(
+                    httpContext,
+                    dbContext,
+                    actorId,
+                    requestedCount: 0,
+                    @"invalid",
+                    AuditEventResult.Denied,
+                    correlationId,
+                    cancellationToken);
+
+                return await WriteIntegrationProblemAsync(
+                    httpContext,
+                    StatusCodes.Status400BadRequest,
+                    InvalidRequestErrorType,
+                    @"Petición inválida",
+                    @"Indica el propósito club-notification y entre 1 y 100 identificadores en userIds.",
+                    InvalidRequestErrorCode,
+                    correlationId,
+                    includeWwwAuthenticate: false,
+                    cancellationToken);
+            }
+
+            var requestedCount = request?.UserIds?.Count ?? 0;
+            if (request is null
+                || !String.Equals(request.Purpose, ClubNotificationPurpose, StringComparison.Ordinal)
+                || request.UserIds is null
+                || request.UserIds.Count < MinimumLookupBatchSize
+                || request.UserIds.Count > MaximumLookupBatchSize)
+            {
+                await RecordContactsLookupAuditAsync(
+                    httpContext,
+                    dbContext,
+                    actorId,
+                    requestedCount,
+                    @"invalid",
+                    AuditEventResult.Denied,
+                    correlationId,
+                    cancellationToken);
+
+                return await WriteIntegrationProblemAsync(
+                    httpContext,
+                    StatusCodes.Status400BadRequest,
+                    InvalidRequestErrorType,
+                    @"Petición inválida",
+                    @"Indica el propósito club-notification y entre 1 y 100 identificadores en userIds.",
+                    InvalidRequestErrorCode,
+                    correlationId,
+                    includeWwwAuthenticate: false,
+                    cancellationToken);
+            }
+
+            var uniqueUserIds = new List<string>(request.UserIds.Count);
+            var seenUserIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var candidateId in request.UserIds)
+            {
+                if (!IsValidUserId(candidateId))
+                {
+                    await RecordContactsLookupAuditAsync(
+                        httpContext,
+                        dbContext,
+                        actorId,
+                        requestedCount,
+                        @"invalid",
+                        AuditEventResult.Denied,
+                        correlationId,
+                        cancellationToken);
+
+                    return await WriteIntegrationProblemAsync(
+                        httpContext,
+                        StatusCodes.Status400BadRequest,
+                        InvalidRequestErrorType,
+                        @"Petición inválida",
+                        @"Todos los elementos de userIds deben ser identificadores opacos con prefijo usr_.",
+                        InvalidRequestErrorCode,
+                        correlationId,
+                        includeWwwAuthenticate: false,
+                        cancellationToken);
+                }
+
+                if (seenUserIds.Add(candidateId))
+                {
+                    uniqueUserIds.Add(candidateId);
+                }
+            }
+
+            // Solo las personas activas con canales verificados y consentidos vigentes aparecen en items.
+            var activeUserIds = await dbContext.MockPersonas
+                .AsNoTracking()
+                .Where(persona => uniqueUserIds.Contains(persona.UserId) && persona.Status == PersonaStatus.Active)
+                .Select(persona => persona.UserId)
+                .ToListAsync(cancellationToken);
+
+            var authorizedChannelsByUser = new Dictionary<string, ContactChannelResponse[]>(StringComparer.Ordinal);
+            if (activeUserIds.Count > 0)
+            {
+                var candidateChannels = await dbContext.ContactChannelConsents
+                    .AsNoTracking()
+                    .Where(channel => activeUserIds.Contains(channel.UserId)
+                        && channel.Verified
+                        && channel.Purpose == ClubNotificationPurpose
+                        && channel.ConsentedAtUtc != null
+                        && channel.RevokedAtUtc == null)
+                    .ToListAsync(cancellationToken);
+
+                authorizedChannelsByUser = candidateChannels
+                    .Where(channel => channel.IsAuthorizedForPurpose(ClubNotificationPurpose)
+                        && IsSupportedContactChannelType(channel.Type)
+                        && !String.IsNullOrWhiteSpace(channel.Address)
+                        && channel.ConsentedAtUtc.HasValue)
+                    .GroupBy(channel => channel.UserId, StringComparer.Ordinal)
+                    .ToDictionary(
+                        group => group.Key,
+                        group => group
+                            .OrderBy(channel => channel.Type, StringComparer.Ordinal)
+                            .ThenBy(channel => channel.Address, StringComparer.Ordinal)
+                            .Select(channel => new ContactChannelResponse
+                            {
+                                Type = channel.Type,
+                                Address = channel.Address,
+                                Verified = true,
+                                ConsentedAt = channel.ConsentedAtUtc!.Value.ToUniversalTime(),
+                            })
+                            .ToArray(),
+                        StringComparer.Ordinal);
+            }
+
+            var items = new List<ContactEntryResponse>(authorizedChannelsByUser.Count);
+            foreach (var requestedUserId in uniqueUserIds)
+            {
+                if (authorizedChannelsByUser.TryGetValue(requestedUserId, out var channels) && channels.Length > 0)
+                {
+                    items.Add(new ContactEntryResponse
+                    {
+                        UserId = requestedUserId,
+                        Channels = channels,
+                    });
+                }
+            }
+
+            await RecordContactsLookupAuditAsync(
+                httpContext,
+                dbContext,
+                actorId,
+                uniqueUserIds.Count,
+                @"success",
+                AuditEventResult.Success,
+                correlationId,
+                cancellationToken);
+
+            var response = new ContactsLookupResponse
+            {
+                Items = items,
+            };
+
+            return TypedResults.Ok(response);
+        }
+
+        private static string ApplyIdentityResponseHeaders(HttpContext httpContext)
         {
             httpContext.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
 
-            if (String.IsNullOrWhiteSpace(httpContext.Response.Headers[Constants.Headers.CorrelationId].ToString()))
+            var existingCorrelationId = httpContext.Response.Headers[Constants.Headers.CorrelationId].ToString();
+            if (!String.IsNullOrWhiteSpace(existingCorrelationId))
             {
-                var traceId = ProblemResponseWriter.GetTraceId(httpContext);
-                var correlationId = String.IsNullOrWhiteSpace(traceId)
-                    ? Guid.NewGuid().ToString(@"N")
-                    : traceId;
-                httpContext.Response.Headers[Constants.Headers.CorrelationId] = correlationId;
+                return existingCorrelationId;
             }
+
+            var traceId = ProblemResponseWriter.GetTraceId(httpContext);
+            var correlationId = String.IsNullOrWhiteSpace(traceId)
+                ? Guid.NewGuid().ToString(@"N")
+                : traceId;
+            httpContext.Response.Headers[Constants.Headers.CorrelationId] = correlationId;
+            return correlationId;
         }
 
         private static string GetClaimedUserId(ClaimsPrincipal principal)
@@ -498,6 +1016,282 @@ namespace G1.Identity.Mock.Endpoints
             return TypedResults.Empty;
         }
 
+        private static async Task<IResult> WriteIntegrationProblemAsync(
+            HttpContext httpContext,
+            int statusCode,
+            string errorType,
+            string title,
+            string detail,
+            string errorCode,
+            string correlationId,
+            bool includeWwwAuthenticate,
+            CancellationToken cancellationToken)
+        {
+            var problem = new ProblemDetails
+            {
+                Type = errorType,
+                Title = title,
+                Status = statusCode,
+                Detail = detail,
+                Instance = httpContext.Request.Path.Value,
+            };
+
+            problem.Extensions[@"code"] = errorCode;
+            problem.Extensions[@"traceId"] = correlationId;
+
+            httpContext.Response.StatusCode = statusCode;
+            httpContext.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
+            httpContext.Response.Headers[Constants.Headers.CorrelationId] = correlationId;
+            if (includeWwwAuthenticate)
+            {
+                httpContext.Response.Headers.WWWAuthenticate = BearerInvalidTokenChallenge;
+            }
+
+            await httpContext.Response.WriteAsJsonAsync(
+                problem,
+                options: null,
+                contentType: Constants.ContentTypes.ProblemJson,
+                cancellationToken: cancellationToken);
+
+            return TypedResults.Empty;
+        }
+
+        private static bool IsServicePrincipal(ClaimsPrincipal principal)
+        {
+            var clientId = principal.FindFirst(Constants.Claims.ClientId)?.Value;
+            if (String.Equals(clientId, G3ServiceClient, StringComparison.Ordinal)
+                || String.Equals(clientId, G4ServiceClient, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            return !String.IsNullOrWhiteSpace(clientId)
+                && String.Equals(principal.FindFirst(Constants.Claims.Subject)?.Value, clientId, StringComparison.Ordinal)
+                && !principal.HasClaim(claim => claim.Type == Constants.Claims.SessionId);
+        }
+
+        private static bool HasValidIntegrationUserAudience(ClaimsPrincipal principal)
+        {
+            var audiences = principal.FindAll(Constants.Claims.Audience)
+                .SelectMany(GetClaimValues)
+                .ToArray();
+
+            if (audiences.Length == 0)
+            {
+                return true;
+            }
+
+            return audiences.Length == 1
+                && String.Equals(audiences[0], IdentityAudience, StringComparison.Ordinal);
+        }
+
+        private static bool HasValidIntegrationUserScope(ClaimsPrincipal principal)
+        {
+            var scopes = principal.FindAll(Constants.Claims.Scope)
+                .SelectMany(claim => claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                .ToArray();
+
+            if (scopes.Length == 0)
+            {
+                return true;
+            }
+
+            return scopes.Contains(IdentityScope, StringComparer.Ordinal);
+        }
+
+        private static IEnumerable<string> GetClaimValues(Claim claim)
+        {
+            if (!claim.Value.StartsWith(@"[", StringComparison.Ordinal))
+            {
+                return new[] { claim.Value };
+            }
+
+            try
+            {
+                return JsonSerializer.Deserialize<string[]>(claim.Value) ?? Array.Empty<string>();
+            }
+            catch (JsonException)
+            {
+                return Array.Empty<string>();
+            }
+        }
+
+        private static string GetServiceActorId(ClaimsPrincipal principal)
+        {
+            var clientId = principal.FindFirst(Constants.Claims.ClientId)?.Value
+                ?? principal.FindFirst(Constants.Claims.Subject)?.Value;
+
+            if (String.Equals(clientId, G3ServiceClient, StringComparison.Ordinal))
+            {
+                return G3ServiceClient;
+            }
+
+            if (String.Equals(clientId, G4ServiceClient, StringComparison.Ordinal))
+            {
+                return G4ServiceClient;
+            }
+
+            return UnknownActorId;
+        }
+
+        private static bool IsSupportedDelegationModule(string module)
+        {
+            return String.Equals(module, DeportivaModule, StringComparison.Ordinal)
+                || String.Equals(module, SociosModule, StringComparison.Ordinal);
+        }
+
+        private static bool IsSupportedContactChannelType(string channelType)
+        {
+            return String.Equals(channelType, EmailChannelType, StringComparison.Ordinal)
+                || String.Equals(channelType, PhoneChannelType, StringComparison.Ordinal);
+        }
+
+        private static string SanitizeOpaqueUserIdForAudit(string? userId)
+        {
+            if (IsValidUserId(userId) && userId!.Length <= MaximumIdentifierLength)
+            {
+                return userId;
+            }
+
+            return InvalidTargetId;
+        }
+
+        private static async Task RecordVerificationAuditAsync(
+            HttpContext httpContext,
+            G1IdentityDbContext dbContext,
+            string actorId,
+            string targetUserId,
+            string auditServiceResult,
+            AuditEventResult persistenceResult,
+            string correlationId,
+            CancellationToken cancellationToken)
+        {
+            var safeActorId = String.Equals(actorId, G3ServiceClient, StringComparison.Ordinal)
+                ? actorId
+                : UnknownActorId;
+            var safeTargetId = SanitizeOpaqueUserIdForAudit(targetUserId);
+
+            var auditService = httpContext.RequestServices.GetService<IAuditService>();
+            auditService?.RecordVerification(safeActorId, safeTargetId, auditServiceResult, correlationId);
+
+            await PersistAuditEventAsync(
+                httpContext,
+                dbContext,
+                AuditEventType.IdentityVerification,
+                safeActorId,
+                safeTargetId,
+                persistenceResult,
+                correlationId,
+                cancellationToken);
+        }
+
+        private static async Task RecordDelegationAuditAsync(
+            HttpContext httpContext,
+            G1IdentityDbContext dbContext,
+            string guardianUserId,
+            string subjectUserId,
+            string auditServiceResult,
+            AuditEventResult persistenceResult,
+            string correlationId,
+            CancellationToken cancellationToken)
+        {
+            var safeActorId = SanitizeOpaqueUserIdForAudit(guardianUserId);
+            var safeTargetId = SanitizeOpaqueUserIdForAudit(subjectUserId);
+
+            var auditService = httpContext.RequestServices.GetService<IAuditService>();
+            auditService?.RecordDelegation(safeActorId, safeTargetId, auditServiceResult, correlationId);
+
+            await PersistAuditEventAsync(
+                httpContext,
+                dbContext,
+                AuditEventType.GuardianDelegation,
+                safeActorId,
+                safeTargetId,
+                persistenceResult,
+                correlationId,
+                cancellationToken);
+        }
+
+        private static async Task RecordContactsLookupAuditAsync(
+            HttpContext httpContext,
+            G1IdentityDbContext dbContext,
+            string actorId,
+            int requestedCount,
+            string auditServiceResult,
+            AuditEventResult persistenceResult,
+            string correlationId,
+            CancellationToken cancellationToken)
+        {
+            var safeActorId = String.Equals(actorId, G4ServiceClient, StringComparison.Ordinal)
+                ? actorId
+                : UnknownActorId;
+            var clampedCount = Math.Clamp(requestedCount, 0, MaximumLookupBatchSize);
+            var batchTarget = $@"batch:{clampedCount}";
+
+            var auditService = httpContext.RequestServices.GetService<IAuditService>();
+            auditService?.RecordContactsLookup(safeActorId, clampedCount, auditServiceResult, correlationId);
+
+            await PersistAuditEventAsync(
+                httpContext,
+                dbContext,
+                AuditEventType.ContactsLookup,
+                safeActorId,
+                batchTarget,
+                persistenceResult,
+                correlationId,
+                cancellationToken);
+        }
+
+        private static async Task RecordAccessDeniedAuditAsync(
+            HttpContext httpContext,
+            G1IdentityDbContext dbContext,
+            string actorId,
+            string targetRoute,
+            string correlationId,
+            CancellationToken cancellationToken)
+        {
+            var safeActorId = String.IsNullOrWhiteSpace(actorId) ? UnknownActorId : actorId;
+
+            var auditService = httpContext.RequestServices.GetService<IAuditService>();
+            auditService?.Record(@"access_denied", safeActorId, targetRoute, @"denied", correlationId);
+
+            await PersistAuditEventAsync(
+                httpContext,
+                dbContext,
+                AuditEventType.AccessDenied,
+                safeActorId,
+                targetRoute,
+                AuditEventResult.Denied,
+                correlationId,
+                cancellationToken);
+        }
+
+        private static async Task PersistAuditEventAsync(
+            HttpContext httpContext,
+            G1IdentityDbContext dbContext,
+            AuditEventType eventType,
+            string actorId,
+            string targetId,
+            AuditEventResult result,
+            string correlationId,
+            CancellationToken cancellationToken)
+        {
+            var timeProvider = httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var auditEvent = new AuditEvent
+            {
+                EventId = $@"{AuditEventIdPrefix}{Guid.NewGuid():N}",
+                Type = eventType,
+                ActorId = actorId,
+                TargetId = targetId,
+                Result = result,
+                CorrelationId = correlationId,
+                Timestamp = timeProvider.GetUtcNow(),
+            };
+
+            dbContext.AuditEvents.Add(auditEvent);
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
         private sealed class AuthenticatedCaller
         {
             internal AuthenticatedCaller(MockPersona persona, ResolvedSession session)
@@ -580,6 +1374,52 @@ namespace G1.Identity.Mock.Endpoints
             public IReadOnlyList<UserSummaryResponse> Users { get; set; } = Array.Empty<UserSummaryResponse>();
 
             public IReadOnlyList<string> Missing { get; set; } = Array.Empty<string>();
+        }
+
+        private sealed class IdentityVerificationResponse
+        {
+            public string UserId { get; set; } = String.Empty;
+
+            public string Status { get; set; } = String.Empty;
+        }
+
+        private sealed class DelegationResponse
+        {
+            public string SubjectUserId { get; set; } = String.Empty;
+
+            public string Status { get; set; } = String.Empty;
+
+            public IReadOnlyList<string> Modules { get; set; } = Array.Empty<string>();
+        }
+
+        private sealed class ContactsLookupRequest
+        {
+            public string? Purpose { get; set; }
+
+            public IReadOnlyList<string>? UserIds { get; set; }
+        }
+
+        private sealed class ContactsLookupResponse
+        {
+            public IReadOnlyList<ContactEntryResponse> Items { get; set; } = Array.Empty<ContactEntryResponse>();
+        }
+
+        private sealed class ContactEntryResponse
+        {
+            public string UserId { get; set; } = String.Empty;
+
+            public IReadOnlyList<ContactChannelResponse> Channels { get; set; } = Array.Empty<ContactChannelResponse>();
+        }
+
+        private sealed class ContactChannelResponse
+        {
+            public string Type { get; set; } = String.Empty;
+
+            public string Address { get; set; } = String.Empty;
+
+            public bool Verified { get; set; }
+
+            public DateTimeOffset ConsentedAt { get; set; }
         }
     }
 }
