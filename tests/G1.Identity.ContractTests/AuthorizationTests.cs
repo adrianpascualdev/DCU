@@ -8,6 +8,8 @@ using G1.Identity.Mock.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using OpenIddict.Abstractions;
 
 namespace G1.Identity.ContractTests
@@ -176,6 +178,34 @@ namespace G1.Identity.ContractTests
             Assert.Equal(Constants.Headers.NoStore, problem.CacheControl);
         }
 
+        [Theory]
+        [InlineData("api/v1/identity/users/{userId}/verification")]
+        [InlineData("api/v1/identity/me/delegations/{subjectUserId}")]
+        [InlineData("api/v1/identity/contacts/lookup")]
+        public async Task IntegrationEndpointsUseTheirContractErrors(string route)
+        {
+            var missing = await ExecuteAuthorizationFailureAsync(
+                PolicyAuthorizationResult.Challenge(), route: route);
+            Assert.Equal(StatusCodes.Status401Unauthorized, missing.StatusCode);
+            Assert.Equal(Constants.ErrorCodes.IntegrationUnauthenticated, missing.Code);
+            Assert.Equal(Constants.ErrorTypes.IntegrationUnauthenticated, missing.Type);
+            Assert.Equal("No autenticado", missing.Title);
+            Assert.Equal("Falta el token o no es válido para este recurso.", missing.Detail);
+            Assert.Equal("Bearer error=\"invalid_token\"", missing.WwwAuthenticate);
+            Assert.StartsWith("application/problem+json", missing.ContentType);
+            Assert.Equal(Constants.Headers.NoStore, missing.CacheControl);
+
+            var forbidden = await ExecuteAuthorizationFailureAsync(
+                PolicyAuthorizationResult.Forbid(), route: route);
+            Assert.Equal(StatusCodes.Status403Forbidden, forbidden.StatusCode);
+            Assert.Equal(Constants.ErrorCodes.IntegrationForbidden, forbidden.Code);
+            Assert.Equal(Constants.ErrorTypes.IntegrationForbidden, forbidden.Type);
+            Assert.Equal("Permiso insuficiente", forbidden.Title);
+            Assert.Equal("El token no concede el permiso necesario.", forbidden.Detail);
+            Assert.Equal("", forbidden.WwwAuthenticate);
+            Assert.Equal(Constants.Headers.NoStore, forbidden.CacheControl);
+        }
+
         [Fact]
         public async Task ForbiddenRequestIsAuditedWithoutRequestParametersOrCredentials()
         {
@@ -243,12 +273,20 @@ namespace G1.Identity.ContractTests
             return new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
         }
 
-        private static async Task<(int StatusCode, string Code, string CacheControl)> ExecuteAuthorizationFailureAsync(
+        private static async Task<(int StatusCode, string Code, string CacheControl,
+            string Type, string Title, string Detail, string WwwAuthenticate, string ContentType)> ExecuteAuthorizationFailureAsync(
             PolicyAuthorizationResult result, bool bearer = false, bool cookie = false,
-            AuditService? auditService = null, ClaimsPrincipal? user = null)
+            AuditService? auditService = null, ClaimsPrincipal? user = null, string? route = null)
         {
             var context = new DefaultHttpContext();
             context.Request.Path = @"/api/v1/identity/catalog/roles";
+            if (route is not null)
+            {
+                context.SetEndpoint(new RouteEndpointBuilder(
+                    _ => Task.CompletedTask, RoutePatternFactory.Parse(route), 0).Build());
+                context.Request.Path = "/" + route.Replace("{userId}", "usr_1")
+                    .Replace("{subjectUserId}", "usr_2");
+            }
             if (user is not null)
             {
                 context.User = user;
@@ -278,8 +316,14 @@ namespace G1.Identity.ContractTests
             var code = document.RootElement.GetProperty(@"code").GetString()
                 ?? throw new InvalidOperationException(@"La respuesta no contiene un código de error.");
 
+            var root = document.RootElement;
             return (context.Response.StatusCode, code,
-                context.Response.Headers[Constants.Headers.CacheControl].ToString());
+                context.Response.Headers[Constants.Headers.CacheControl].ToString(),
+                root.GetProperty("type").GetString() ?? "",
+                root.GetProperty("title").GetString() ?? "",
+                root.GetProperty("detail").GetString() ?? "",
+                context.Response.Headers.WWWAuthenticate.ToString(),
+                context.Response.ContentType ?? "");
         }
     }
 }

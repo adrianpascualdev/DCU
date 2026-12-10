@@ -200,7 +200,29 @@ namespace G1.Identity.Mock.Auth
                         : Constants.ErrorCodes.SessionRequired;
 
                 context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
+                if (IsIntegrationEndpoint(context.GetEndpoint()))
+                {
+                    if (authorizeResult.Forbidden)
+                    {
+                        return ProblemResponseWriter.WriteAsync(context, StatusCodes.Status403Forbidden,
+                            Constants.ErrorCodes.IntegrationForbidden, context.RequestAborted);
+                    }
+
+                    context.Response.Headers.WWWAuthenticate = "Bearer error=\"invalid_token\"";
+                    return ProblemResponseWriter.WriteAsync(context, StatusCodes.Status401Unauthorized,
+                        Constants.ErrorCodes.IntegrationUnauthenticated, context.RequestAborted);
+                }
+
                 return ErrorMapping.WriteProblemAsync(context, errorCode, context.RequestAborted);
+            }
+
+            private static bool IsIntegrationEndpoint(Endpoint? endpoint)
+            {
+                var route = (endpoint as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/');
+                return route is not null && (
+                    route.Equals("api/v1/identity/users/{userId}/verification", StringComparison.OrdinalIgnoreCase)
+                    || route.Equals("api/v1/identity/me/delegations/{subjectUserId}", StringComparison.OrdinalIgnoreCase)
+                    || route.Equals("api/v1/identity/contacts/lookup", StringComparison.OrdinalIgnoreCase));
             }
         }
 
