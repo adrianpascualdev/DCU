@@ -16,7 +16,7 @@ using Microsoft.Extensions.Hosting;
 namespace G1.Identity.ContractTests
 {
     /// <summary>
-    /// Pruebas de contrato para los endpoints de fixtures y reset del mock de identidad (T047 y T048).
+    /// Pruebas de contrato para los endpoints de fixtures y reset del mock de identidad (T047, T048 y T087).
     /// </summary>
     public sealed class MockFixturesTests
     {
@@ -491,6 +491,144 @@ namespace G1.Identity.ContractTests
                 @"post",
                 HttpStatusCode.NotFound,
                 cancellationToken);
+        }
+
+        /// <summary>
+        /// Verifica la coherencia determinista de <c>verificationStatus</c>, <c>channels</c>
+        /// (consentidos, no consentidos y no verificados) y <c>delegations</c> en las 15 personas
+        /// sembradas y su conservación exacta tras <c>POST /api/v1/identity/mock/reset</c> (T087, SC-016).
+        /// </summary>
+        [Fact]
+        public async Task GetMockPersonasExposesDeterministicVerificationStatusChannelsAndDelegationsAcrossAllSeededFixtures()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(Constants.Environments.Testing, cancellationToken);
+
+            var initialJson = await ReadPersonasJsonAsync(host.Client, cancellationToken);
+            using var initialDoc = JsonDocument.Parse(initialJson);
+            var items = initialDoc.RootElement.GetProperty(@"items").EnumerateArray().ToList();
+            Assert.Equal(15, items.Count);
+
+            var itemsByKey = items.ToDictionary(
+                item => item.GetProperty(@"key").GetString() ?? String.Empty,
+                StringComparer.Ordinal);
+
+            // 1. Coherencia de verificationStatus frente a status en las 15 personas sembradas.
+            var activeVerificationCount = 0;
+            var inactiveVerificationCount = 0;
+            foreach (var persona in items)
+            {
+                var status = persona.GetProperty(@"status").GetString();
+                var verificationStatus = persona.GetProperty(@"verificationStatus").GetString();
+                var expectedVerificationStatus = String.Equals(status, @"active", StringComparison.Ordinal)
+                    ? @"active"
+                    : @"inactive";
+                Assert.Equal(expectedVerificationStatus, verificationStatus);
+
+                if (String.Equals(verificationStatus, @"active", StringComparison.Ordinal))
+                {
+                    activeVerificationCount++;
+                }
+                else
+                {
+                    inactiveVerificationCount++;
+                }
+            }
+
+            Assert.Equal(13, activeVerificationCount);
+            Assert.Equal(2, inactiveVerificationCount);
+            Assert.Equal(@"inactive", itemsByKey[@"user.inactive"].GetProperty(@"verificationStatus").GetString());
+            Assert.Equal(@"inactive", itemsByKey[@"user.locked"].GetProperty(@"verificationStatus").GetString());
+
+            // 2. Coherencia determinista de canales consentidos+verificados, no consentidos y no verificados.
+            var memberActiveChannels = ReadChannels(itemsByKey[@"member.active"]);
+            Assert.Equal(2, memberActiveChannels.Count);
+            AssertChannel(memberActiveChannels[0], @"email", @"member@mock.g1.com", expectedVerified: true, expectedConsented: true);
+            AssertChannel(memberActiveChannels[1], @"phone", @"+34600000201", expectedVerified: true, expectedConsented: true);
+
+            var tutorChannels = ReadChannels(itemsByKey[@"tutor.familiar"]);
+            Assert.Equal(2, tutorChannels.Count);
+            AssertChannel(tutorChannels[0], @"email", @"tutor@mock.g1.com", expectedVerified: true, expectedConsented: true);
+            AssertChannel(tutorChannels[1], @"phone", @"+34600000202", expectedVerified: true, expectedConsented: true);
+
+            var minorChannel = Assert.Single(ReadChannels(itemsByKey[@"player.minor"]));
+            AssertChannel(minorChannel, @"email", @"minor@mock.g1.com", expectedVerified: true, expectedConsented: true);
+
+            var partialUnverifiedChannels = ReadChannels(itemsByKey[@"member.phone-unverified"]);
+            Assert.Equal(2, partialUnverifiedChannels.Count);
+            AssertChannel(partialUnverifiedChannels[0], @"email", @"unverified.phone@mock.g1.com", expectedVerified: true, expectedConsented: true);
+            AssertChannel(partialUnverifiedChannels[1], @"phone", @"+34600000001", expectedVerified: false, expectedConsented: true);
+
+            var unverifiedEmailChannel = Assert.Single(ReadChannels(itemsByKey[@"user.unverified"]));
+            AssertChannel(unverifiedEmailChannel, @"email", @"unverified.email@mock.g1.com", expectedVerified: false, expectedConsented: false);
+
+            var unconsentedSponsorChannel = Assert.Single(ReadChannels(itemsByKey[@"sponsor.acme"]));
+            AssertChannel(unconsentedSponsorChannel, @"email", @"sponsor@mock.g1.com", expectedVerified: true, expectedConsented: false);
+
+            var unconsentedSupporterChannel = Assert.Single(ReadChannels(itemsByKey[@"supporter.fan"]));
+            AssertChannel(unconsentedSupporterChannel, @"email", @"fan@mock.g1.com", expectedVerified: true, expectedConsented: false);
+
+            var unconsentedNoRoleChannel = Assert.Single(ReadChannels(itemsByKey[@"user.no-role"]));
+            AssertChannel(unconsentedNoRoleChannel, @"email", @"no.role@mock.g1.com", expectedVerified: true, expectedConsented: false);
+
+            var totalExposedChannels = items.Sum(item => item.GetProperty(@"channels").GetArrayLength());
+            Assert.Equal(18, totalExposedChannels);
+
+            // 3. Coherencia determinista de delegations: únicamente tutor.familiar tiene delegación activa sobre player.minor.
+            foreach (var entry in itemsByKey)
+            {
+                var delegations = entry.Value.GetProperty(@"delegations").EnumerateArray().ToList();
+                if (String.Equals(entry.Key, @"tutor.familiar", StringComparison.Ordinal))
+                {
+                    var delegation = Assert.Single(delegations);
+                    Assert.Equal(@"usr_player_minor", delegation.GetProperty(@"subjectUserId").GetString());
+                    Assert.Equal(@"active", delegation.GetProperty(@"status").GetString());
+                    var modules = delegation.GetProperty(@"modules")
+                        .EnumerateArray()
+                        .Select(module => module.GetString() ?? String.Empty)
+                        .ToArray();
+                    Assert.Equal(new[] { @"deportiva", @"socios" }, modules);
+                }
+                else
+                {
+                    Assert.Empty(delegations);
+                }
+            }
+
+            // 4. Coherencia con la persistencia de consentimiento de menor por tutor y estabilidad tras reset.
+            using (var scope = host.Services.CreateScope())
+            {
+                var dbContext = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
+                var persistedMinorChannel = await dbContext.ContactChannelConsents
+                    .AsNoTracking()
+                    .SingleAsync(channel => channel.UserId == @"usr_player_minor", cancellationToken);
+                Assert.Equal(@"usr_tutor_familiar", persistedMinorChannel.GuardianUserId);
+                Assert.True(persistedMinorChannel.IsAuthorizedForPurpose(@"club-notification"));
+            }
+
+            using var resetResponse = await host.Client.PostAsync(MockResetPath, content: null, cancellationToken);
+            Assert.Equal(HttpStatusCode.NoContent, resetResponse.StatusCode);
+
+            var afterResetJson = await ReadPersonasJsonAsync(host.Client, cancellationToken);
+            Assert.Equal(initialJson, afterResetJson);
+        }
+
+        private static List<JsonElement> ReadChannels(JsonElement persona)
+        {
+            return persona.GetProperty(@"channels").EnumerateArray().ToList();
+        }
+
+        private static void AssertChannel(
+            JsonElement channel,
+            string expectedType,
+            string expectedAddress,
+            bool expectedVerified,
+            bool expectedConsented)
+        {
+            Assert.Equal(expectedType, channel.GetProperty(@"type").GetString());
+            Assert.Equal(expectedAddress, channel.GetProperty(@"address").GetString());
+            Assert.Equal(expectedVerified, channel.GetProperty(@"verified").GetBoolean());
+            Assert.Equal(expectedConsented, channel.GetProperty(@"consented").GetBoolean());
         }
 
         private static void AssertPersona(
