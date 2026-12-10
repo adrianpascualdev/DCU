@@ -20,6 +20,8 @@ namespace G1.Identity.Mock.Exceptions
             Constants.ErrorCodes.UserNotFound => IdentityMessages.ErrorUserNotFoundTitle,
             Constants.ErrorCodes.RequestInvalid => IdentityMessages.ErrorRequestInvalidTitle,
             Constants.ErrorCodes.RateLimited => IdentityMessages.ErrorRateLimitedTitle,
+            Constants.ErrorCodes.IntegrationUnauthenticated => "No autenticado",
+            Constants.ErrorCodes.IntegrationForbidden => "Permiso insuficiente",
             _ => IdentityMessages.ErrorInternalTitle,
         };
 
@@ -36,6 +38,8 @@ namespace G1.Identity.Mock.Exceptions
             Constants.ErrorCodes.UserNotFound => IdentityMessages.ErrorUserNotFoundDetail,
             Constants.ErrorCodes.RequestInvalid => IdentityMessages.ErrorRequestInvalidDetail,
             Constants.ErrorCodes.RateLimited => IdentityMessages.ErrorRateLimitedDetail,
+            Constants.ErrorCodes.IntegrationUnauthenticated => "Falta el token o no es válido para este recurso.",
+            Constants.ErrorCodes.IntegrationForbidden => "El token no concede el permiso necesario.",
             _ => IdentityMessages.ErrorInternalDetail,
         };
 
@@ -52,6 +56,8 @@ namespace G1.Identity.Mock.Exceptions
             Constants.ErrorCodes.UserNotFound => Constants.ErrorTypes.UserNotFound,
             Constants.ErrorCodes.RequestInvalid => Constants.ErrorTypes.RequestInvalid,
             Constants.ErrorCodes.RateLimited => Constants.ErrorTypes.RateLimited,
+            Constants.ErrorCodes.IntegrationUnauthenticated => Constants.ErrorTypes.IntegrationUnauthenticated,
+            Constants.ErrorCodes.IntegrationForbidden => Constants.ErrorTypes.IntegrationForbidden,
             _ => Constants.ErrorTypes.InternalError,
         };
     }

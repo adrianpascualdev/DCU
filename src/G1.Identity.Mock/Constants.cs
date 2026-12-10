@@ -28,6 +28,8 @@ namespace G1.Identity.Mock
             internal const string RequestInvalid = @"identity.request.invalid";
             internal const string RateLimited = @"identity.rate_limited";
             internal const string InternalError = @"identity.internal_error";
+            internal const string IntegrationUnauthenticated = @"UNAUTHENTICATED";
+            internal const string IntegrationForbidden = @"FORBIDDEN";
         }
 
         /// <summary>
@@ -42,6 +44,8 @@ namespace G1.Identity.Mock
             internal const string RequestInvalid = @"https://identity.example.test/errors/request-invalid";
             internal const string RateLimited = @"https://identity.example.test/errors/rate-limited";
             internal const string InternalError = @"https://identity.example.test/errors/internal";
+            internal const string IntegrationUnauthenticated = @"https://identity.example.test/errors/unauthenticated";
+            internal const string IntegrationForbidden = @"https://identity.example.test/errors/forbidden";
         }
 
         /// <summary>
