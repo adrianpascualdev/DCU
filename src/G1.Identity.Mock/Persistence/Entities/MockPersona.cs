@@ -75,6 +75,16 @@ namespace G1.Identity.Mock.Persistence.Entities
         }
 
         /// <summary>
+        /// Obtiene el estado de verificación intergrupal (<c>active</c> o <c>inactive</c>)
+        /// conforme a <c>G1.md</c> v1.1 y <c>openapi.v2.yaml</c>.
+        /// </summary>
+        /// <returns><c>active</c> cuando la persona está activa; en caso contrario, <c>inactive</c>.</returns>
+        public string GetVerificationStatus()
+        {
+            return CanAuthorize() ? @"active" : @"inactive";
+        }
+
+        /// <summary>
         /// Genera un resumen de la persona para terceros, excluyendo datos sensibles.
         /// </summary>
         /// <returns>Cadena con el resumen seguro.</returns>

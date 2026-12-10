@@ -410,6 +410,80 @@ namespace G1.Identity.ContractTests
             Assert.DoesNotContain(@"eyJ", body, StringComparison.Ordinal);
         }
 
+        /// <summary>
+        /// Verifica que <c>MockPersonaAuthentication</c> resuelve permisos exclusivamente desde
+        /// <see cref="UserPermissionAssignment"/> (sin deducirlos de roles) y refleja altas y revocaciones (T085).
+        /// </summary>
+        [Fact]
+        public async Task MockPersonaAuthenticationResolvesDirectPermissionsOnlyAndReflectsRevocations()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(
+                environment: Environments.Development,
+                mapEndpoints: MapClaimsInspectionEndpoint,
+                seedExtraData: async (dbContext, ct) =>
+                {
+                    // Asignar rol privilegiado club_admin a coach.ana sin conceder permisos directos.
+                    dbContext.RoleAssignments.Add(new RoleAssignment
+                    {
+                        AssignmentId = @"asg_usr_coach_ana_privileged_role",
+                        UserId = @"usr_coach_ana",
+                        RoleCode = Constants.Roles.ClubAdmin,
+                        GrantedBy = @"system",
+                        GrantedAt = DateTimeOffset.UtcNow,
+                        Reason = @"Comprobación de no derivación desde roles",
+                    });
+
+                    // Conceder permiso directo a usr_no_role (sin ningún rol) y revocar uno a usr_admin_club.
+                    dbContext.UserPermissionAssignments.Add(new UserPermissionAssignment
+                    {
+                        Id = @"asg_perm_usr_no_role_direct_lookup",
+                        UserId = @"usr_no_role",
+                        PermissionCode = Constants.Permissions.UserLookup,
+                        AssignedAtUtc = DateTimeOffset.UtcNow,
+                        RevokedAtUtc = null,
+                    });
+
+                    var adminPerm = dbContext.UserPermissionAssignments.Single(
+                        assignment => assignment.UserId == @"usr_admin_club"
+                            && assignment.PermissionCode == Constants.Permissions.IdentityAdmin
+                            && assignment.RevokedAtUtc == null);
+                    adminPerm.RevokedAtUtc = DateTimeOffset.UtcNow;
+
+                    await dbContext.SaveChangesAsync(ct);
+                },
+                cancellationToken: cancellationToken);
+
+            using var coachResponse = await host.Client.GetAsync(
+                $@"/api/test/claims?{MockPersonaParam}=coach.ana",
+                cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, coachResponse.StatusCode);
+            var coachSnapshot = await coachResponse.Content.ReadFromJsonAsync<ClaimsSnapshot>(cancellationToken);
+            Assert.NotNull(coachSnapshot);
+            Assert.Contains(Constants.Roles.ClubAdmin, coachSnapshot.Roles);
+            Assert.Empty(coachSnapshot.Permissions);
+
+            using var noRoleResponse = await host.Client.GetAsync(
+                $@"/api/test/claims?{MockPersonaParam}=user.no-role",
+                cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, noRoleResponse.StatusCode);
+            var noRoleSnapshot = await noRoleResponse.Content.ReadFromJsonAsync<ClaimsSnapshot>(cancellationToken);
+            Assert.NotNull(noRoleSnapshot);
+            Assert.Empty(noRoleSnapshot.Roles);
+            Assert.Equal(new[] { Constants.Permissions.UserLookup }, noRoleSnapshot.Permissions);
+
+            using var adminResponse = await host.Client.GetAsync(
+                $@"/api/test/claims?{MockPersonaParam}=admin.club",
+                cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, adminResponse.StatusCode);
+            var adminSnapshot = await adminResponse.Content.ReadFromJsonAsync<ClaimsSnapshot>(cancellationToken);
+            Assert.NotNull(adminSnapshot);
+            Assert.DoesNotContain(Constants.Permissions.IdentityAdmin, adminSnapshot.Permissions);
+            Assert.Equal(
+                new[] { Constants.Permissions.UserLookup, Constants.Permissions.UserSummaryRead },
+                adminSnapshot.Permissions);
+        }
+
         private static void MapClaimsInspectionEndpoint(WebApplication app)
         {
             app.MapGet(@"/api/test/claims", (ClaimsPrincipal user) =>

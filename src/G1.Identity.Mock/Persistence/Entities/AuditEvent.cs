@@ -110,7 +110,32 @@ namespace G1.Identity.Mock.Persistence.Entities
         /// <summary>
         /// Reinicio de los datos del mock.
         /// </summary>
-        MockReset
+        MockReset,
+
+        /// <summary>
+        /// Concesión directa de un permiso a una persona (D-018).
+        /// </summary>
+        PermissionGranted,
+
+        /// <summary>
+        /// Revocación directa de un permiso a una persona (D-018).
+        /// </summary>
+        PermissionRevoked,
+
+        /// <summary>
+        /// Verificación intergrupal de existencia y estado de una identidad (FR-066).
+        /// </summary>
+        IdentityVerification,
+
+        /// <summary>
+        /// Consulta intergrupal de delegación tutor-menor (FR-067).
+        /// </summary>
+        GuardianDelegation,
+
+        /// <summary>
+        /// Consulta intergrupal de canales de contacto verificados y consentidos (FR-068).
+        /// </summary>
+        ContactsLookup
     }
 
     /// <summary>

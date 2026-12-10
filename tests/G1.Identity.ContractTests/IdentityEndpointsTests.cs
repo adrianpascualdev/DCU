@@ -24,19 +24,33 @@ using SessionMutationResult = G1.Identity.Mock.Models.SessionMutationResult;
 namespace G1.Identity.ContractTests
 {
     /// <summary>
-    /// Pruebas de contrato para los endpoints de identidad del usuario autenticado
-    /// y consulta mínima de terceros (T036 y T037).
+    /// Pruebas de contrato para los endpoints de identidad del usuario autenticado,
+    /// consulta mínima de terceros y contratos intergrupales v2.0.0 (T036, T037 y T087).
     /// </summary>
     public sealed class IdentityEndpointsTests
     {
         private const string MePath = @"/api/v1/identity/me";
         private const string UserSummaryTemplate = @"/api/v1/identity/users/{userId}/summary";
         private const string UserLookupPath = @"/api/v1/identity/users/lookup";
+        private const string UserVerificationTemplate = @"/api/v1/identity/users/{userId}/verification";
+        private const string MeDelegationTemplate = @"/api/v1/identity/me/delegations/{subjectUserId}";
+        private const string ContactsLookupPath = @"/api/v1/identity/contacts/lookup";
         private const string TestAuthScheme = @"TestIdentity";
         private const string TestUserIdHeader = @"X-Test-UserId";
         private const string TestSessionIdHeader = @"X-Test-SessionId";
         private const string TestRolesHeader = @"X-Test-Roles";
         private const string TestPermissionsHeader = @"X-Test-Permissions";
+        private const string TestClientIdHeader = @"X-Test-ClientId";
+        private const string TestAudienceHeader = @"X-Test-Audience";
+        private const string TestScopeHeader = @"X-Test-Scope";
+        private const string IdentityAudience = @"identity-api";
+        private const string IdentityScope = @"identity.api";
+        private const string G3ServiceClient = @"g3-service";
+        private const string G4ServiceClient = @"g4-service";
+        private const string ClubNotificationPurpose = @"club-notification";
+        private const string InvalidRequestCode = @"INVALID_REQUEST";
+        private const string UserNotFoundCode = @"USER_NOT_FOUND";
+        private const string DelegationNotFoundCode = @"DELEGATION_NOT_FOUND";
 
         /// <summary>
         /// Verifica que <c>GET /api/v1/identity/me</c> devuelve 200 conforme al esquema <c>MeResponse</c>,
@@ -172,6 +186,202 @@ namespace G1.Identity.ContractTests
             Assert.False(root.GetProperty(@"emailVerified").GetBoolean());
             Assert.Equal(new[] { Constants.Roles.Member }, ReadStringArray(root, @"roles"));
             Assert.Empty(ReadStringArray(root, @"permissions"));
+        }
+
+        /// <summary>
+        /// Verifica que <c>GET /api/v1/identity/me</c> resuelve permisos exclusivamente desde
+        /// <see cref="UserPermissionAssignment"/>, no deduce permisos de roles (ni siquiera de <c>club_admin</c>)
+        /// y devuelve permisos directos incluso para usuarios sin roles asignados (T084 y T085).
+        /// </summary>
+        [Fact]
+        public async Task GetMeResolvesDirectPermissionsOnlyAndNeverDerivesPermissionsFromRoles()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            // 1. Asignar el rol club_admin a coach.ana sin conceder UserPermissionAssignment: /me debe devolver permissions=[].
+            using (var scope = host.Services.CreateScope())
+            {
+                var dbContext = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
+                dbContext.RoleAssignments.Add(new RoleAssignment
+                {
+                    AssignmentId = @"asg_usr_coach_ana_club_admin_no_perm",
+                    UserId = @"usr_coach_ana",
+                    RoleCode = Constants.Roles.ClubAdmin,
+                    GrantedBy = @"system",
+                    GrantedAt = DateTimeOffset.UtcNow,
+                    Reason = @"Verificación D-018: rol privilegiado sin permisos directos",
+                });
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_me_coach_privileged_role",
+                userId: @"usr_coach_ana",
+                cancellationToken: cancellationToken);
+
+            using var coachRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                MePath,
+                userId: @"usr_coach_ana",
+                sessionId: @"ses_me_coach_privileged_role",
+                roles: new[] { Constants.Roles.ClubAdmin, Constants.Roles.Coach });
+
+            using var coachResponse = await host.Client.SendAsync(coachRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                coachResponse,
+                MePath,
+                @"get",
+                HttpStatusCode.OK,
+                cancellationToken);
+
+            using var coachDoc = JsonDocument.Parse(await coachResponse.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal(new[] { Constants.Roles.ClubAdmin, Constants.Roles.Coach }, ReadStringArray(coachDoc.RootElement, @"roles"));
+            Assert.Empty(ReadStringArray(coachDoc.RootElement, @"permissions"));
+
+            // 2. Conceder un permiso directo a usr_no_role (sin ningún rol): /me debe reflejarlo inmediatamente.
+            using (var scope = host.Services.CreateScope())
+            {
+                var permissionService = scope.ServiceProvider.GetRequiredService<IUserPermissionAssignmentService>();
+                var grantResult = await permissionService.GrantAsync(
+                    @"usr_no_role",
+                    Constants.Permissions.UserLookup,
+                    @"usr_admin_club",
+                    @"corr-me-direct-grant",
+                    cancellationToken);
+
+                Assert.True(grantResult.Succeeded);
+            }
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_me_no_role_direct_perm",
+                userId: @"usr_no_role",
+                cancellationToken: cancellationToken);
+
+            using var noRoleRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                MePath,
+                userId: @"usr_no_role",
+                sessionId: @"ses_me_no_role_direct_perm");
+
+            using var noRoleResponse = await host.Client.SendAsync(noRoleRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                noRoleResponse,
+                MePath,
+                @"get",
+                HttpStatusCode.OK,
+                cancellationToken);
+
+            using var noRoleDoc = JsonDocument.Parse(await noRoleResponse.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Empty(ReadStringArray(noRoleDoc.RootElement, @"roles"));
+            Assert.Equal(new[] { Constants.Permissions.UserLookup }, ReadStringArray(noRoleDoc.RootElement, @"permissions"));
+        }
+
+        /// <summary>
+        /// Verifica que <c>GET /api/v1/identity/me</c> refleja inmediatamente las revocaciones y reconcesiones
+        /// realizadas sobre <see cref="UserPermissionAssignment"/> (D-018, D-022 y T085).
+        /// </summary>
+        [Fact]
+        public async Task GetMeReflectsDirectPermissionRevocationAndRegrantImmediately()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_me_admin_revoke_live",
+                userId: @"usr_admin_club",
+                cancellationToken: cancellationToken);
+
+            // Estado inicial: los 3 permisos directos sembrados para usr_admin_club.
+            using (var beforeRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                MePath,
+                userId: @"usr_admin_club",
+                sessionId: @"ses_me_admin_revoke_live",
+                roles: new[] { Constants.Roles.ClubAdmin }))
+            using (var beforeResponse = await host.Client.SendAsync(beforeRequest, cancellationToken))
+            {
+                await ContractResponseAssertions.MatchesAsync(beforeResponse, MePath, @"get", HttpStatusCode.OK, cancellationToken);
+                using var beforeDoc = JsonDocument.Parse(await beforeResponse.Content.ReadAsStringAsync(cancellationToken));
+                Assert.Equal(
+                    new[]
+                    {
+                        Constants.Permissions.IdentityAdmin,
+                        Constants.Permissions.UserLookup,
+                        Constants.Permissions.UserSummaryRead,
+                    },
+                    ReadStringArray(beforeDoc.RootElement, @"permissions"));
+            }
+
+            // Revocar identity.admin: /me deja de devolverlo al instante.
+            using (var scope = host.Services.CreateScope())
+            {
+                var permissionService = scope.ServiceProvider.GetRequiredService<IUserPermissionAssignmentService>();
+                var revokeResult = await permissionService.RevokeAsync(
+                    @"usr_admin_club",
+                    Constants.Permissions.IdentityAdmin,
+                    @"usr_admin_club",
+                    @"corr-me-revoke-live",
+                    cancellationToken);
+
+                Assert.True(revokeResult.Succeeded);
+            }
+
+            using (var afterRevokeRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                MePath,
+                userId: @"usr_admin_club",
+                sessionId: @"ses_me_admin_revoke_live",
+                roles: new[] { Constants.Roles.ClubAdmin }))
+            using (var afterRevokeResponse = await host.Client.SendAsync(afterRevokeRequest, cancellationToken))
+            {
+                await ContractResponseAssertions.MatchesAsync(afterRevokeResponse, MePath, @"get", HttpStatusCode.OK, cancellationToken);
+                using var afterRevokeDoc = JsonDocument.Parse(await afterRevokeResponse.Content.ReadAsStringAsync(cancellationToken));
+                Assert.Equal(
+                    new[]
+                    {
+                        Constants.Permissions.UserLookup,
+                        Constants.Permissions.UserSummaryRead,
+                    },
+                    ReadStringArray(afterRevokeDoc.RootElement, @"permissions"));
+            }
+
+            // Reconceder identity.admin: /me vuelve a incluirlo de inmediato.
+            using (var scope = host.Services.CreateScope())
+            {
+                var permissionService = scope.ServiceProvider.GetRequiredService<IUserPermissionAssignmentService>();
+                var regrantResult = await permissionService.GrantAsync(
+                    @"usr_admin_club",
+                    Constants.Permissions.IdentityAdmin,
+                    @"usr_admin_club",
+                    @"corr-me-regrant-live",
+                    cancellationToken);
+
+                Assert.True(regrantResult.Succeeded);
+            }
+
+            using (var afterRegrantRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                MePath,
+                userId: @"usr_admin_club",
+                sessionId: @"ses_me_admin_revoke_live",
+                roles: new[] { Constants.Roles.ClubAdmin }))
+            using (var afterRegrantResponse = await host.Client.SendAsync(afterRegrantRequest, cancellationToken))
+            {
+                await ContractResponseAssertions.MatchesAsync(afterRegrantResponse, MePath, @"get", HttpStatusCode.OK, cancellationToken);
+                using var afterRegrantDoc = JsonDocument.Parse(await afterRegrantResponse.Content.ReadAsStringAsync(cancellationToken));
+                Assert.Equal(
+                    new[]
+                    {
+                        Constants.Permissions.IdentityAdmin,
+                        Constants.Permissions.UserLookup,
+                        Constants.Permissions.UserSummaryRead,
+                    },
+                    ReadStringArray(afterRegrantDoc.RootElement, @"permissions"));
+            }
         }
 
         /// <summary>
@@ -1137,6 +1347,888 @@ namespace G1.Identity.ContractTests
             Assert.DoesNotContain(@"locked", lookupBody, StringComparison.OrdinalIgnoreCase);
         }
 
+        /// <summary>
+        /// Verifica que <c>GET /api/v1/identity/users/{userId}/verification</c> devuelve 200 con
+        /// <c>status="active"</c> o <c>status="inactive"</c> sin perfil ni contacto usando un token de servicio
+        /// <c>client_credentials</c> (sin <c>sid</c> ni persona en base de datos), con cabeceras
+        /// <c>Cache-Control: no-store</c>, <c>X-Correlation-ID</c> y auditoría minimizada (T086, T087, SC-016).
+        /// </summary>
+        /// <param name="targetUserId">Identificador de la identidad consultada.</param>
+        /// <param name="expectedStatus">Estado de verificación esperado (<c>active</c> o <c>inactive</c>).</param>
+        [Theory]
+        [InlineData(@"usr_member_active", @"active")]
+        [InlineData(@"usr_inactive", @"inactive")]
+        [InlineData(@"usr_locked", @"inactive")]
+        public async Task GetUserVerificationReturnsActiveOrInactiveStatusForServiceTokenWithoutProfileOrContact(
+            string targetUserId,
+            string expectedStatus)
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            var requestPath = UserVerificationTemplate.Replace(@"{userId}", targetUserId, StringComparison.Ordinal);
+            var correlationId = $@"corr-verify-{targetUserId}";
+            using var request = CreateServiceRequest(
+                HttpMethod.Get,
+                requestPath,
+                clientId: G3ServiceClient,
+                permissions: new[] { Constants.Permissions.UserVerify });
+            request.Headers.TryAddWithoutValidation(Constants.Headers.CorrelationId, correlationId);
+
+            using var response = await host.Client.SendAsync(request, cancellationToken);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(Constants.ContentTypes.Json, response.Content.Headers.ContentType?.MediaType);
+            AssertNoStoreHeader(response);
+            Assert.Equal(correlationId, Assert.Single(response.Headers.GetValues(Constants.Headers.CorrelationId)));
+
+            var rawBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            Assert.DoesNotContain(@"@mock.g1.com", rawBody, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"600000201", rawBody, StringComparison.Ordinal);
+
+            using var document = JsonDocument.Parse(rawBody);
+            var root = document.RootElement;
+            var propertyNames = root.EnumerateObject()
+                .Select(property => property.Name)
+                .OrderBy(name => name, StringComparer.Ordinal)
+                .ToArray();
+
+            Assert.Equal(new[] { @"status", @"userId" }, propertyNames);
+            Assert.Equal(targetUserId, root.GetProperty(@"userId").GetString());
+            Assert.Equal(expectedStatus, root.GetProperty(@"status").GetString());
+
+            var auditService = host.Services.GetRequiredService<IAuditService>();
+            var serviceEvent = Assert.Single(auditService.List());
+            Assert.Equal(Constants.AuditEvents.IdentityVerification, serviceEvent.EventType);
+            Assert.Equal(G3ServiceClient, serviceEvent.ActorUserId);
+            Assert.Equal(targetUserId, serviceEvent.TargetId);
+            Assert.Equal(expectedStatus, serviceEvent.Result);
+            Assert.Equal(correlationId, serviceEvent.CorrelationId);
+
+            using var scope = host.Services.CreateScope();
+            var dbContext = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
+            var persistedAudit = Assert.Single(await dbContext.AuditEvents.AsNoTracking().ToListAsync(cancellationToken));
+            Assert.StartsWith(@"evt_", persistedAudit.EventId, StringComparison.Ordinal);
+            Assert.Equal(AuditEventType.IdentityVerification, persistedAudit.Type);
+            Assert.Equal(G3ServiceClient, persistedAudit.ActorId);
+            Assert.Equal(targetUserId, persistedAudit.TargetId);
+            Assert.Equal(AuditEventResult.Success, persistedAudit.Result);
+            Assert.Equal(correlationId, persistedAudit.CorrelationId);
+        }
+
+        /// <summary>
+        /// Verifica que <c>GET /api/v1/identity/users/{userId}/verification</c> devuelve 404
+        /// <c>application/problem+json</c> con <c>code="USER_NOT_FOUND"</c> para una identidad inexistente
+        /// y 400 <c>code="INVALID_REQUEST"</c> para un identificador mal formado, registrando auditoría (T086, T087).
+        /// </summary>
+        [Fact]
+        public async Task GetUserVerificationReturns404UserNotFoundForMissingIdentityAnd400ForInvalidId()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            const string missingPath = @"/api/v1/identity/users/usr_inexistente_01/verification";
+            using var notFoundRequest = CreateServiceRequest(
+                HttpMethod.Get,
+                missingPath,
+                clientId: G3ServiceClient,
+                permissions: new[] { Constants.Permissions.UserVerify });
+            notFoundRequest.Headers.TryAddWithoutValidation(Constants.Headers.CorrelationId, @"corr-verify-404");
+
+            using var notFoundResponse = await host.Client.SendAsync(notFoundRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                notFoundResponse,
+                HttpStatusCode.NotFound,
+                UserNotFoundCode,
+                missingPath,
+                expectedCorrelationId: @"corr-verify-404",
+                cancellationToken);
+
+            const string invalidPath = @"/api/v1/identity/users/invalid_user_id/verification";
+            using var badRequest = CreateServiceRequest(
+                HttpMethod.Get,
+                invalidPath,
+                clientId: G3ServiceClient,
+                permissions: new[] { Constants.Permissions.UserVerify });
+            badRequest.Headers.TryAddWithoutValidation(Constants.Headers.CorrelationId, @"corr-verify-400");
+
+            using var badResponse = await host.Client.SendAsync(badRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                badResponse,
+                HttpStatusCode.BadRequest,
+                InvalidRequestCode,
+                invalidPath,
+                expectedCorrelationId: @"corr-verify-400",
+                cancellationToken);
+
+            var auditService = host.Services.GetRequiredService<IAuditService>();
+            var events = auditService.List();
+            Assert.Equal(2, events.Count);
+            Assert.Equal(@"not_found", events[0].Result);
+            Assert.Equal(@"usr_inexistente_01", events[0].TargetId);
+            Assert.Equal(@"invalid", events[1].Result);
+            Assert.Equal(@"invalid", events[1].TargetId);
+        }
+
+        /// <summary>
+        /// Verifica que <c>GET /api/v1/identity/users/{userId}/verification</c> devuelve 401
+        /// <c>UNAUTHENTICATED</c> sin credenciales y 403 <c>FORBIDDEN</c> ante cliente, audiencia,
+        /// scope, permiso o tipo de token incorrectos (T086, T087, SC-017).
+        /// </summary>
+        [Fact]
+        public async Task GetUserVerificationReturns401WithoutCredentialsAnd403ForUnauthorizedTokens()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            const string path = @"/api/v1/identity/users/usr_member_active/verification";
+
+            using var anonymousResponse = await host.Client.GetAsync(path, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                anonymousResponse,
+                HttpStatusCode.Unauthorized,
+                Constants.ErrorCodes.IntegrationUnauthenticated,
+                path,
+                expectedCorrelationId: null,
+                cancellationToken,
+                expectWwwAuthenticate: true);
+
+            using var wrongClientRequest = CreateServiceRequest(
+                HttpMethod.Get,
+                path,
+                clientId: G4ServiceClient,
+                permissions: new[] { Constants.Permissions.UserVerify });
+            using var wrongClientResponse = await host.Client.SendAsync(wrongClientRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                wrongClientResponse,
+                HttpStatusCode.Forbidden,
+                Constants.ErrorCodes.IntegrationForbidden,
+                path,
+                expectedCorrelationId: null,
+                cancellationToken);
+
+            using var wrongPermissionRequest = CreateServiceRequest(
+                HttpMethod.Get,
+                path,
+                clientId: G3ServiceClient,
+                permissions: new[] { Constants.Permissions.ContactsRead });
+            using var wrongPermissionResponse = await host.Client.SendAsync(wrongPermissionRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                wrongPermissionResponse,
+                HttpStatusCode.Forbidden,
+                Constants.ErrorCodes.IntegrationForbidden,
+                path,
+                expectedCorrelationId: null,
+                cancellationToken);
+
+            using var wrongAudienceRequest = CreateServiceRequest(
+                HttpMethod.Get,
+                path,
+                clientId: G3ServiceClient,
+                audience: @"socios-api",
+                permissions: new[] { Constants.Permissions.UserVerify });
+            using var wrongAudienceResponse = await host.Client.SendAsync(wrongAudienceRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                wrongAudienceResponse,
+                HttpStatusCode.Forbidden,
+                Constants.ErrorCodes.IntegrationForbidden,
+                path,
+                expectedCorrelationId: null,
+                cancellationToken);
+
+            using var wrongScopeRequest = CreateServiceRequest(
+                HttpMethod.Get,
+                path,
+                clientId: G3ServiceClient,
+                scope: @"socios.api",
+                permissions: new[] { Constants.Permissions.UserVerify });
+            using var wrongScopeResponse = await host.Client.SendAsync(wrongScopeRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                wrongScopeResponse,
+                HttpStatusCode.Forbidden,
+                Constants.ErrorCodes.IntegrationForbidden,
+                path,
+                expectedCorrelationId: null,
+                cancellationToken);
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_verify_human_caller",
+                userId: @"usr_admin_club",
+                cancellationToken: cancellationToken);
+
+            using var humanCallerRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                path,
+                userId: @"usr_admin_club",
+                sessionId: @"ses_verify_human_caller",
+                roles: new[] { Constants.Roles.ClubAdmin },
+                permissions: new[] { Constants.Permissions.UserVerify },
+                audience: IdentityAudience,
+                scope: IdentityScope);
+            using var humanCallerResponse = await host.Client.SendAsync(humanCallerRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                humanCallerResponse,
+                HttpStatusCode.Forbidden,
+                Constants.ErrorCodes.IntegrationForbidden,
+                path,
+                expectedCorrelationId: null,
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Verifica que <c>GET /api/v1/identity/me/delegations/{subjectUserId}</c> devuelve 200 con
+        /// <c>status="active"</c> y <c>modules</c> para el tutor autenticado obtenido desde <c>sub</c>,
+        /// ignorando cualquier <c>guardianUserId</c> externo y registrando auditoría (T086, T087, SC-016).
+        /// </summary>
+        [Fact]
+        public async Task GetDelegationReturnsActiveDelegationFromSubIgnoringExternalGuardianUserId()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_delegation_tutor_active",
+                userId: @"usr_tutor_familiar",
+                cancellationToken: cancellationToken);
+
+            var requestPath = $@"{MeDelegationTemplate.Replace(@"{subjectUserId}", @"usr_player_minor", StringComparison.Ordinal)}?guardianUserId=usr_coach_ana";
+            const string correlationId = @"corr-delegation-200";
+            using var request = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                requestPath,
+                userId: @"usr_tutor_familiar",
+                sessionId: @"ses_delegation_tutor_active",
+                roles: new[] { Constants.Roles.Tutor },
+                audience: IdentityAudience,
+                scope: IdentityScope);
+            request.Headers.TryAddWithoutValidation(@"X-Guardian-UserId", @"usr_coach_ana");
+            request.Headers.TryAddWithoutValidation(Constants.Headers.CorrelationId, correlationId);
+
+            using var response = await host.Client.SendAsync(request, cancellationToken);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(Constants.ContentTypes.Json, response.Content.Headers.ContentType?.MediaType);
+            AssertNoStoreHeader(response);
+            Assert.Equal(correlationId, Assert.Single(response.Headers.GetValues(Constants.Headers.CorrelationId)));
+
+            var rawBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            Assert.DoesNotContain(@"@mock.g1.com", rawBody, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"600000202", rawBody, StringComparison.Ordinal);
+
+            using var document = JsonDocument.Parse(rawBody);
+            var root = document.RootElement;
+            Assert.Equal(@"usr_player_minor", root.GetProperty(@"subjectUserId").GetString());
+            Assert.Equal(@"active", root.GetProperty(@"status").GetString());
+            Assert.Equal(new[] { @"deportiva", @"socios" }, ReadStringArray(root, @"modules"));
+
+            var auditService = host.Services.GetRequiredService<IAuditService>();
+            var serviceEvent = Assert.Single(auditService.List());
+            Assert.Equal(Constants.AuditEvents.GuardianDelegation, serviceEvent.EventType);
+            Assert.Equal(@"usr_tutor_familiar", serviceEvent.ActorUserId);
+            Assert.Equal(@"usr_player_minor", serviceEvent.TargetId);
+            Assert.Equal(@"active", serviceEvent.Result);
+            Assert.Equal(correlationId, serviceEvent.CorrelationId);
+
+            using var scope = host.Services.CreateScope();
+            var dbContext = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
+            var persistedAudit = Assert.Single(await dbContext.AuditEvents.AsNoTracking().ToListAsync(cancellationToken));
+            Assert.Equal(AuditEventType.GuardianDelegation, persistedAudit.Type);
+            Assert.Equal(@"usr_tutor_familiar", persistedAudit.ActorId);
+            Assert.Equal(@"usr_player_minor", persistedAudit.TargetId);
+            Assert.Equal(AuditEventResult.Success, persistedAudit.Result);
+            Assert.Equal(correlationId, persistedAudit.CorrelationId);
+        }
+
+        /// <summary>
+        /// Verifica que <c>GET /api/v1/identity/me/delegations/{subjectUserId}</c> devuelve 404
+        /// <c>DELEGATION_NOT_FOUND</c> cuando el actor de <c>sub</c> no tiene delegación activa
+        /// (incluso si intenta enviar <c>guardianUserId</c> de un tutor legítimo) o si la delegación fue revocada (T086, T087).
+        /// </summary>
+        [Fact]
+        public async Task GetDelegationReturns404DelegationNotFoundIgnoringSpoofedGuardianUserIdAndRevokedDelegations()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_delegation_spoof_coach",
+                userId: @"usr_coach_ana",
+                cancellationToken: cancellationToken);
+
+            const string spoofPath = @"/api/v1/identity/me/delegations/usr_player_minor";
+            using var spoofRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                $@"{spoofPath}?guardianUserId=usr_tutor_familiar",
+                userId: @"usr_coach_ana",
+                sessionId: @"ses_delegation_spoof_coach",
+                roles: new[] { Constants.Roles.Coach },
+                audience: IdentityAudience,
+                scope: IdentityScope);
+            spoofRequest.Headers.TryAddWithoutValidation(@"X-Guardian-UserId", @"usr_tutor_familiar");
+            spoofRequest.Headers.TryAddWithoutValidation(Constants.Headers.CorrelationId, @"corr-delegation-spoof");
+
+            using var spoofResponse = await host.Client.SendAsync(spoofRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                spoofResponse,
+                HttpStatusCode.NotFound,
+                DelegationNotFoundCode,
+                spoofPath,
+                expectedCorrelationId: @"corr-delegation-spoof",
+                cancellationToken);
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_delegation_tutor_other",
+                userId: @"usr_tutor_familiar",
+                cancellationToken: cancellationToken);
+
+            const string otherSubjectPath = @"/api/v1/identity/me/delegations/usr_member_active";
+            using var otherSubjectRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                otherSubjectPath,
+                userId: @"usr_tutor_familiar",
+                sessionId: @"ses_delegation_tutor_other",
+                roles: new[] { Constants.Roles.Tutor },
+                audience: IdentityAudience,
+                scope: IdentityScope);
+            otherSubjectRequest.Headers.TryAddWithoutValidation(Constants.Headers.CorrelationId, @"corr-delegation-other");
+
+            using var otherSubjectResponse = await host.Client.SendAsync(otherSubjectRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                otherSubjectResponse,
+                HttpStatusCode.NotFound,
+                DelegationNotFoundCode,
+                otherSubjectPath,
+                expectedCorrelationId: @"corr-delegation-other",
+                cancellationToken);
+
+            // Revocar la delegación sembrada: pasa a devolver 404 DELEGATION_NOT_FOUND.
+            using (var scope = host.Services.CreateScope())
+            {
+                var dbContext = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
+                var seededDelegation = await dbContext.GuardianDelegations.SingleAsync(
+                    delegation => delegation.GuardianUserId == @"usr_tutor_familiar"
+                        && delegation.SubjectUserId == @"usr_player_minor",
+                    cancellationToken);
+                seededDelegation.RevokedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-1);
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            using var revokedRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                spoofPath,
+                userId: @"usr_tutor_familiar",
+                sessionId: @"ses_delegation_tutor_other",
+                roles: new[] { Constants.Roles.Tutor },
+                audience: IdentityAudience,
+                scope: IdentityScope);
+            using var revokedResponse = await host.Client.SendAsync(revokedRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                revokedResponse,
+                HttpStatusCode.NotFound,
+                DelegationNotFoundCode,
+                spoofPath,
+                expectedCorrelationId: null,
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Verifica que <c>GET /api/v1/identity/me/delegations/{subjectUserId}</c> devuelve 401
+        /// <c>UNAUTHENTICATED</c> sin credenciales, con sesión revocada o audiencia incorrecta, y 403
+        /// <c>FORBIDDEN</c> cuando se invoca con un token de servicio o sin scope <c>identity.api</c> (T086, T087).
+        /// </summary>
+        [Fact]
+        public async Task GetDelegationReturns401ForMissingOrInvalidSessionAnd403ForServiceTokenOrWrongScope()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            const string path = @"/api/v1/identity/me/delegations/usr_player_minor";
+
+            using var anonymousResponse = await host.Client.GetAsync(path, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                anonymousResponse,
+                HttpStatusCode.Unauthorized,
+                Constants.ErrorCodes.IntegrationUnauthenticated,
+                path,
+                expectedCorrelationId: null,
+                cancellationToken,
+                expectWwwAuthenticate: true);
+
+            var now = DateTimeOffset.UtcNow;
+            await SeedSessionAsync(
+                host.Services,
+                sessionId: @"ses_delegation_revoked",
+                userId: @"usr_tutor_familiar",
+                createdAt: now.AddMinutes(-10),
+                expiresAt: now.AddMinutes(20),
+                absoluteExpiresAt: now.AddHours(10),
+                status: SessionStatus.Revoked,
+                cancellationToken: cancellationToken);
+
+            using var revokedSessionRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                path,
+                userId: @"usr_tutor_familiar",
+                sessionId: @"ses_delegation_revoked",
+                roles: new[] { Constants.Roles.Tutor },
+                audience: IdentityAudience,
+                scope: IdentityScope);
+            using var revokedSessionResponse = await host.Client.SendAsync(revokedSessionRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                revokedSessionResponse,
+                HttpStatusCode.Unauthorized,
+                Constants.ErrorCodes.IntegrationUnauthenticated,
+                path,
+                expectedCorrelationId: null,
+                cancellationToken,
+                expectWwwAuthenticate: true);
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_delegation_active_auth_check",
+                userId: @"usr_tutor_familiar",
+                cancellationToken: cancellationToken);
+
+            using var wrongAudienceRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                path,
+                userId: @"usr_tutor_familiar",
+                sessionId: @"ses_delegation_active_auth_check",
+                roles: new[] { Constants.Roles.Tutor },
+                audience: @"socios-api",
+                scope: IdentityScope);
+            using var wrongAudienceResponse = await host.Client.SendAsync(wrongAudienceRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                wrongAudienceResponse,
+                HttpStatusCode.Unauthorized,
+                Constants.ErrorCodes.IntegrationUnauthenticated,
+                path,
+                expectedCorrelationId: null,
+                cancellationToken,
+                expectWwwAuthenticate: true);
+
+            using var wrongScopeRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                path,
+                userId: @"usr_tutor_familiar",
+                sessionId: @"ses_delegation_active_auth_check",
+                roles: new[] { Constants.Roles.Tutor },
+                audience: IdentityAudience,
+                scope: @"socios.api");
+            using var wrongScopeResponse = await host.Client.SendAsync(wrongScopeRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                wrongScopeResponse,
+                HttpStatusCode.Forbidden,
+                Constants.ErrorCodes.IntegrationForbidden,
+                path,
+                expectedCorrelationId: null,
+                cancellationToken);
+
+            using var serviceTokenRequest = CreateServiceRequest(
+                HttpMethod.Get,
+                path,
+                clientId: G3ServiceClient,
+                permissions: new[] { Constants.Permissions.UserVerify });
+            using var serviceTokenResponse = await host.Client.SendAsync(serviceTokenRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                serviceTokenResponse,
+                HttpStatusCode.Forbidden,
+                Constants.ErrorCodes.IntegrationForbidden,
+                path,
+                expectedCorrelationId: null,
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Verifica que <c>POST /api/v1/identity/contacts/lookup</c> devuelve únicamente canales
+        /// verificados y consentidos vigentes para <c>club-notification</c>, omite canales no verificados,
+        /// no consentidos, revocados, usuarios inactivos e inexistentes, y audita el tamaño de lote sin
+        /// filtrar direcciones ni datos sensibles (T086, T087, SC-016, SC-017).
+        /// </summary>
+        [Fact]
+        public async Task PostContactsLookupReturnsOnlyVerifiedConsentedChannelsExcludesUnauthorizedAndAuditsSafely()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            // Revocar el consentimiento de usr_kit_staff para verificar también la exclusión de consentimientos revocados.
+            using (var scope = host.Services.CreateScope())
+            {
+                var dbContext = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
+                var kitChannel = await dbContext.ContactChannelConsents.SingleAsync(
+                    channel => channel.UserId == @"usr_kit_staff" && channel.Type == @"email",
+                    cancellationToken);
+                kitChannel.RevokedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-5);
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            const string correlationId = @"corr-contacts-200";
+            var payload = new
+            {
+                purpose = ClubNotificationPurpose,
+                userIds = new[]
+                {
+                    @"usr_member_active",
+                    @"usr_member_unverified_phone",
+                    @"usr_sponsor_acme",
+                    @"usr_unverified_email",
+                    @"usr_kit_staff",
+                    @"usr_inactive",
+                    @"usr_locked",
+                    @"usr_inexistente_99",
+                    @"usr_player_minor",
+                    @"usr_member_active",
+                },
+            };
+
+            using var request = CreateServiceRequest(
+                HttpMethod.Post,
+                ContactsLookupPath,
+                clientId: G4ServiceClient,
+                permissions: new[] { Constants.Permissions.ContactsRead });
+            request.Headers.TryAddWithoutValidation(Constants.Headers.CorrelationId, correlationId);
+            request.Content = JsonContent.Create(payload);
+
+            using var response = await host.Client.SendAsync(request, cancellationToken);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(Constants.ContentTypes.Json, response.Content.Headers.ContentType?.MediaType);
+            AssertNoStoreHeader(response);
+            Assert.Equal(correlationId, Assert.Single(response.Headers.GetValues(Constants.Headers.CorrelationId)));
+
+            var rawBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            Assert.DoesNotContain(@"sponsor@mock.g1.com", rawBody, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"unverified.email@mock.g1.com", rawBody, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"kit@mock.g1.com", rawBody, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"inactive@mock.g1.com", rawBody, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"locked@mock.g1.com", rawBody, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"+34600000001", rawBody, StringComparison.Ordinal);
+
+            using var document = JsonDocument.Parse(rawBody);
+            var items = document.RootElement.GetProperty(@"items").EnumerateArray().ToList();
+            Assert.Equal(3, items.Count);
+
+            // 1. usr_member_active: email y phone verificados y consentidos.
+            Assert.Equal(@"usr_member_active", items[0].GetProperty(@"userId").GetString());
+            var memberChannels = items[0].GetProperty(@"channels").EnumerateArray().ToList();
+            Assert.Equal(2, memberChannels.Count);
+            AssertContactChannel(memberChannels[0], @"email", @"member@mock.g1.com");
+            AssertContactChannel(memberChannels[1], @"phone", @"+34600000201");
+
+            // 2. usr_member_unverified_phone: solo email (phone tiene verified=false y queda excluido).
+            Assert.Equal(@"usr_member_unverified_phone", items[1].GetProperty(@"userId").GetString());
+            var partialChannels = items[1].GetProperty(@"channels").EnumerateArray().ToList();
+            var onlyVerifiedEmail = Assert.Single(partialChannels);
+            AssertContactChannel(onlyVerifiedEmail, @"email", @"unverified.phone@mock.g1.com");
+
+            // 3. usr_player_minor: email verificado y consentido (por su tutor).
+            Assert.Equal(@"usr_player_minor", items[2].GetProperty(@"userId").GetString());
+            var minorChannels = items[2].GetProperty(@"channels").EnumerateArray().ToList();
+            var minorEmail = Assert.Single(minorChannels);
+            AssertContactChannel(minorEmail, @"email", @"minor@mock.g1.com");
+
+            // Auditoría: registra tamaño del lote deduplicado (9), nunca direcciones ni identificadores sensibles.
+            var auditService = host.Services.GetRequiredService<IAuditService>();
+            var serviceEvent = Assert.Single(auditService.List());
+            Assert.Equal(Constants.AuditEvents.ContactsLookup, serviceEvent.EventType);
+            Assert.Equal(G4ServiceClient, serviceEvent.ActorUserId);
+            Assert.Equal(@"batch:9", serviceEvent.TargetId);
+            Assert.Equal(@"success", serviceEvent.Result);
+            Assert.Equal(correlationId, serviceEvent.CorrelationId);
+
+            var serializedServiceAudit = JsonSerializer.Serialize(auditService.List());
+            Assert.DoesNotContain(@"@mock.g1.com", serializedServiceAudit, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"+34600000201", serializedServiceAudit, StringComparison.Ordinal);
+            Assert.DoesNotContain(@"usr_member_active", serializedServiceAudit, StringComparison.Ordinal);
+
+            using var verifyScope = host.Services.CreateScope();
+            var verifyDbContext = verifyScope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
+            var persistedAudits = await verifyDbContext.AuditEvents.AsNoTracking().ToListAsync(cancellationToken);
+            var persistedAudit = Assert.Single(persistedAudits);
+            Assert.Equal(AuditEventType.ContactsLookup, persistedAudit.Type);
+            Assert.Equal(G4ServiceClient, persistedAudit.ActorId);
+            Assert.Equal(@"batch:9", persistedAudit.TargetId);
+            Assert.Equal(AuditEventResult.Success, persistedAudit.Result);
+            Assert.Equal(correlationId, persistedAudit.CorrelationId);
+
+            var serializedPersistedAudit = JsonSerializer.Serialize(persistedAudits);
+            Assert.DoesNotContain(@"@mock.g1.com", serializedPersistedAudit, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"+34600000201", serializedPersistedAudit, StringComparison.Ordinal);
+            Assert.DoesNotContain(@"usr_member_active", serializedPersistedAudit, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Verifica que <c>POST /api/v1/identity/contacts/lookup</c> acepta exactamente 100 identificadores
+        /// y devuelve 400 <c>INVALID_REQUEST</c> cuando <c>userIds</c> tiene 0 o 101 elementos,
+        /// contiene identificadores inválidos o cuando <c>purpose</c> no es <c>club-notification</c> (T086, T087).
+        /// </summary>
+        [Fact]
+        public async Task PostContactsLookupEnforces1To100BatchLimitAndPurposeValidation()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            // Lote límite válido de exactamente 100 userIds.
+            var validBatch = new List<string>(100) { @"usr_member_active" };
+            for (var index = 1; index < 100; index++)
+            {
+                validBatch.Add($@"usr_missing_contact_{index:D3}");
+            }
+
+            using var maxBatchRequest = CreateServiceRequest(
+                HttpMethod.Post,
+                ContactsLookupPath,
+                clientId: G4ServiceClient,
+                permissions: new[] { Constants.Permissions.ContactsRead });
+            maxBatchRequest.Content = JsonContent.Create(new
+            {
+                purpose = ClubNotificationPurpose,
+                userIds = validBatch,
+            });
+
+            using var maxBatchResponse = await host.Client.SendAsync(maxBatchRequest, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, maxBatchResponse.StatusCode);
+            AssertNoStoreHeader(maxBatchResponse);
+            using var maxBatchDoc = JsonDocument.Parse(await maxBatchResponse.Content.ReadAsStringAsync(cancellationToken));
+            var onlyItem = Assert.Single(maxBatchDoc.RootElement.GetProperty(@"items").EnumerateArray());
+            Assert.Equal(@"usr_member_active", onlyItem.GetProperty(@"userId").GetString());
+
+            // 0 elementos -> 400 INVALID_REQUEST.
+            using var emptyRequest = CreateServiceRequest(
+                HttpMethod.Post,
+                ContactsLookupPath,
+                clientId: G4ServiceClient,
+                permissions: new[] { Constants.Permissions.ContactsRead });
+            emptyRequest.Content = JsonContent.Create(new
+            {
+                purpose = ClubNotificationPurpose,
+                userIds = Array.Empty<string>(),
+            });
+            using var emptyResponse = await host.Client.SendAsync(emptyRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                emptyResponse,
+                HttpStatusCode.BadRequest,
+                InvalidRequestCode,
+                ContactsLookupPath,
+                expectedCorrelationId: null,
+                cancellationToken);
+
+            // 101 elementos -> 400 INVALID_REQUEST.
+            using var overLimitRequest = CreateServiceRequest(
+                HttpMethod.Post,
+                ContactsLookupPath,
+                clientId: G4ServiceClient,
+                permissions: new[] { Constants.Permissions.ContactsRead });
+            overLimitRequest.Content = JsonContent.Create(new
+            {
+                purpose = ClubNotificationPurpose,
+                userIds = Enumerable.Range(1, 101).Select(index => $@"usr_contact_batch_{index:D3}").ToArray(),
+            });
+            using var overLimitResponse = await host.Client.SendAsync(overLimitRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                overLimitResponse,
+                HttpStatusCode.BadRequest,
+                InvalidRequestCode,
+                ContactsLookupPath,
+                expectedCorrelationId: null,
+                cancellationToken);
+
+            // purpose inválido -> 400 INVALID_REQUEST.
+            using var invalidPurposeRequest = CreateServiceRequest(
+                HttpMethod.Post,
+                ContactsLookupPath,
+                clientId: G4ServiceClient,
+                permissions: new[] { Constants.Permissions.ContactsRead });
+            invalidPurposeRequest.Content = JsonContent.Create(new
+            {
+                purpose = @"marketing-campaign",
+                userIds = new[] { @"usr_member_active" },
+            });
+            using var invalidPurposeResponse = await host.Client.SendAsync(invalidPurposeRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                invalidPurposeResponse,
+                HttpStatusCode.BadRequest,
+                InvalidRequestCode,
+                ContactsLookupPath,
+                expectedCorrelationId: null,
+                cancellationToken);
+
+            // userId mal formado -> 400 INVALID_REQUEST.
+            using var invalidIdRequest = CreateServiceRequest(
+                HttpMethod.Post,
+                ContactsLookupPath,
+                clientId: G4ServiceClient,
+                permissions: new[] { Constants.Permissions.ContactsRead });
+            invalidIdRequest.Content = JsonContent.Create(new
+            {
+                purpose = ClubNotificationPurpose,
+                userIds = new[] { @"not_a_user_id" },
+            });
+            using var invalidIdResponse = await host.Client.SendAsync(invalidIdRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                invalidIdResponse,
+                HttpStatusCode.BadRequest,
+                InvalidRequestCode,
+                ContactsLookupPath,
+                expectedCorrelationId: null,
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// Verifica que <c>POST /api/v1/identity/contacts/lookup</c> devuelve 401
+        /// <c>UNAUTHENTICATED</c> sin credenciales y 403 <c>FORBIDDEN</c> cuando el token carece
+        /// del permiso <c>identity.contacts.read</c>, pertenece a otro servicio o a un usuario humano (T086, T087).
+        /// </summary>
+        [Fact]
+        public async Task PostContactsLookupReturns401WithoutCredentialsAnd403WithoutContactsReadPermission()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            var payload = new
+            {
+                purpose = ClubNotificationPurpose,
+                userIds = new[] { @"usr_member_active" },
+            };
+
+            using var anonymousRequest = new HttpRequestMessage(HttpMethod.Post, ContactsLookupPath)
+            {
+                Content = JsonContent.Create(payload),
+            };
+            using var anonymousResponse = await host.Client.SendAsync(anonymousRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                anonymousResponse,
+                HttpStatusCode.Unauthorized,
+                Constants.ErrorCodes.IntegrationUnauthenticated,
+                ContactsLookupPath,
+                expectedCorrelationId: null,
+                cancellationToken,
+                expectWwwAuthenticate: true);
+
+            using var wrongClientRequest = CreateServiceRequest(
+                HttpMethod.Post,
+                ContactsLookupPath,
+                clientId: G3ServiceClient,
+                permissions: new[] { Constants.Permissions.ContactsRead });
+            wrongClientRequest.Content = JsonContent.Create(payload);
+            using var wrongClientResponse = await host.Client.SendAsync(wrongClientRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                wrongClientResponse,
+                HttpStatusCode.Forbidden,
+                Constants.ErrorCodes.IntegrationForbidden,
+                ContactsLookupPath,
+                expectedCorrelationId: null,
+                cancellationToken);
+
+            using var wrongPermissionRequest = CreateServiceRequest(
+                HttpMethod.Post,
+                ContactsLookupPath,
+                clientId: G4ServiceClient,
+                permissions: new[] { Constants.Permissions.UserVerify });
+            wrongPermissionRequest.Content = JsonContent.Create(payload);
+            using var wrongPermissionResponse = await host.Client.SendAsync(wrongPermissionRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                wrongPermissionResponse,
+                HttpStatusCode.Forbidden,
+                Constants.ErrorCodes.IntegrationForbidden,
+                ContactsLookupPath,
+                expectedCorrelationId: null,
+                cancellationToken);
+
+            using var wrongAudienceRequest = CreateServiceRequest(
+                HttpMethod.Post,
+                ContactsLookupPath,
+                clientId: G4ServiceClient,
+                audience: @"g4-api",
+                permissions: new[] { Constants.Permissions.ContactsRead });
+            wrongAudienceRequest.Content = JsonContent.Create(payload);
+            using var wrongAudienceResponse = await host.Client.SendAsync(wrongAudienceRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                wrongAudienceResponse,
+                HttpStatusCode.Forbidden,
+                Constants.ErrorCodes.IntegrationForbidden,
+                ContactsLookupPath,
+                expectedCorrelationId: null,
+                cancellationToken);
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_contacts_human_caller",
+                userId: @"usr_admin_club",
+                cancellationToken: cancellationToken);
+
+            using var humanRequest = CreateAuthenticatedRequest(
+                HttpMethod.Post,
+                ContactsLookupPath,
+                userId: @"usr_admin_club",
+                sessionId: @"ses_contacts_human_caller",
+                roles: new[] { Constants.Roles.ClubAdmin },
+                permissions: new[] { Constants.Permissions.ContactsRead },
+                audience: IdentityAudience,
+                scope: IdentityScope);
+            humanRequest.Content = JsonContent.Create(payload);
+            using var humanResponse = await host.Client.SendAsync(humanRequest, cancellationToken);
+            await AssertIntegrationProblemAsync(
+                humanResponse,
+                HttpStatusCode.Forbidden,
+                Constants.ErrorCodes.IntegrationForbidden,
+                ContactsLookupPath,
+                expectedCorrelationId: null,
+                cancellationToken);
+        }
+
+        private static async Task AssertIntegrationProblemAsync(
+            HttpResponseMessage response,
+            HttpStatusCode expectedStatus,
+            string expectedCode,
+            string expectedInstance,
+            string? expectedCorrelationId,
+            CancellationToken cancellationToken,
+            bool expectWwwAuthenticate = false)
+        {
+            Assert.Equal(expectedStatus, response.StatusCode);
+            Assert.Equal(Constants.ContentTypes.ProblemJson, response.Content.Headers.ContentType?.MediaType);
+            AssertNoStoreHeader(response);
+
+            var correlationHeader = Assert.Single(response.Headers.GetValues(Constants.Headers.CorrelationId));
+            Assert.False(String.IsNullOrWhiteSpace(correlationHeader));
+            if (!String.IsNullOrWhiteSpace(expectedCorrelationId))
+            {
+                Assert.Equal(expectedCorrelationId, correlationHeader);
+            }
+
+            if (expectWwwAuthenticate)
+            {
+                Assert.True(response.Headers.TryGetValues(@"WWW-Authenticate", out var authValues));
+                Assert.Contains(@"Bearer", Assert.Single(authValues), StringComparison.Ordinal);
+            }
+
+            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            var root = problem.RootElement;
+            Assert.Equal((int)expectedStatus, root.GetProperty(@"status").GetInt32());
+            Assert.Equal(expectedCode, root.GetProperty(@"code").GetString());
+            Assert.Equal(expectedInstance, root.GetProperty(@"instance").GetString());
+            Assert.False(String.IsNullOrWhiteSpace(root.GetProperty(@"type").GetString()));
+            Assert.False(String.IsNullOrWhiteSpace(root.GetProperty(@"title").GetString()));
+            Assert.False(String.IsNullOrWhiteSpace(root.GetProperty(@"detail").GetString()));
+            Assert.False(String.IsNullOrWhiteSpace(root.GetProperty(@"traceId").GetString()));
+        }
+
+        private static void AssertContactChannel(
+            JsonElement channel,
+            string expectedType,
+            string expectedAddress)
+        {
+            Assert.Equal(expectedType, channel.GetProperty(@"type").GetString());
+            Assert.Equal(expectedAddress, channel.GetProperty(@"address").GetString());
+            Assert.True(channel.GetProperty(@"verified").GetBoolean());
+            Assert.NotEqual(default, channel.GetProperty(@"consentedAt").GetDateTimeOffset());
+        }
+
         private static void AssertNoStoreHeader(HttpResponseMessage response)
         {
             Assert.True(response.Headers.TryGetValues(Constants.Headers.CacheControl, out var values));
@@ -1299,7 +2391,10 @@ namespace G1.Identity.ContractTests
             string userId,
             string? sessionId = null,
             IEnumerable<string>? roles = null,
-            IEnumerable<string>? permissions = null)
+            IEnumerable<string>? permissions = null,
+            string? clientId = null,
+            string? audience = null,
+            string? scope = null)
         {
             var request = new HttpRequestMessage(method, path);
             request.Headers.TryAddWithoutValidation(TestUserIdHeader, userId);
@@ -1327,7 +2422,42 @@ namespace G1.Identity.ContractTests
                 }
             }
 
+            if (!String.IsNullOrWhiteSpace(clientId))
+            {
+                request.Headers.TryAddWithoutValidation(TestClientIdHeader, clientId);
+            }
+
+            if (!String.IsNullOrWhiteSpace(audience))
+            {
+                request.Headers.TryAddWithoutValidation(TestAudienceHeader, audience);
+            }
+
+            if (!String.IsNullOrWhiteSpace(scope))
+            {
+                request.Headers.TryAddWithoutValidation(TestScopeHeader, scope);
+            }
+
             return request;
+        }
+
+        private static HttpRequestMessage CreateServiceRequest(
+            HttpMethod method,
+            string path,
+            string clientId,
+            IEnumerable<string>? permissions = null,
+            string? audience = IdentityAudience,
+            string? scope = IdentityScope)
+        {
+            return CreateAuthenticatedRequest(
+                method,
+                path,
+                userId: clientId,
+                sessionId: null,
+                roles: null,
+                permissions: permissions,
+                clientId: clientId,
+                audience: audience,
+                scope: scope);
         }
 
         private static async Task<Session> SeedSessionAsync(
@@ -1457,6 +2587,26 @@ namespace G1.Identity.ContractTests
 
                 AddDelimitedClaims(claims, Constants.Claims.Roles, TestRolesHeader);
                 AddDelimitedClaims(claims, Constants.Claims.Permissions, TestPermissionsHeader);
+
+                if (Request.Headers.TryGetValue(TestClientIdHeader, out var clientIdValues))
+                {
+                    var clientId = clientIdValues.ToString().Trim();
+                    if (!String.IsNullOrWhiteSpace(clientId))
+                    {
+                        claims.Add(new Claim(Constants.Claims.ClientId, clientId));
+                    }
+                }
+
+                AddDelimitedClaims(claims, Constants.Claims.Audience, TestAudienceHeader);
+
+                if (Request.Headers.TryGetValue(TestScopeHeader, out var scopeValues))
+                {
+                    var scope = scopeValues.ToString().Trim();
+                    if (!String.IsNullOrWhiteSpace(scope))
+                    {
+                        claims.Add(new Claim(Constants.Claims.Scope, scope));
+                    }
+                }
 
                 var identity = new ClaimsIdentity(claims, Scheme.Name);
                 var principal = new ClaimsPrincipal(identity);
