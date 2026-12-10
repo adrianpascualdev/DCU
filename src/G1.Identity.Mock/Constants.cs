@@ -94,6 +94,8 @@ namespace G1.Identity.Mock
             internal const string UserSummaryRead = @"identity.users.summary.read";
             internal const string UserLookup = @"identity.users.lookup";
             internal const string IdentityAdmin = @"identity.admin";
+            internal const string UserVerify = @"identity.users.verify";
+            internal const string ContactsRead = @"identity.contacts.read";
         }
 
         /// <summary>
@@ -105,6 +107,9 @@ namespace G1.Identity.Mock
             internal const string Roles = @"roles";
             internal const string Subject = @"sub";
             internal const string SessionId = @"sid";
+            internal const string ClientId = @"client_id";
+            internal const string Audience = @"aud";
+            internal const string Scope = @"scope";
         }
 
         /// <summary>
@@ -265,6 +270,9 @@ namespace G1.Identity.Mock
             internal const string Logout = @"logout";
             internal const string SessionRevoked = @"session_revoked";
             internal const string TokenRevoked = @"token_revoked";
+            internal const string IdentityVerification = @"identity_verification";
+            internal const string GuardianDelegation = @"guardian_delegation";
+            internal const string ContactsLookup = @"contacts_lookup";
         }
 
         /// <summary>

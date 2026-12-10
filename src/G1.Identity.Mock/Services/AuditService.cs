@@ -38,6 +38,46 @@ namespace G1.Identity.Mock.Services
         }
 
         /// <inheritdoc />
+        public void RecordVerification(string actorId, string userId, string result, string correlationId)
+        {
+            Record(Constants.AuditEvents.IdentityVerification,
+                actorId == "g3-service" ? actorId : "unknown",
+                SafeUserId(userId), SafeResult(result), correlationId);
+        }
+
+        /// <inheritdoc />
+        public void RecordDelegation(string guardianUserId, string subjectUserId, string result, string correlationId)
+        {
+            Record(Constants.AuditEvents.GuardianDelegation, SafeUserId(guardianUserId),
+                SafeUserId(subjectUserId), SafeResult(result), correlationId);
+        }
+
+        /// <inheritdoc />
+        public void RecordContactsLookup(string actorId, int requestedCount, string result, string correlationId)
+        {
+            Record(Constants.AuditEvents.ContactsLookup,
+                actorId == "g4-service" ? actorId : "unknown",
+                $"batch:{Math.Clamp(requestedCount, 0, 100)}", SafeResult(result), correlationId);
+        }
+
+        private static string SafeResult(string? result) => result switch
+        {
+            "success" or "active" or "inactive" or "not_found" or "denied"
+                or "invalid" or "error" or "rate_limited" => result,
+            _ => "error",
+        };
+
+        private static string SafeUserId(string? value)
+        {
+            return value is not null
+                && value.StartsWith("usr_", StringComparison.Ordinal)
+                && value.Length is > 4 and <= 128
+                && value.AsSpan(4).IndexOfAnyExcept("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-".AsSpan()) < 0
+                ? value
+                : "invalid";
+        }
+
+        /// <inheritdoc />
         public IReadOnlyList<AuditEvent> List()
         {
             return _events.ToArray();
