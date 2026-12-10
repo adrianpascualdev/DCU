@@ -104,7 +104,7 @@ namespace G1.Identity.Mock.Endpoints
             var activeSession = caller.Session;
 
             var roles = await GetActiveRolesAsync(dbContext, persona.UserId, cancellationToken);
-            var effectivePermissions = await GetEffectivePermissionsAsync(dbContext, persona, roles, cancellationToken);
+            var effectivePermissions = await GetEffectivePermissionsAsync(httpContext, dbContext, persona, cancellationToken);
             var authenticationMethods = activeSession.AuthenticationMethods.Count > 0
                 ? activeSession.AuthenticationMethods
                 : persona.AuthenticationMethods.ToArray();
@@ -439,23 +439,30 @@ namespace G1.Identity.Mock.Endpoints
         }
 
         private static async Task<string[]> GetEffectivePermissionsAsync(
+            HttpContext httpContext,
             G1IdentityDbContext dbContext,
             MockPersona persona,
-            IReadOnlyCollection<string> activeRoles,
             CancellationToken cancellationToken)
         {
-            if (!persona.EmailVerified || activeRoles.Count == 0)
+            if (!persona.EmailVerified)
             {
                 return Array.Empty<string>();
             }
 
-            return await dbContext.RolePermissions
-                .AsNoTracking()
-                .Where(rolePermission => rolePermission.Granted && activeRoles.Contains(rolePermission.RoleCode))
-                .Select(rolePermission => rolePermission.PermissionCode)
-                .Distinct()
-                .OrderBy(permissionCode => permissionCode)
-                .ToArrayAsync(cancellationToken);
+            var permissionService = httpContext.RequestServices.GetService<IUserPermissionAssignmentService>();
+            if (permissionService is not null)
+            {
+                var activePermissions = await permissionService.GetActivePermissionsAsync(
+                    persona.UserId,
+                    cancellationToken);
+
+                return activePermissions.ToArray();
+            }
+
+            return await UserPermissionAssignmentService.QueryActivePermissionsAsync(
+                dbContext,
+                persona.UserId,
+                cancellationToken);
         }
 
         private static bool IsValidUserId(string? userId)

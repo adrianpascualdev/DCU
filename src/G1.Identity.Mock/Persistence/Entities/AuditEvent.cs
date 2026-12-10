@@ -110,7 +110,17 @@ namespace G1.Identity.Mock.Persistence.Entities
         /// <summary>
         /// Reinicio de los datos del mock.
         /// </summary>
-        MockReset
+        MockReset,
+
+        /// <summary>
+        /// Concesión directa de un permiso a una persona (D-018).
+        /// </summary>
+        PermissionGranted,
+
+        /// <summary>
+        /// Revocación directa de un permiso a una persona (D-018).
+        /// </summary>
+        PermissionRevoked
     }
 
     /// <summary>
