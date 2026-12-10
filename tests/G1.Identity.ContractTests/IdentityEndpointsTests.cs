@@ -175,6 +175,202 @@ namespace G1.Identity.ContractTests
         }
 
         /// <summary>
+        /// Verifica que <c>GET /api/v1/identity/me</c> resuelve permisos exclusivamente desde
+        /// <see cref="UserPermissionAssignment"/>, no deduce permisos de roles (ni siquiera de <c>club_admin</c>)
+        /// y devuelve permisos directos incluso para usuarios sin roles asignados (T084 y T085).
+        /// </summary>
+        [Fact]
+        public async Task GetMeResolvesDirectPermissionsOnlyAndNeverDerivesPermissionsFromRoles()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            // 1. Asignar el rol club_admin a coach.ana sin conceder UserPermissionAssignment: /me debe devolver permissions=[].
+            using (var scope = host.Services.CreateScope())
+            {
+                var dbContext = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
+                dbContext.RoleAssignments.Add(new RoleAssignment
+                {
+                    AssignmentId = @"asg_usr_coach_ana_club_admin_no_perm",
+                    UserId = @"usr_coach_ana",
+                    RoleCode = Constants.Roles.ClubAdmin,
+                    GrantedBy = @"system",
+                    GrantedAt = DateTimeOffset.UtcNow,
+                    Reason = @"Verificación D-018: rol privilegiado sin permisos directos",
+                });
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_me_coach_privileged_role",
+                userId: @"usr_coach_ana",
+                cancellationToken: cancellationToken);
+
+            using var coachRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                MePath,
+                userId: @"usr_coach_ana",
+                sessionId: @"ses_me_coach_privileged_role",
+                roles: new[] { Constants.Roles.ClubAdmin, Constants.Roles.Coach });
+
+            using var coachResponse = await host.Client.SendAsync(coachRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                coachResponse,
+                MePath,
+                @"get",
+                HttpStatusCode.OK,
+                cancellationToken);
+
+            using var coachDoc = JsonDocument.Parse(await coachResponse.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal(new[] { Constants.Roles.ClubAdmin, Constants.Roles.Coach }, ReadStringArray(coachDoc.RootElement, @"roles"));
+            Assert.Empty(ReadStringArray(coachDoc.RootElement, @"permissions"));
+
+            // 2. Conceder un permiso directo a usr_no_role (sin ningún rol): /me debe reflejarlo inmediatamente.
+            using (var scope = host.Services.CreateScope())
+            {
+                var permissionService = scope.ServiceProvider.GetRequiredService<IUserPermissionAssignmentService>();
+                var grantResult = await permissionService.GrantAsync(
+                    @"usr_no_role",
+                    Constants.Permissions.UserLookup,
+                    @"usr_admin_club",
+                    @"corr-me-direct-grant",
+                    cancellationToken);
+
+                Assert.True(grantResult.Succeeded);
+            }
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_me_no_role_direct_perm",
+                userId: @"usr_no_role",
+                cancellationToken: cancellationToken);
+
+            using var noRoleRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                MePath,
+                userId: @"usr_no_role",
+                sessionId: @"ses_me_no_role_direct_perm");
+
+            using var noRoleResponse = await host.Client.SendAsync(noRoleRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                noRoleResponse,
+                MePath,
+                @"get",
+                HttpStatusCode.OK,
+                cancellationToken);
+
+            using var noRoleDoc = JsonDocument.Parse(await noRoleResponse.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Empty(ReadStringArray(noRoleDoc.RootElement, @"roles"));
+            Assert.Equal(new[] { Constants.Permissions.UserLookup }, ReadStringArray(noRoleDoc.RootElement, @"permissions"));
+        }
+
+        /// <summary>
+        /// Verifica que <c>GET /api/v1/identity/me</c> refleja inmediatamente las revocaciones y reconcesiones
+        /// realizadas sobre <see cref="UserPermissionAssignment"/> (D-018, D-022 y T085).
+        /// </summary>
+        [Fact]
+        public async Task GetMeReflectsDirectPermissionRevocationAndRegrantImmediately()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_me_admin_revoke_live",
+                userId: @"usr_admin_club",
+                cancellationToken: cancellationToken);
+
+            // Estado inicial: los 3 permisos directos sembrados para usr_admin_club.
+            using (var beforeRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                MePath,
+                userId: @"usr_admin_club",
+                sessionId: @"ses_me_admin_revoke_live",
+                roles: new[] { Constants.Roles.ClubAdmin }))
+            using (var beforeResponse = await host.Client.SendAsync(beforeRequest, cancellationToken))
+            {
+                await ContractResponseAssertions.MatchesAsync(beforeResponse, MePath, @"get", HttpStatusCode.OK, cancellationToken);
+                using var beforeDoc = JsonDocument.Parse(await beforeResponse.Content.ReadAsStringAsync(cancellationToken));
+                Assert.Equal(
+                    new[]
+                    {
+                        Constants.Permissions.IdentityAdmin,
+                        Constants.Permissions.UserLookup,
+                        Constants.Permissions.UserSummaryRead,
+                    },
+                    ReadStringArray(beforeDoc.RootElement, @"permissions"));
+            }
+
+            // Revocar identity.admin: /me deja de devolverlo al instante.
+            using (var scope = host.Services.CreateScope())
+            {
+                var permissionService = scope.ServiceProvider.GetRequiredService<IUserPermissionAssignmentService>();
+                var revokeResult = await permissionService.RevokeAsync(
+                    @"usr_admin_club",
+                    Constants.Permissions.IdentityAdmin,
+                    @"usr_admin_club",
+                    @"corr-me-revoke-live",
+                    cancellationToken);
+
+                Assert.True(revokeResult.Succeeded);
+            }
+
+            using (var afterRevokeRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                MePath,
+                userId: @"usr_admin_club",
+                sessionId: @"ses_me_admin_revoke_live",
+                roles: new[] { Constants.Roles.ClubAdmin }))
+            using (var afterRevokeResponse = await host.Client.SendAsync(afterRevokeRequest, cancellationToken))
+            {
+                await ContractResponseAssertions.MatchesAsync(afterRevokeResponse, MePath, @"get", HttpStatusCode.OK, cancellationToken);
+                using var afterRevokeDoc = JsonDocument.Parse(await afterRevokeResponse.Content.ReadAsStringAsync(cancellationToken));
+                Assert.Equal(
+                    new[]
+                    {
+                        Constants.Permissions.UserLookup,
+                        Constants.Permissions.UserSummaryRead,
+                    },
+                    ReadStringArray(afterRevokeDoc.RootElement, @"permissions"));
+            }
+
+            // Reconceder identity.admin: /me vuelve a incluirlo de inmediato.
+            using (var scope = host.Services.CreateScope())
+            {
+                var permissionService = scope.ServiceProvider.GetRequiredService<IUserPermissionAssignmentService>();
+                var regrantResult = await permissionService.GrantAsync(
+                    @"usr_admin_club",
+                    Constants.Permissions.IdentityAdmin,
+                    @"usr_admin_club",
+                    @"corr-me-regrant-live",
+                    cancellationToken);
+
+                Assert.True(regrantResult.Succeeded);
+            }
+
+            using (var afterRegrantRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                MePath,
+                userId: @"usr_admin_club",
+                sessionId: @"ses_me_admin_revoke_live",
+                roles: new[] { Constants.Roles.ClubAdmin }))
+            using (var afterRegrantResponse = await host.Client.SendAsync(afterRegrantRequest, cancellationToken))
+            {
+                await ContractResponseAssertions.MatchesAsync(afterRegrantResponse, MePath, @"get", HttpStatusCode.OK, cancellationToken);
+                using var afterRegrantDoc = JsonDocument.Parse(await afterRegrantResponse.Content.ReadAsStringAsync(cancellationToken));
+                Assert.Equal(
+                    new[]
+                    {
+                        Constants.Permissions.IdentityAdmin,
+                        Constants.Permissions.UserLookup,
+                        Constants.Permissions.UserSummaryRead,
+                    },
+                    ReadStringArray(afterRegrantDoc.RootElement, @"permissions"));
+            }
+        }
+
+        /// <summary>
         /// Verifica que <c>GET /api/v1/identity/me</c> devuelve 401 con código <c>identity.session.required</c>
         /// cuando la petición no incluye autenticación.
         /// </summary>

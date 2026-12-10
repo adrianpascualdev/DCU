@@ -133,30 +133,67 @@ namespace G1.Identity.Mock.Endpoints
                         .ToArray(),
                     StringComparer.Ordinal);
 
-            var distinctRoleCodes = rolesByUser.Values
-                .SelectMany(roleCodes => roleCodes)
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
+            var permissionService = httpContext.RequestServices.GetService<IUserPermissionAssignmentService>();
+            var permissionsByUser = permissionService is not null
+                ? await permissionService.GetActivePermissionsByUsersAsync(userIds, cancellationToken)
+                : await UserPermissionAssignmentService.QueryActivePermissionsByUsersAsync(dbContext, userIds, cancellationToken);
 
-            var grantedRolePermissions = distinctRoleCodes.Count == 0
-                ? new List<RolePermission>()
-                : await dbContext.RolePermissions
-                    .AsNoTracking()
-                    .Where(rolePermission => rolePermission.Granted && distinctRoleCodes.Contains(rolePermission.RoleCode))
-                    .ToListAsync(cancellationToken);
+            var channels = await dbContext.ContactChannelConsents
+                .AsNoTracking()
+                .Where(channel => userIds.Contains(channel.UserId) && channel.RevokedAtUtc == null)
+                .ToListAsync(cancellationToken);
 
-            var permissionsByRole = grantedRolePermissions
-                .GroupBy(rolePermission => rolePermission.RoleCode, StringComparer.Ordinal)
+            var channelsByUser = channels
+                .GroupBy(channel => channel.UserId, StringComparer.Ordinal)
                 .ToDictionary(
                     group => group.Key,
                     group => group
-                        .Select(rolePermission => rolePermission.PermissionCode)
-                        .Distinct(StringComparer.Ordinal)
+                        .OrderBy(channel => channel.Type, StringComparer.Ordinal)
+                        .ThenBy(channel => channel.Address, StringComparer.Ordinal)
+                        .Select(channel => new MockPersonaChannelResponse
+                        {
+                            Type = channel.Type,
+                            Address = channel.Address,
+                            Verified = channel.Verified,
+                            Consented = channel.IsConsented(),
+                        })
+                        .ToArray(),
+                    StringComparer.Ordinal);
+
+            var timeProvider = httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+            var nowUtc = timeProvider.GetUtcNow();
+
+            var delegations = await dbContext.GuardianDelegations
+                .AsNoTracking()
+                .Where(delegation => userIds.Contains(delegation.GuardianUserId) && delegation.RevokedAtUtc == null)
+                .ToListAsync(cancellationToken);
+
+            var delegationsByGuardian = delegations
+                .Where(delegation => delegation.IsActive(nowUtc))
+                .GroupBy(delegation => delegation.GuardianUserId, StringComparer.Ordinal)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group
+                        .OrderBy(delegation => delegation.SubjectUserId, StringComparer.Ordinal)
+                        .Select(delegation => new MockPersonaDelegationResponse
+                        {
+                            SubjectUserId = delegation.SubjectUserId,
+                            Status = delegation.Status,
+                            Modules = delegation.Modules
+                                .Distinct(StringComparer.Ordinal)
+                                .OrderBy(module => module, StringComparer.Ordinal)
+                                .ToArray(),
+                        })
                         .ToArray(),
                     StringComparer.Ordinal);
 
             var items = personas
-                .Select(persona => BuildPersonaItem(persona, rolesByUser, permissionsByRole))
+                .Select(persona => BuildPersonaItem(
+                    persona,
+                    rolesByUser,
+                    permissionsByUser,
+                    channelsByUser,
+                    delegationsByGuardian))
                 .ToArray();
 
             var response = new MockPersonaListResponse
@@ -191,6 +228,9 @@ namespace G1.Identity.Mock.Endpoints
                 var auditEvents = await dbContext.AuditEvents.ToListAsync(cancellationToken);
                 var openIddictTokens = await dbContext.Set<OpenIddictEntityFrameworkCoreToken>().ToListAsync(cancellationToken);
                 var openIddictAuthorizations = await dbContext.Set<OpenIddictEntityFrameworkCoreAuthorization>().ToListAsync(cancellationToken);
+                var guardianDelegations = await dbContext.GuardianDelegations.ToListAsync(cancellationToken);
+                var contactChannelConsents = await dbContext.ContactChannelConsents.ToListAsync(cancellationToken);
+                var userPermissionAssignments = await dbContext.UserPermissionAssignments.ToListAsync(cancellationToken);
                 var roleAssignments = await dbContext.RoleAssignments.ToListAsync(cancellationToken);
                 var rolePermissions = await dbContext.RolePermissions.ToListAsync(cancellationToken);
                 var personas = await dbContext.MockPersonas.ToListAsync(cancellationToken);
@@ -203,6 +243,9 @@ namespace G1.Identity.Mock.Endpoints
                 dbContext.AuditEvents.RemoveRange(auditEvents);
                 dbContext.Set<OpenIddictEntityFrameworkCoreToken>().RemoveRange(openIddictTokens);
                 dbContext.Set<OpenIddictEntityFrameworkCoreAuthorization>().RemoveRange(openIddictAuthorizations);
+                dbContext.GuardianDelegations.RemoveRange(guardianDelegations);
+                dbContext.ContactChannelConsents.RemoveRange(contactChannelConsents);
+                dbContext.UserPermissionAssignments.RemoveRange(userPermissionAssignments);
                 dbContext.RoleAssignments.RemoveRange(roleAssignments);
                 dbContext.RolePermissions.RemoveRange(rolePermissions);
                 dbContext.MockPersonas.RemoveRange(personas);
@@ -279,13 +322,23 @@ namespace G1.Identity.Mock.Endpoints
         private static MockPersonaItemResponse BuildPersonaItem(
             MockPersona persona,
             IReadOnlyDictionary<string, string[]> rolesByUser,
-            IReadOnlyDictionary<string, string[]> permissionsByRole)
+            IReadOnlyDictionary<string, string[]> permissionsByUser,
+            IReadOnlyDictionary<string, MockPersonaChannelResponse[]> channelsByUser,
+            IReadOnlyDictionary<string, MockPersonaDelegationResponse[]> delegationsByGuardian)
         {
             var roles = rolesByUser.TryGetValue(persona.UserId, out var assignedRoles)
                 ? assignedRoles
                 : Array.Empty<string>();
 
-            var effectivePermissions = CalculateEffectivePermissions(persona, roles, permissionsByRole);
+            var effectivePermissions = CalculateEffectivePermissions(persona, permissionsByUser);
+
+            var channels = channelsByUser.TryGetValue(persona.UserId, out var personaChannels)
+                ? personaChannels
+                : Array.Empty<MockPersonaChannelResponse>();
+
+            var delegations = delegationsByGuardian.TryGetValue(persona.UserId, out var personaDelegations)
+                ? personaDelegations
+                : Array.Empty<MockPersonaDelegationResponse>();
 
             return new MockPersonaItemResponse
             {
@@ -296,9 +349,12 @@ namespace G1.Identity.Mock.Endpoints
                 EmailVerified = persona.EmailVerified,
                 PhoneVerified = persona.PhoneVerified,
                 Status = MapStatus(persona.Status),
+                VerificationStatus = persona.GetVerificationStatus(),
                 IsMinor = persona.IsMinor,
                 Roles = roles,
                 Permissions = effectivePermissions,
+                Channels = channels,
+                Delegations = delegations,
                 AuthenticationMethods = persona.AuthenticationMethods.ToArray(),
                 Labels = persona.Labels.ToArray(),
             };
@@ -306,29 +362,16 @@ namespace G1.Identity.Mock.Endpoints
 
         private static string[] CalculateEffectivePermissions(
             MockPersona persona,
-            IReadOnlyCollection<string> roles,
-            IReadOnlyDictionary<string, string[]> permissionsByRole)
+            IReadOnlyDictionary<string, string[]> permissionsByUser)
         {
-            if (!persona.CanAuthorize() || !persona.EmailVerified || roles.Count == 0)
+            if (!persona.CanAuthorize() || !persona.EmailVerified)
             {
                 return Array.Empty<string>();
             }
 
-            var effectivePermissions = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var roleCode in roles)
-            {
-                if (permissionsByRole.TryGetValue(roleCode, out var rolePermissions))
-                {
-                    foreach (var permissionCode in rolePermissions)
-                    {
-                        effectivePermissions.Add(permissionCode);
-                    }
-                }
-            }
-
-            return effectivePermissions
-                .OrderBy(permissionCode => permissionCode, StringComparer.Ordinal)
-                .ToArray();
+            return permissionsByUser.TryGetValue(persona.UserId, out var assignedPermissions)
+                ? assignedPermissions
+                : Array.Empty<string>();
         }
 
         private static string MapStatus(PersonaStatus status)
@@ -383,15 +426,41 @@ namespace G1.Identity.Mock.Endpoints
 
             public string Status { get; set; } = String.Empty;
 
+            public string VerificationStatus { get; set; } = String.Empty;
+
             public bool IsMinor { get; set; }
 
             public IReadOnlyList<string> Roles { get; set; } = Array.Empty<string>();
 
             public IReadOnlyList<string> Permissions { get; set; } = Array.Empty<string>();
 
+            public IReadOnlyList<MockPersonaChannelResponse> Channels { get; set; } = Array.Empty<MockPersonaChannelResponse>();
+
+            public IReadOnlyList<MockPersonaDelegationResponse> Delegations { get; set; } = Array.Empty<MockPersonaDelegationResponse>();
+
             public IReadOnlyList<string> AuthenticationMethods { get; set; } = Array.Empty<string>();
 
             public IReadOnlyList<string> Labels { get; set; } = Array.Empty<string>();
+        }
+
+        private sealed class MockPersonaChannelResponse
+        {
+            public string Type { get; set; } = String.Empty;
+
+            public string Address { get; set; } = String.Empty;
+
+            public bool Verified { get; set; }
+
+            public bool Consented { get; set; }
+        }
+
+        private sealed class MockPersonaDelegationResponse
+        {
+            public string SubjectUserId { get; set; } = String.Empty;
+
+            public string Status { get; set; } = String.Empty;
+
+            public IReadOnlyList<string> Modules { get; set; } = Array.Empty<string>();
         }
     }
 }

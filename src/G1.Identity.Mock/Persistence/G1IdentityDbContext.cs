@@ -47,6 +47,21 @@ namespace G1.Identity.Mock.Persistence
         public DbSet<RoleAssignment> RoleAssignments { get; set; } = null!;
 
         /// <summary>
+        /// Asignaciones directas de permisos a personas (D-018).
+        /// </summary>
+        public DbSet<UserPermissionAssignment> UserPermissionAssignments { get; set; } = null!;
+
+        /// <summary>
+        /// Canales de contacto y consentimientos por propósito (G1.md v1.1, D-021).
+        /// </summary>
+        public DbSet<ContactChannelConsent> ContactChannelConsents { get; set; } = null!;
+
+        /// <summary>
+        /// Delegaciones tutor-menor para los contratos intergrupales (G1.md v1.1).
+        /// </summary>
+        public DbSet<GuardianDelegation> GuardianDelegations { get; set; } = null!;
+
+        /// <summary>
         /// Sesiones activas e históricas.
         /// </summary>
         public DbSet<Session> Sessions { get; set; } = null!;
@@ -121,6 +136,74 @@ namespace G1.Identity.Mock.Persistence
                 entity.Property(e => e.RoleCode).IsRequired();
                 entity.Property(e => e.GrantedBy).IsRequired();
                 entity.Property(e => e.Reason).IsRequired();
+            });
+
+            // Configuración de UserPermissionAssignment (D-018, separado de RolePermission)
+            modelBuilder.Entity<UserPermissionAssignment>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Id).IsRequired();
+                entity.Property(e => e.UserId).IsRequired();
+                entity.Property(e => e.PermissionCode).IsRequired();
+                entity.Property(e => e.AssignedAtUtc).IsRequired();
+
+                entity.HasOne<MockPersona>()
+                    .WithMany()
+                    .HasForeignKey(e => e.UserId)
+                    .HasPrincipalKey(persona => persona.UserId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasIndex(e => new { e.UserId, e.PermissionCode })
+                    .IsUnique()
+                    .HasFilter("\"RevokedAtUtc\" IS NULL");
+            });
+
+            // Configuración de ContactChannelConsent (G1.md v1.1, D-021)
+            modelBuilder.Entity<ContactChannelConsent>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Id).IsRequired();
+                entity.Property(e => e.UserId).IsRequired();
+                entity.Property(e => e.Type).IsRequired();
+                entity.Property(e => e.Address).IsRequired();
+                entity.Property(e => e.Purpose).IsRequired();
+
+                entity.HasOne<MockPersona>()
+                    .WithMany()
+                    .HasForeignKey(e => e.UserId)
+                    .HasPrincipalKey(persona => persona.UserId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasIndex(e => new { e.UserId, e.Type, e.Purpose })
+                    .IsUnique()
+                    .HasFilter("\"RevokedAtUtc\" IS NULL");
+            });
+
+            // Configuración de GuardianDelegation (G1.md v1.1)
+            modelBuilder.Entity<GuardianDelegation>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Id).IsRequired();
+                entity.Property(e => e.GuardianUserId).IsRequired();
+                entity.Property(e => e.SubjectUserId).IsRequired();
+                entity.Property(e => e.Status).IsRequired();
+                entity.Property(e => e.ValidFromUtc).IsRequired();
+
+                entity.HasOne<MockPersona>()
+                    .WithMany()
+                    .HasForeignKey(e => e.GuardianUserId)
+                    .HasPrincipalKey(persona => persona.UserId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasOne<MockPersona>()
+                    .WithMany()
+                    .HasForeignKey(e => e.SubjectUserId)
+                    .HasPrincipalKey(persona => persona.UserId)
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                entity.HasIndex(e => new { e.GuardianUserId, e.SubjectUserId })
+                    .IsUnique()
+                    .HasFilter("\"RevokedAtUtc\" IS NULL");
             });
 
             // Configuración de Session

@@ -223,6 +223,33 @@ namespace G1.Identity.ContractTests
                 expectedPermissions: Array.Empty<string>(),
                 expectedLabels: Array.Empty<string>());
 
+            // Verificar campos contractuales 2.0.0: verificationStatus, channels y delegations (T085).
+            Assert.Equal(@"active", itemsByKey[@"member.active"].GetProperty(@"verificationStatus").GetString());
+            Assert.Equal(@"inactive", itemsByKey[@"user.inactive"].GetProperty(@"verificationStatus").GetString());
+            Assert.Equal(@"inactive", itemsByKey[@"user.locked"].GetProperty(@"verificationStatus").GetString());
+
+            var memberChannels = itemsByKey[@"member.active"].GetProperty(@"channels").EnumerateArray().ToList();
+            Assert.Equal(2, memberChannels.Count);
+            Assert.Contains(memberChannels, channel =>
+                channel.GetProperty(@"type").GetString() == @"email"
+                && channel.GetProperty(@"verified").GetBoolean()
+                && channel.GetProperty(@"consented").GetBoolean());
+            Assert.Contains(memberChannels, channel =>
+                channel.GetProperty(@"type").GetString() == @"phone"
+                && channel.GetProperty(@"address").GetString() == @"+34600000201"
+                && channel.GetProperty(@"verified").GetBoolean()
+                && channel.GetProperty(@"consented").GetBoolean());
+
+            var tutorDelegations = itemsByKey[@"tutor.familiar"].GetProperty(@"delegations").EnumerateArray().ToList();
+            var tutorDelegation = Assert.Single(tutorDelegations);
+            Assert.Equal(@"usr_player_minor", tutorDelegation.GetProperty(@"subjectUserId").GetString());
+            Assert.Equal(@"active", tutorDelegation.GetProperty(@"status").GetString());
+            var delegationModules = tutorDelegation.GetProperty(@"modules")
+                .EnumerateArray()
+                .Select(module => module.GetString() ?? String.Empty)
+                .ToArray();
+            Assert.Equal(new[] { @"deportiva", @"socios" }, delegationModules);
+
             using var secondResponse = await host.Client.GetAsync(MockPersonasPath, cancellationToken);
             Assert.Equal(HttpStatusCode.OK, secondResponse.StatusCode);
             using var secondDocument = JsonDocument.Parse(await secondResponse.Content.ReadAsStringAsync(cancellationToken));
@@ -537,6 +564,9 @@ namespace G1.Identity.ContractTests
             Assert.Equal(3, await dbContext.Permissions.CountAsync(cancellationToken));
             Assert.Equal(6, await dbContext.RolePermissions.CountAsync(cancellationToken));
             Assert.Equal(14, await dbContext.RoleAssignments.CountAsync(cancellationToken));
+            Assert.Equal(6, await dbContext.UserPermissionAssignments.CountAsync(cancellationToken));
+            Assert.Equal(18, await dbContext.ContactChannelConsents.CountAsync(cancellationToken));
+            Assert.Equal(1, await dbContext.GuardianDelegations.CountAsync(cancellationToken));
 
             var adminPersona = await dbContext.MockPersonas
                 .AsNoTracking()
