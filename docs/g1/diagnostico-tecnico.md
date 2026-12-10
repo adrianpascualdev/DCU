@@ -266,7 +266,7 @@ La validación local con JWKS es la opción por defecto por latencia y desacopla
 - **Ámbitos**: G1 no interpreta los ámbitos de negocio. Si un rol es de equipo, G2 resuelve el equipo con `userId` y sus propios datos. G1 puede transportar una referencia opaca, pero no la valida como regla de G2. D-003 queda cerrada para la fase A con este modelo (2026-11-24); la verificación con G2 corresponde a la fase C.
 - **Tokens**: los permisos efectivos pueden viajar en el token para evitar una consulta por petición. Si el usuario pierde un rol, el token anterior sigue vigente hasta su expiración; la ventana debe documentarse o cubrirse con introspección.
 - **Consumidores**: deben ignorar permisos desconocidos y no conceder por defecto. Un permiso nuevo no debe romper un cliente antiguo.
-- **Contacto**: G1 solo expone el contacto del usuario autenticado en `/me` y `/connect/userinfo` (scope `email`); no hay endpoint de contacto de terceros ni directorio. G4 obtiene los contactos de G3 (D-017, 2026-11-24). Cualquier ampliación futura exige permiso, auditoría y consentimiento de tutor para menores.
+- **Contacto**: en la 1.0.0, G1 solo expone el contacto del usuario autenticado en `/me` y `/connect/userinfo` (scope `email`); no hay endpoint de contacto de terceros ni directorio. G4 obtiene los contactos de G3 (D-017, 2026-11-24). La propuesta 2.0.0 (G1.md v1.1) sustituye esa restricción por `POST /api/v1/identity/contacts/lookup`, con permiso de servicio, consentimiento, auditoría y minimización; no se implementa hasta T073–T093.
 
 ### 6.5 Sesiones
 

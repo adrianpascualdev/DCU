@@ -1,4 +1,7 @@
 using System.Collections.Concurrent;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
@@ -17,6 +20,31 @@ namespace G1.Identity.E2E
     [Collection(nameof(SelectorBrowserCollection))]
     public sealed class ModuleClientSelectorSpecs(SelectorBrowserFixture browser)
     {
+        /// <summary>
+        /// Comprueba que el stub no compite con una ruta GET/POST ya registrada.
+        /// </summary>
+        [Fact(SkipType = typeof(SelectorBrowserFixture), SkipUnless = nameof(SelectorBrowserFixture.IsEnabled),
+            Skip = SelectorBrowserFixture.EnableInstructions)]
+        public async Task ExistingAuthorizationRouteHandlesGetWithoutCompetingWithStub()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            await using var app = builder.Build();
+            app.MapMethods(SelectorHostFixture.AuthorizePath, [HttpMethods.Get, HttpMethods.Post],
+                () => Results.Text("registered-route"));
+            SelectorHostFixture.MapAuthorizeStubWhenMissing(app);
+            await app.StartAsync(cancellationToken);
+
+            await using var context = await browser.NewContextAsync();
+            var page = await context.NewPageAsync();
+            var url = new Uri(new Uri(app.Urls.Single()), SelectorHostFixture.AuthorizePath);
+            var response = await page.GotoAsync(url.AbsoluteUri);
+            Assert.NotNull(response);
+            Assert.Equal(200, response.Status);
+            Assert.Equal("registered-route", await response.TextAsync());
+        }
+
         /// <summary>
         /// Recorre la selección con cada cliente web acordado y comprueba que el
         /// identificador recibido del host se conserva hasta la autorización.
@@ -64,6 +92,7 @@ namespace G1.Identity.E2E
             Assert.DoesNotContain("offline_access", response.Request.PostData, StringComparison.Ordinal);
             Assert.DoesNotContain("refresh_token", response.Request.PostData, StringComparison.Ordinal);
 
+            await page.WaitForURLAsync($"**{SelectorHostFixture.AuthorizePath}?*");
             var redirected = response.Request.RedirectedTo;
             Assert.NotNull(redirected);
             Assert.Equal("GET", redirected.Method);

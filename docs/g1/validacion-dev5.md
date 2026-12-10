@@ -234,7 +234,86 @@ parcial comprobable. US6 y US7 **no se declaran completadas**: faltan el
 runtime `2.0.0`, los tres endpoints intergrupales, la matriz contractual, la
 CI integrada y la revisión manual. T054 y T057 siguen abiertas.
 
-### Quickstart §§10–11 y revisión contractual
+## Integración local de la común y T091/T092 (2026-12-10)
+
+Merge local sin commit de `61e340f` sobre `8355577`. Se resolvió el único
+conflicto en la [guía de consumo](guia-consumo-identidad.md): PR #27 fija
+los errores de los tres endpoints intergrupales, mientras los existentes
+conservan `identity.*`. La guía conserva el flujo PKCE y el fixture interno
+`cli_mock_spa`; sus refresh históricos pertenecen al runtime `1.0.0`.
+React ya recibe el cliente del host y envía el POST nativo con antiforgery.
+Los permisos internos de usuario se asignarán directamente mediante
+`UserPermissionAssignment` (D-018); los roles no conceden permisos. No se
+verificó esa implementación. OpenAPI `2.0.0` de la común: Redocly `2.83.0`,
+0 errores, 5 avisos.
+
+### Regresión del selector y suites Release
+
+Las refs DEV2 `475b3fd` y composición `ff8c162` se consultaron en lectura:
+registran autorización para GET y POST; su fixture registra además un GET
+del mismo patrón. La nueva regresión reprodujo en Firefox sobre Kestrel de
+loopback `NS_ERROR_NET_ERROR_RESPONSE` y, en servidor,
+`AmbiguousMatchException` con ambas rutas, antes de la corrección (1 fallo
+de 1). La excepción es del enrutador, no una condición específica de Firefox.
+El fixture registra ahora el stub solo si el host no ofrece esa ruta para GET.
+La regresión exige `200` y el cuerpo del endpoint preexistente. Los casos de
+módulo esperan la navegación después del `303` antes de inspeccionarla.
+La reproducción usa un endpoint de prueba GET/POST con el mismo patrón;
+no se ejecutaron los hosts de DEV1/DEV2 ni se mezclaron sus ramas.
+
+`npm ci` de UI y arnés, typecheck y build React correctos. Build .NET Release:
+0 errores, 0 avisos. Pruebas independientes sobre la común incorporada:
+
+| Suite Release | Total | Aprobadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: | ---: |
+| E2E Chromium | 27 | 21 | 0 | 6 |
+| E2E Firefox | 27 | 21 | 0 | 6 |
+| Accesibilidad Chromium (repetición dirigida) | 7 | 7 | 0 | 0 |
+| Accesibilidad Firefox (repetición dirigida) | 7 | 7 | 0 | 0 |
+| Contrato 1.0.0 | 251 | 250 | 0 | 1 |
+| Compatibilidad SQLite | 7 | 7 | 0 | 0 |
+
+Cada navegador pasó los tres clientes y la regresión de enrutamiento. Se
+habilitaron selector y errores de accesibilidad automatizada 400/403/503.
+Se mantuvieron las seis omisiones OAuth sin `G1_OIDC_ORIGIN` y la omisión de
+T061 sin `G1_ME_ORIGIN`; no se repitieron aquí sus ejecuciones reales de
+`80e6e8b`. La evidencia histórica de ambos permanece en este documento.
+
+### T092: matriz US6 y dependencias
+
+| Criterio | Evidencia actual | Pendiente |
+| --- | --- | --- |
+| Éxito y error por operación contra esquema | Contrato `1.0.0`: 250 aprobadas. | DEV4: matriz T052 y cobertura de operaciones nuevas cuando estén disponibles. |
+| Autorización, PKCE, `/me`, logout y revocación en dos navegadores | Selector y enrutamiento comprobados ahora; OAuth real histórico en `80e6e8b`. | DEV1/DEV2: recorrido `2.0.0` en host integrado, en Chromium por PR y otro navegador programado. |
+| CI bloquea incompatibilidades | Lint local v2 válido; control negativo de oasdiff en la evidencia histórica. | DEV1: acreditar el gate y el recorrido integrado en CI. |
+| Teclado, axe y lector de pantalla | Automatización del selector y errores en ambos navegadores. | DEV5: NVDA manual de T054 incompleta; T057 y US6 siguen abiertas. |
+
+**Dependencia externa de audiencias:** DEV2 en `475b3fd` publicó 7/12
+coincidencias en la matriz HTTP de `/me`: tres audiencias de módulo y una
+audiencia incorrecta obtuvieron `200` en vez de `401`, y `g3-service` obtuvo
+`401` en vez del `403` esperado. DEV2/DEV4 deben corregir y verificar la
+validación de audiencia y tipo de token. Además, `identity.api` para
+`g2-web` figura en OpenAPI y falta en la guía del host de composición.
+DEV1/DEV2 deben reconciliar ese registro. DEV3 debe proporcionar los tres
+contratos de negocio, sus fixtures y asignaciones directas; DEV2 debe
+emitir sus claims y DEV4 aplicar las políticas y auditoría correspondientes.
+
+### Opción B: aceptación en Azure
+
+Pendiente del despliegue. Usar cuentas de prueba autorizadas y registrar
+revisiones, navegadores, estados HTTP y resultado, sin guardar credenciales
+ni parámetros sensibles del callback.
+
+| Caso | Resultado esperado |
+| --- | --- |
+| Discovery y JWKS desde la red consumidora | `issuer` coincide con `Authority`; se abre el `jwks_uri` anunciado por HTTPS con certificado válido. |
+| A inicia sesión y B autoriza en el mismo perfil | Si la sesión de G1 está activa y la política lo permite, B no repite login. Cada cliente conserva su propio callback, PKCE y audiencia; no hay tokens ni cookies compartidos entre aplicaciones. |
+| B en perfil limpio | Requiere autenticación; ningún estado local de A se transfiere. |
+| CORS y retornos de ambos clientes | El origen HTTPS autorizado funciona; un origen ajeno no recibe permiso CORS. Los retornos no registrados se rechazan. |
+| Logout desde A y nueva autorización desde B | El retorno es el registrado para A. B no reutiliza la sesión cerrada en G1; se verifica por separado la vigencia de su sesión local o token previo. |
+| Audiencias y almacenamiento | Cada API acepta su audiencia y rechaza la ajena. No hay refresh ni credenciales persistidas en los frontends; callback y telemetría no conservan códigos ni tokens. |
+
+### Quickstart §§10–11 y revisión contractual histórica
 
 - **§10 / US6:** contrato, compatibilidad y selector pasan con los límites de
   la tabla. `IdentityEndpointsTests` valida respuestas HTTP y esquemas de
