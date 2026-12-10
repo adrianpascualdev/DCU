@@ -83,6 +83,66 @@ namespace G1.Identity.ContractTests
             Assert.False(PermissionPolicies.IsGranted(principal, Constants.Permissions.UserSummaryRead));
         }
 
+        [Theory]
+        [InlineData("g3-service", Constants.Permissions.UserVerify)]
+        [InlineData("g4-service", Constants.Permissions.ContactsRead)]
+        public void IntegrationServiceNeedsItsOwnPermissionAndIdentityAudience(string clientId, string permission)
+        {
+            var principal = CreateServicePrincipal(clientId, permission);
+
+            Assert.True(PermissionPolicies.IsServiceGranted(principal, permission));
+            Assert.False(PermissionPolicies.IsGranted(principal, Constants.Permissions.UserLookup));
+        }
+
+        [Theory]
+        [InlineData("g3-service", Constants.Permissions.ContactsRead)]
+        [InlineData("g4-service", Constants.Permissions.UserVerify)]
+        [InlineData("g4-web", Constants.Permissions.ContactsRead)]
+        public void ServiceCannotBorrowAnotherClientsPermission(string clientId, string permission)
+        {
+            Assert.False(PermissionPolicies.IsServiceGranted(
+                CreateServicePrincipal(clientId, permission), permission));
+        }
+
+        [Fact]
+        public void ServicePermissionFailsClosedForWrongAudienceScopeAndSessionClaims()
+        {
+            var wrongAudience = CreateServicePrincipal("g3-service", Constants.Permissions.UserVerify,
+                audience: "socios-api");
+            var wrongScope = CreateServicePrincipal("g3-service", Constants.Permissions.UserVerify,
+                scope: "socios.api");
+            var multipleAudiences = CreateServicePrincipal("g3-service", Constants.Permissions.UserVerify,
+                audience: "[\"identity-api\",\"socios-api\"]");
+            var session = CreateServicePrincipal("g3-service", Constants.Permissions.UserVerify,
+                extraClaim: new Claim(Constants.Claims.SessionId, "ses_1"));
+            var role = CreateServicePrincipal("g3-service", Constants.Permissions.UserVerify,
+                extraClaim: new Claim("role", "club_admin"));
+            var extraPermission = CreateServicePrincipal("g3-service", Constants.Permissions.UserVerify,
+                extraClaim: new Claim(Constants.Claims.Permissions, Constants.Permissions.UserLookup));
+
+            Assert.False(PermissionPolicies.IsServiceGranted(wrongAudience, Constants.Permissions.UserVerify));
+            Assert.False(PermissionPolicies.IsServiceGranted(wrongScope, Constants.Permissions.UserVerify));
+            Assert.False(PermissionPolicies.IsServiceGranted(multipleAudiences, Constants.Permissions.UserVerify));
+            Assert.False(PermissionPolicies.IsServiceGranted(session, Constants.Permissions.UserVerify));
+            Assert.False(PermissionPolicies.IsServiceGranted(role, Constants.Permissions.UserVerify));
+            Assert.False(PermissionPolicies.IsServiceGranted(extraPermission, Constants.Permissions.UserVerify));
+        }
+
+        [Fact]
+        public void ServicePermissionCannotBeUsedByUserOrUnrecognizedPermission()
+        {
+            var user = new ClaimsPrincipal(new ClaimsIdentity([
+                new Claim(Constants.Claims.Subject, "usr_1"),
+                new Claim(Constants.Claims.Audience, "identity-api"),
+                new Claim(Constants.Claims.Scope, "identity.api"),
+                new Claim(Constants.Claims.Permissions, Constants.Permissions.UserVerify),
+            ], "test"));
+
+            Assert.False(PermissionPolicies.IsServiceGranted(user, Constants.Permissions.UserVerify));
+            Assert.False(PermissionPolicies.IsServiceGranted(
+                CreateServicePrincipal("g3-service", "identity.admin"), "identity.admin"));
+        }
+
         [Fact]
         public async Task MissingSessionProducesStableUnauthorizedProblem()
         {
@@ -161,6 +221,26 @@ namespace G1.Identity.ContractTests
                 new[] { new Claim(Constants.Claims.Permissions, permission) },
                 authenticationType: @"test");
             return new ClaimsPrincipal(identity);
+        }
+
+        private static ClaimsPrincipal CreateServicePrincipal(
+            string clientId, string permission, string audience = "identity-api",
+            string scope = "identity.api", Claim? extraClaim = null)
+        {
+            var claims = new List<Claim>
+            {
+                new(Constants.Claims.Subject, clientId),
+                new(Constants.Claims.ClientId, clientId),
+                new(Constants.Claims.Audience, audience),
+                new(Constants.Claims.Scope, scope),
+                new(Constants.Claims.Permissions, permission),
+            };
+            if (extraClaim is not null)
+            {
+                claims.Add(extraClaim);
+            }
+
+            return new ClaimsPrincipal(new ClaimsIdentity(claims, "test"));
         }
 
         private static async Task<(int StatusCode, string Code, string CacheControl)> ExecuteAuthorizationFailureAsync(
