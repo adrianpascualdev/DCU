@@ -51,6 +51,11 @@ namespace G1.Identity.ContractTests
 
             Assert.Equal(expectedAudience, Assert.Single(access.Audiences));
             Assert.Equal(clientId, Assert.Single(identity.Audiences));
+            Assert.DoesNotContain(identity.Claims, claim => claim.Type == "permissions");
+            if (!string.Equals(expectedAudience, IntegrationClients.IdentityApiAudience, StringComparison.Ordinal))
+            {
+                Assert.DoesNotContain(access.Claims, claim => claim.Type == "permissions");
+            }
             Assert.Contains(
                 apiScope,
                 document.RootElement.GetProperty("scope").GetString(),

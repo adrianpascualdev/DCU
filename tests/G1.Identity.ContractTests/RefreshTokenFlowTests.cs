@@ -1,9 +1,11 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using G1.Identity.Mock.Abstractions;
 using G1.Identity.Mock.Fixtures;
+using G1.Identity.Mock.Persistence;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -16,6 +18,90 @@ namespace G1.Identity.ContractTests
     /// </summary>
     public sealed class RefreshTokenFlowTests
     {
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task CodeExchangeUsesPermissionsCurrentAtExchange(bool grantAfterAuthorization)
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(ct);
+            using var scope = host.Services.CreateScope();
+            var assignments = scope.ServiceProvider.GetRequiredService<IUserPermissionAssignmentService>();
+            const string userId = "usr_admin_club";
+            const string permission = "identity.admin";
+            if (grantAfterAuthorization)
+            {
+                Assert.True((await assignments.RevokeAsync(userId, permission, "system", "corr_initial", ct)).Succeeded);
+            }
+
+            using var response = await IssueTokenResponseAsync(host, host.Client, ct, async () =>
+            {
+                var result = grantAfterAuthorization
+                    ? await assignments.GrantAsync(userId, permission, "system", "corr_change", ct)
+                    : await assignments.RevokeAsync(userId, permission, "system", "corr_change", ct);
+                Assert.True(result.Succeeded);
+            });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            var access = ReadJwtPayload(document.RootElement.GetProperty("access_token").GetString()!);
+            Assert.Equal(grantAfterAuthorization, ReadPermissions(access).Contains(permission, StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public async Task IssuanceAndRefreshReflectDirectPermissionChanges()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(ct, mapCurrentIdentity: true);
+            using var scope = host.Services.CreateScope();
+            var assignments = scope.ServiceProvider.GetRequiredService<IUserPermissionAssignmentService>();
+            const string userId = "usr_admin_club";
+            const string permission = "identity.admin";
+            Assert.True((await assignments.RevokeAsync(userId, permission, "system", "corr_initial", ct)).Succeeded);
+
+            var original = await IssueTokensAsync(host, ct);
+            Assert.DoesNotContain(permission, ReadPermissions(ReadJwtPayload(original.AccessToken)));
+            Assert.False(ReadJwtPayload(original.IdToken).TryGetProperty("permissions", out _));
+
+            Assert.True((await assignments.GrantAsync(userId, permission, "system", "corr_grant", ct)).Succeeded);
+            var granted = await RenewAsync(original.RefreshToken);
+            var grantedAccess = granted.GetProperty("access_token").GetString()!;
+            Assert.Contains(permission, ReadPermissions(ReadJwtPayload(grantedAccess)));
+            await AssertCurrentIdentityAsync(grantedAccess);
+
+            Assert.True((await assignments.RevokeAsync(userId, permission, "system", "corr_revoke", ct)).Succeeded);
+            var revoked = await RenewAsync(granted.GetProperty("refresh_token").GetString()!);
+            var revokedAccess = revoked.GetProperty("access_token").GetString()!;
+            Assert.DoesNotContain(permission, ReadPermissions(ReadJwtPayload(revokedAccess)));
+            Assert.Contains(permission, ReadPermissions(ReadJwtPayload(grantedAccess)));
+            await AssertCurrentIdentityAsync(revokedAccess);
+
+            async Task<JsonElement> RenewAsync(string refreshToken)
+            {
+                using var response = await host.Client.PostAsync("/connect/token", new FormUrlEncodedContent(
+                    new Dictionary<string, string>
+                    {
+                        ["grant_type"] = "refresh_token",
+                        ["client_id"] = MockClients.ClientId,
+                        ["refresh_token"] = refreshToken,
+                    }), ct);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                return document.RootElement.Clone();
+            }
+
+            async Task AssertCurrentIdentityAsync(string accessToken)
+            {
+                using var client = host.CreateClient();
+                using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/identity/me");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+                using var response = await client.SendAsync(request, ct);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+                Assert.Equal(ReadPermissions(document.RootElement).Order(), ReadPermissions(ReadJwtPayload(accessToken)).Order());
+            }
+
+        }
+
         /// <summary>
         /// Emite un refresh token, lo rota y comprueba que el anterior deja de ser utilizable.
         /// </summary>
@@ -465,7 +551,8 @@ namespace G1.Identity.ContractTests
         private static async Task<HttpResponseMessage> IssueTokenResponseAsync(
             TokenValidationTests.OidcHost host,
             HttpClient client,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            Func<Task>? beforeCodeExchange = null)
         {
             const string verifier = "verificador-pkce-seguro-para-refresh-123456789";
             var challenge = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
@@ -494,6 +581,12 @@ namespace G1.Identity.ContractTests
                 cancellationToken);
             using var authorization = await client.GetAsync(selection.Headers.Location!.OriginalString, cancellationToken);
             var code = QueryHelpers.ParseQuery(authorization.Headers.Location!.Query)["code"].ToString();
+            if (beforeCodeExchange is not null)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(code));
+                await beforeCodeExchange();
+            }
+
             return await client.PostAsync(
                 "/connect/token",
                 new FormUrlEncodedContent(new Dictionary<string, string>
@@ -512,6 +605,18 @@ namespace G1.Identity.ContractTests
             var parts = token.Split('.');
             Assert.Equal(3, parts.Length);
             return JsonDocument.Parse(WebEncoders.Base64UrlDecode(parts[1])).RootElement.Clone();
+        }
+
+        private static string[] ReadPermissions(JsonElement payload)
+        {
+            if (!payload.TryGetProperty("permissions", out var value))
+            {
+                return [];
+            }
+
+            return value.ValueKind == JsonValueKind.Array
+                ? value.EnumerateArray().Select(item => item.GetString()!).ToArray()
+                : [value.GetString()!];
         }
 
         private static async Task<string> FindActiveRefreshTokenIdAsync(

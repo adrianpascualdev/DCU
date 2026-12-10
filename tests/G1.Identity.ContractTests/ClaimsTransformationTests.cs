@@ -1,5 +1,6 @@
 using G1.Identity.Mock;
 using G1.Identity.Mock.Auth;
+using G1.Identity.Mock.Fixtures;
 using G1.Identity.Mock.Persistence;
 using G1.Identity.Mock.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -78,7 +79,36 @@ namespace G1.Identity.ContractTests
             Assert.Equal("true", principal.FindFirst("email_verified")?.Value);
             Assert.Equal("false", principal.FindFirst("phone_verified")?.Value);
             Assert.Equal([Constants.Roles.Coach], principal.FindAll("role").Select(claim => claim.Value));
-            Assert.Equal([Constants.Permissions.UserLookup], principal.FindAll(Constants.Claims.Permissions).Select(claim => claim.Value));
+            var assignments = new UserPermissionAssignmentService(context, TimeProvider.System);
+            principal.SetResources(IntegrationClients.IdentityApiAudience);
+            await ClaimsTransformation.RefreshUserPermissionsAsync(principal, context, assignments, cancellationToken);
+            Assert.Empty(principal.FindAll(Constants.Claims.Permissions));
+
+            foreach (var code in new[] { Constants.Permissions.UserSummaryRead, Constants.Permissions.IdentityAdmin, Constants.Permissions.UserVerify })
+            {
+                context.Permissions.Add(new Permission
+                {
+                    Code = code,
+                    OwnerModule = Constants.Catalog.OwnerModule,
+                    Label = "Permiso de prueba",
+                    Description = "Prueba",
+                    CatalogVersion = "test",
+                });
+            }
+            context.UserPermissionAssignments.AddRange(
+                new UserPermissionAssignment { Id = "asg_direct", UserId = "usr_coach_test", PermissionCode = Constants.Permissions.UserSummaryRead, AssignedAtUtc = DateTimeOffset.UtcNow },
+                new UserPermissionAssignment { Id = "asg_service", UserId = "usr_coach_test", PermissionCode = Constants.Permissions.UserVerify, AssignedAtUtc = DateTimeOffset.UtcNow },
+                new UserPermissionAssignment { Id = "asg_old", UserId = "usr_coach_test", PermissionCode = Constants.Permissions.IdentityAdmin, AssignedAtUtc = DateTimeOffset.UtcNow, RevokedAtUtc = DateTimeOffset.UtcNow });
+            await context.SaveChangesAsync(cancellationToken);
+            await ClaimsTransformation.RefreshUserPermissionsAsync(principal, context, assignments, cancellationToken);
+            var permission = Assert.Single(principal.FindAll(Constants.Claims.Permissions));
+            Assert.Equal(Constants.Permissions.UserSummaryRead, permission.Value);
+            Assert.Equal([OpenIddictConstants.Destinations.AccessToken], permission.GetDestinations());
+
+            principal.SetResources(IntegrationClients.DeportivaApiAudience);
+            await ClaimsTransformation.RefreshUserPermissionsAsync(principal, context, assignments, cancellationToken);
+            Assert.Empty(principal.FindAll(Constants.Claims.Permissions));
+            Assert.Equal([Constants.Roles.Coach], principal.FindAll("role").Select(claim => claim.Value));
         }
 
         /// <summary>

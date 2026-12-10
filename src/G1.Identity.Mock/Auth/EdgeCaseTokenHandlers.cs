@@ -102,6 +102,7 @@ namespace G1.Identity.Mock.Auth
             else if (string.Equals(_scenario.Value, EdgeCaseTokens.WrongAudience, StringComparison.Ordinal))
             {
                 context.AccessTokenPrincipal.SetAudiences(EdgeCaseTokens.WrongAudienceValue);
+                context.AccessTokenPrincipal.SetClaims(Constants.Claims.Permissions, []);
             }
 
             return default;

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Collections.Immutable;
+using G1.Identity.Mock.Fixtures;
 using G1.Identity.Mock.Persistence;
 using Microsoft.EntityFrameworkCore;
 using OpenIddict.Abstractions;
@@ -48,14 +49,6 @@ namespace G1.Identity.Mock.Auth
                 .OrderBy(code => code)
                 .ToArrayAsync(cancellationToken);
 
-            var permissions = await context.RolePermissions
-                .AsNoTracking()
-                .Where(permission => permission.Granted && roles.Contains(permission.RoleCode))
-                .Select(permission => permission.PermissionCode)
-                .Distinct()
-                .OrderBy(code => code)
-                .ToArrayAsync(cancellationToken);
-
             var identity = new ClaimsIdentity(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
             identity.SetClaim(OpenIddictConstants.Claims.Subject, persona.UserId);
             identity.SetClaim(OpenIddictConstants.Claims.Name, persona.DisplayName);
@@ -68,7 +61,6 @@ namespace G1.Identity.Mock.Auth
                 DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(),
                 ClaimValueTypes.Integer64));
             identity.SetClaims(OpenIddictConstants.Claims.Role, roles.ToImmutableArray());
-            identity.SetClaims(Constants.Claims.Permissions, permissions.ToImmutableArray());
             identity.SetClaims(OpenIddictConstants.Claims.AuthenticationMethodReference, authenticationMethods.ToImmutableArray());
 
             var principal = new ClaimsPrincipal(identity);
@@ -90,6 +82,42 @@ namespace G1.Identity.Mock.Auth
             });
 
             return principal;
+        }
+
+        /// <summary>
+        /// Sustituye la fotografía de permisos al canjear un código o renovar un token de usuario.
+        /// Solo el recurso de identidad puede recibir permisos internos del catálogo G1.
+        /// </summary>
+        internal static async Task RefreshUserPermissionsAsync(
+            ClaimsPrincipal principal,
+            G1IdentityDbContext database,
+            IUserPermissionAssignmentService assignments,
+            CancellationToken cancellationToken)
+        {
+            var permissions = ImmutableArray<string>.Empty;
+            var userId = principal.GetClaim(OpenIddictConstants.Claims.Subject);
+            var resources = principal.GetResources();
+            if (!string.IsNullOrWhiteSpace(userId) && resources.Length == 1
+                && string.Equals(resources[0], IntegrationClients.IdentityApiAudience, StringComparison.Ordinal))
+            {
+                var active = await assignments.GetActivePermissionsAsync(userId, cancellationToken);
+                if (active.Count > 0)
+                {
+                    var catalog = await database.Permissions.AsNoTracking()
+                        .Where(permission => permission.OwnerModule == Constants.Catalog.OwnerModule
+                            && permission.Code != Constants.Permissions.UserVerify
+                            && permission.Code != Constants.Permissions.ContactsRead)
+                        .Select(permission => permission.Code)
+                        .ToArrayAsync(cancellationToken);
+                    permissions = active.Intersect(catalog, StringComparer.Ordinal).ToImmutableArray();
+                }
+            }
+
+            principal.SetClaims(Constants.Claims.Permissions, permissions);
+            foreach (var claim in principal.FindAll(Constants.Claims.Permissions))
+            {
+                claim.SetDestinations(OpenIddictConstants.Destinations.AccessToken);
+            }
         }
     }
 }

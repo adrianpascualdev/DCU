@@ -139,6 +139,8 @@ namespace G1.Identity.Mock.Endpoints
         private static async Task<IResult> TokenAsync(
             HttpContext context,
             ISessionService sessions,
+            G1IdentityDbContext database,
+            IUserPermissionAssignmentService assignments,
             CancellationToken cancellationToken)
         {
             var request = context.GetOpenIddictServerRequest();
@@ -173,6 +175,9 @@ namespace G1.Identity.Mock.Endpoints
                     return ForbidOpenIddict();
                 }
             }
+
+            await ClaimsTransformation.RefreshUserPermissionsAsync(
+                authentication.Principal, database, assignments, cancellationToken);
 
             return TypedResults.SignIn(
                 authentication.Principal,

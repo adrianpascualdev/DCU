@@ -5,10 +5,12 @@ using System.Net.Security;
 using System.Text;
 using System.Text.Json;
 using G1.Identity.Mock.Auth;
+using G1.Identity.Mock.Endpoints;
 using G1.Identity.Mock.Extensions;
 using G1.Identity.Mock.Fixtures;
 using G1.Identity.Mock.Settings;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.WebUtilities;
@@ -20,6 +22,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Server;
 using OpenIddict.Validation;
+using OpenIddict.Validation.AspNetCore;
 
 namespace G1.Identity.ContractTests
 {
@@ -274,7 +277,8 @@ namespace G1.Identity.ContractTests
                 TimeProvider? timeProvider = null,
                 Action<IServiceCollection>? configureServices = null,
                 IReadOnlyDictionary<string, string?>? configuration = null,
-                string environmentName = "Testing")
+                string environmentName = "Testing",
+                bool mapCurrentIdentity = false)
             {
                 var contentRoot = SelectorTestAssets.CreateContentRoot();
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -317,9 +321,21 @@ namespace G1.Identity.ContractTests
                     .AddAuthentication()
                     .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme)
                     .AddMockPersona();
+                if (mapCurrentIdentity)
+                {
+                    builder.Services.PostConfigure<AuthorizationOptions>(options =>
+                        options.DefaultPolicy = new AuthorizationPolicyBuilder(
+                            CookieAuthenticationDefaults.AuthenticationScheme,
+                            OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
+                            .RequireAuthenticatedUser().Build());
+                }
 
                 var app = builder.Build();
                 (await app.UseMiddlewaresAsync(cancellationToken)).UseRegisterEndpointDefinitions();
+                if (mapCurrentIdentity)
+                {
+                    app.MapIdentityEndpoints();
+                }
                 await app.StartAsync(cancellationToken);
 
                 var handler = new HttpClientHandler
