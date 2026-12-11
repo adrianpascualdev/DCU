@@ -51,7 +51,20 @@ Resultado esperado: Swagger UI solo está disponible en Development/Testing; en 
 
 Este flujo demuestra que el mock no usa atajos: la persona se autentica, pero los tokens solo se emiten canjeando un código con PKCE.
 
+Ejecuta los bloques en la misma sesión de Bash. Usa `-k` únicamente con el certificado local de desarrollo. Al terminar las comprobaciones, sal de la sesión temporal con `exit` para borrar sus archivos.
+
 ```bash
+bash
+```
+
+```bash
+set -e
+umask 077
+WORK=$(mktemp -d)
+trap 'rm -rf -- "$WORK"' EXIT
+cd "$WORK"
+: > cookies.txt
+
 # Variables de ejemplo
 ISSUER=https://localhost:7180
 CLIENT_ID=cli_mock_spa
@@ -63,26 +76,65 @@ NONCE=$(openssl rand -hex 8)
 VERIFIER=$(openssl rand -base64 64 | tr -d '=+/' | cut -c1-64)
 CHALLENGE=$(printf %s "$VERIFIER" | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '=')
 
-# 2. Autorizar con una persona ficticia (solo desarrollo)
-curl -sS -k -c cookies.txt -D headers.txt -o /dev/null \
-  "$ISSUER/connect/authorize?response_type=code&client_id=$CLIENT_ID&redirect_uri=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=''))" "$REDIRECT_URI")&scope=openid%20profile%20email%20identity.api&state=$STATE&nonce=$NONCE&code_challenge=$CHALLENGE&code_challenge_method=S256&mock_persona=coach.ana"
+# 2. Iniciar la autorización y seguir hasta el selector real
+SELECTOR_STATUS=$(curl -sS -k -c cookies.txt -b cookies.txt -L \
+  --get "$ISSUER/connect/authorize" \
+  --data-urlencode response_type=code \
+  --data-urlencode client_id="$CLIENT_ID" \
+  --data-urlencode redirect_uri="$REDIRECT_URI" \
+  --data-urlencode scope="openid profile email identity.api" \
+  --data-urlencode state="$STATE" \
+  --data-urlencode nonce="$NONCE" \
+  --data-urlencode code_challenge="$CHALLENGE" \
+  --data-urlencode code_challenge_method=S256 \
+  -o selector.html -w '%{http_code}')
+test "$SELECTOR_STATUS" = 200
 
-# 3. Extraer el código del Location
-CODE=$(grep -i '^location:' headers.txt | sed -E 's/.*[?&]code=([^&]+).*/\1/' | tr -d '\r')
-echo "code=$CODE"
+# 3. Extraer el contexto de la selección del HTML servido por el selector
+REQUEST_URI=$(sed -n 's/.*data-request-uri="\([^"]*\)".*/\1/p' selector.html | head -1)
+ANTIFORGERY=$(sed -n 's/.*data-antiforgery="\([^"]*\)".*/\1/p' selector.html | head -1)
+test -n "$REQUEST_URI"
+test -n "$ANTIFORGERY"
+
+# 4. Autenticar la persona mediante el POST nativo del selector
+POST_STATUS=$(curl -sS -k -b cookies.txt -c cookies.txt -D post_headers.txt -o /dev/null \
+  -X POST "$ISSUER/identity/select-persona" \
+  --data-urlencode "requestUri=$REQUEST_URI" \
+  --data-urlencode "clientId=$CLIENT_ID" \
+  --data-urlencode "personaKey=coach.ana" \
+  --data-urlencode "__RequestVerificationToken=$ANTIFORGERY" -w '%{http_code}')
+test "$POST_STATUS" = 303
+
+# 5. Reanudar la autorización y extraer el código del callback
+RESUMED=$(grep -i '^location:' post_headers.txt | sed -E 's/^[Ll]ocation: //' | tr -d '\r')
+case "$RESUMED" in /*) RESUMED="$ISSUER$RESUMED" ;; esac
+AUTH_STATUS=$(curl -sS -k -b cookies.txt -c cookies.txt -D auth_headers.txt -o /dev/null "$RESUMED" -w '%{http_code}')
+test "$AUTH_STATUS" = 302
+CALLBACK=$(grep -i '^location:' auth_headers.txt | sed -E 's/^[Ll]ocation: //' | tr -d '\r')
+test "${CALLBACK%%\?*}" = "$REDIRECT_URI"
+CODE=$(printf '%s' "$CALLBACK" | sed -nE 's/.*[?&]code=([^&]+).*/\1/p')
+CALLBACK_STATE=$(printf '%s' "$CALLBACK" | sed -E 's/.*[?&]state=([^&]+).*/\1/')
+test -n "$CODE"
+test "$CALLBACK_STATE" = "$STATE"
 ```
 
-Resultado esperado: `Location` apunta a `https://localhost:3000/callback?code=...&state=...` y el `state` coincide.
+Resultado esperado:
+
+- El primer `GET /connect/authorize` redirige a OpenIddict con `request_uri` y después al selector; la página guardada en `selector.html` responde 200.
+- El POST del selector responde 303.
+- El `Location` final apunta a `https://localhost:3000/callback?code=...&state=...` y el `state` coincide.
+- No existe atajo `mock_persona` en `/connect/authorize`: la sesión se crea con el POST del selector y la cookie `__Host-g1.session`.
 
 ```bash
-# 4. Canjear el código (única vía de emisión de tokens)
-curl -sS -k -X POST "$ISSUER/connect/token" \
+# 6. Canjear el código (única vía de emisión de tokens)
+TOKEN_STATUS=$(curl -sS -k -X POST "$ISSUER/connect/token" \
   -H 'Content-Type: application/x-www-form-urlencoded' \
   --data-urlencode grant_type=authorization_code \
   --data-urlencode code="$CODE" \
   --data-urlencode redirect_uri="$REDIRECT_URI" \
   --data-urlencode client_id="$CLIENT_ID" \
-  --data-urlencode code_verifier="$VERIFIER" | tee token.json
+  --data-urlencode code_verifier="$VERIFIER" -o token.json -w '%{http_code}')
+test "$TOKEN_STATUS" = 200
 ```
 
 Resultado esperado:

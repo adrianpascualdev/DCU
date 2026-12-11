@@ -133,10 +133,10 @@ namespace G1.Identity.ContractTests
                 Path.Combine(AppContext.BaseDirectory, @"appsettings.mock.json"),
                 optional: false);
             builder.WebHost.UseUrls(@"http://127.0.0.1:0");
-            builder.Configure();
+            builder.Configure().ConfigureIdentityHost();
 
             var app = builder.Build();
-            app.UseMiddlewares();
+            await app.UseMiddlewaresAsync(cancellationToken);
             app.UseRegisterEndpointDefinitions();
             await app.StartAsync(cancellationToken);
 

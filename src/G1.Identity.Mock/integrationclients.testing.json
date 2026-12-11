@@ -1,0 +1,50 @@
+{
+  "Identity": {
+    "IntegrationClients": {
+      "WebClients": [
+        {
+          "ClientId": "g2-web",
+          "RedirectUri": "https://localhost:5173/auth/callback",
+          "PostLogoutRedirectUri": "https://localhost:5173/auth/logout-callback",
+          "Scopes": [
+            "deportiva.api"
+          ]
+        },
+        {
+          "ClientId": "g3-web",
+          "RedirectUri": "https://localhost:5173/auth/callback",
+          "PostLogoutRedirectUri": "https://localhost:5173/auth/logout-callback",
+          "Scopes": [
+            "socios.api",
+            "identity.api"
+          ]
+        },
+        {
+          "ClientId": "g4-web",
+          "RedirectUri": "https://localhost:5173/auth/callback",
+          "PostLogoutRedirectUri": "https://localhost:5173/auth/logout-callback",
+          "Scopes": [
+            "g4.api",
+            "identity.api"
+          ]
+        }
+      ],
+      "ServiceClients": [
+        {
+          "ClientId": "g3-service",
+          "Scopes": [
+            "identity.api"
+          ]
+        },
+        {
+          "ClientId": "g4-service",
+          "Scopes": [
+            "deportiva.api",
+            "socios.api",
+            "identity.api"
+          ]
+        }
+      ]
+    }
+  }
+}

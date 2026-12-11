@@ -12,12 +12,18 @@ namespace G1.Identity.Mock.Settings
     public sealed class MockOptions
     {
         /// <summary>
-        /// Emisor de los tokens de identidad.
+        /// Autoridad OIDC configurada por entorno. Cuando se informa, prevalece sobre
+        /// <see cref="Issuer"/> y sobre la variable de entorno <c>OIDC_AUTHORITY</c>.
+        /// </summary>
+        public Uri? Authority { get; init; }
+
+        /// <summary>
+        /// Emisor efectivo de los tokens de identidad.
         /// </summary>
         [Required(
             ErrorMessageResourceType = typeof(IdentityMessages),
             ErrorMessageResourceName = nameof(IdentityMessages.IssuerRequired))]
-        public required Uri Issuer { get; init; }
+        public required Uri Issuer { get; set; }
 
         /// <summary>
         /// Audiencia provisional de la API de identidad.

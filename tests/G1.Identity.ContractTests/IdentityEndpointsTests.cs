@@ -2515,7 +2515,7 @@ namespace G1.Identity.ContractTests
                 [@"Identity:Cors:AllowedOrigins:0"] = @"https://localhost:3000",
             });
 
-            builder.Configure();
+            builder.Configure().ConfigureIdentityHost(services => services.AddIdentityPersistence($@"IdentityEndpointsTests_{Guid.NewGuid():N}"));
             if (timeProvider is not null)
             {
                 builder.Services.AddSingleton(timeProvider);
@@ -2530,19 +2530,11 @@ namespace G1.Identity.ContractTests
                 .AddScheme<AuthenticationSchemeOptions, TestIdentityAuthenticationHandler>(
                     TestAuthScheme,
                     _ => { });
-            builder.Services.AddIdentityPersistence($@"IdentityEndpointsTests_{Guid.NewGuid():N}");
             builder.WebHost.UseUrls(@"http://127.0.0.1:0");
 
             var app = builder.Build();
 
-            using (var scope = app.Services.CreateScope())
-            {
-                var dbContext = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
-                await dbContext.Database.EnsureCreatedAsync(cancellationToken);
-                await SeedData.EnsureSeedDataAsync(dbContext, cancellationToken);
-            }
-
-            app.UseMiddlewares();
+            await app.UseMiddlewaresAsync(cancellationToken);
             app.MapIdentityEndpoints();
             await app.StartAsync(cancellationToken);
 

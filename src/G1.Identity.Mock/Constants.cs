@@ -11,9 +11,11 @@ namespace G1.Identity.Mock
         internal static class Configuration
         {
             internal const string Identity = @"Identity";
+            internal const string OidcAuthority = @"OIDC_AUTHORITY";
             internal const string Lifetimes = @"Identity:Lifetimes";
             internal const string Session = @"Identity:Session";
             internal const string Cors = @"Identity:Cors";
+            internal const string IntegrationClients = @"Identity:IntegrationClients";
         }
 
         /// <summary>

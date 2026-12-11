@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using G1.Identity.Mock.Extensions;
@@ -39,6 +40,8 @@ namespace G1.Identity.Mock.Endpoints
         private const string UnavailableHeading = "El selector no está disponible temporalmente";
         private const string UnavailableMessage =
             "Vuelve a intentarlo en unos minutos. Si el problema continúa, contacta con soporte.";
+
+        private const string BrowserIdProperty = "browser_id";
 
         /// <inheritdoc />
         public void RegisterEndpoints(WebApplication app)
@@ -223,14 +226,32 @@ namespace G1.Identity.Mock.Endpoints
                 return Unavailable(context);
             }
 
+            var existingAuthentication = await context.AuthenticateAsync(
+                CookieAuthenticationDefaults.AuthenticationScheme).ConfigureAwait(false);
+            string? browserId = null;
+            existingAuthentication.Properties?.Items.TryGetValue(BrowserIdProperty, out browserId);
+            if (string.IsNullOrWhiteSpace(browserId)
+                || !string.Equals(
+                    existingAuthentication.Principal?.FindFirst(OpenIddictConstants.Claims.Subject)?.Value
+                        ?? existingAuthentication.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value,
+                    principal.FindFirst(OpenIddictConstants.Claims.Subject)?.Value
+                        ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value,
+                    StringComparison.Ordinal))
+            {
+                browserId = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+            }
+
+            var properties = new AuthenticationProperties
+            {
+                IsPersistent = false,
+                ExpiresUtc = time.GetUtcNow().Add(Constants.Selector.BindingLifetime),
+            };
+            properties.Items[BrowserIdProperty] = browserId;
+
             await context.SignInAsync(
                 CookieAuthenticationDefaults.AuthenticationScheme,
                 principal,
-                new AuthenticationProperties
-                {
-                    IsPersistent = false,
-                    ExpiresUtc = time.GetUtcNow().Add(Constants.Selector.BindingLifetime),
-                }).ConfigureAwait(false);
+                properties).ConfigureAwait(false);
 
             // Destino fijo construido por el servidor: ningún parámetro del formulario controla la URL.
             // 303 evita que una recarga repita el POST de selección.
@@ -320,8 +341,7 @@ namespace G1.Identity.Mock.Endpoints
                 return null;
             }
 
-            var token = await tokens.FindByReferenceIdAsync(identifier, cancellationToken).ConfigureAwait(false)
-                ?? await tokens.FindByIdAsync(identifier, cancellationToken).ConfigureAwait(false);
+            var token = await tokens.FindByReferenceIdAsync(identifier, cancellationToken).ConfigureAwait(false);
             if (token is null)
             {
                 return null;

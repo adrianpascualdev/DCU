@@ -183,7 +183,7 @@ namespace G1.Identity.ContractTests
                 ContentRootPath = AppContext.BaseDirectory,
                 EnvironmentName = @"Production",
             });
-            builder.Configure();
+            builder.Configure().ConfigureIdentityHost();
 
             using var provider = builder.Services.BuildServiceProvider();
             var options = provider.GetRequiredService<IOptions<AntiforgeryOptions>>().Value;
@@ -299,11 +299,11 @@ namespace G1.Identity.ContractTests
             }
 
             builder.WebHost.UseUrls(@"http://127.0.0.1:0");
-            builder.Configure();
+            builder.Configure().ConfigureIdentityHost();
             configureServices?.Invoke(builder.Services);
 
             var app = builder.Build();
-            app.UseMiddlewares();
+            await app.UseMiddlewaresAsync(cancellationToken);
             mapEndpoints?.Invoke(app);
             await app.StartAsync(cancellationToken);
 

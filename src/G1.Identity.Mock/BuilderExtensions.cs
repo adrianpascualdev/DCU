@@ -5,11 +5,16 @@ using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Endpoints;
 using G1.Identity.Mock.Exceptions;
 using G1.Identity.Mock.OpenApi;
+using G1.Identity.Mock.Persistence;
 using G1.Identity.Mock.Resources;
 using G1.Identity.Mock.Services;
 using G1.Identity.Mock.Settings;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.RateLimiting;
+using HeaderNames = Microsoft.Net.Http.Headers.HeaderNames;
 using Microsoft.OpenApi;
+using OpenIddict.Validation.AspNetCore;
 using SessionSettings = G1.Identity.Mock.Settings.SessionOptions;
 
 namespace Microsoft.Extensions.DependencyInjection
@@ -74,6 +79,83 @@ namespace Microsoft.Extensions.DependencyInjection
             return builder;
         }
 
+        /// <summary>
+        /// Compone los servicios específicos del host: persistencia, OpenIddict y clientes.
+        /// </summary>
+        /// <param name="builder">Constructor de la aplicación web.</param>
+        /// <param name="configurePersistence">
+        /// Registro opcional de persistencia. Si es nulo se usa la persistencia InMemory por defecto.
+        /// Los tests pueden aportar aquí SQLite u otra configuración equivalente; el callback debe
+        /// registrar el DbContext y OpenIddict Core (o reutilizar AddIdentityPersistence).
+        /// </param>
+        /// <returns>El constructor de la aplicación configurado.</returns>
+        /// <exception cref="ArgumentNullException">Se produce cuando <paramref name="builder"/> es nulo.</exception>
+        public static WebApplicationBuilder ConfigureIdentityHost(
+            this WebApplicationBuilder builder,
+            Action<IServiceCollection>? configurePersistence = null)
+        {
+            ArgumentNullException.ThrowIfNull(builder);
+
+            var identityOptions = builder.Configuration
+                .GetSection(Constants.Configuration.Identity)
+                .Get<MockOptions>()
+                ?? throw new InvalidOperationException("La configuración Identity es obligatoria.");
+            ApplyConfiguredAuthority(identityOptions, builder.Configuration);
+
+            var integrationClients = builder.Configuration
+                .GetSection(Constants.Configuration.IntegrationClients)
+                .Get<IntegrationClientsOptions>()
+                ?? new IntegrationClientsOptions();
+            builder.Services.AddSingleton(integrationClients);
+
+            if (configurePersistence is null)
+            {
+                builder.Services.AddIdentityPersistence();
+            }
+            else
+            {
+                configurePersistence(builder.Services);
+            }
+
+            builder.Services
+                .AddSingleton<ILogoutConfirmationContextStore, LogoutConfirmationContextStore>()
+                .ConfigureOpenIddict(identityOptions, integrationClients.GetAllScopes());
+
+            return builder;
+        }
+
+        /// <summary>
+        /// Configura los esquemas de autenticación del host: cookie, persona mock y Bearer OpenIddict.
+        /// </summary>
+        /// <param name="builder">Constructor de la aplicación web.</param>
+        /// <returns>El constructor de la aplicación configurado.</returns>
+        /// <exception cref="ArgumentNullException">Se produce cuando <paramref name="builder"/> es nulo.</exception>
+        public static WebApplicationBuilder AddIdentityHostAuthentication(this WebApplicationBuilder builder)
+        {
+            ArgumentNullException.ThrowIfNull(builder);
+
+            const string smartScheme = @"G1.Smart";
+            builder.Services
+                .AddAuthentication(options =>
+                {
+                    options.DefaultScheme = smartScheme;
+                    options.DefaultAuthenticateScheme = smartScheme;
+                    options.DefaultChallengeScheme = smartScheme;
+                    options.DefaultForbidScheme = smartScheme;
+                })
+                .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme)
+                .AddMockPersona()
+                .AddPolicyScheme(
+                    smartScheme,
+                    @"Cookie o Bearer",
+                    options => options.ForwardDefaultSelector = context =>
+                        context.Request.Headers.ContainsKey(HeaderNames.Authorization)
+                            ? OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme
+                            : CookieAuthenticationDefaults.AuthenticationScheme);
+
+            return builder;
+        }
+
         private static WebApplicationBuilder ConfigureIdentityOptions(this WebApplicationBuilder builder)
         {
             builder.Services.AddOptionsWithValidateOnStart<MockOptions>()
@@ -83,6 +165,9 @@ namespace Microsoft.Extensions.DependencyInjection
                     options => options.Issuer is { IsAbsoluteUri: true } issuer
                         && string.Equals(issuer.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase),
                     IdentityMessages.IssuerMustBeHttps);
+
+            builder.Services.PostConfigure<MockOptions>(
+                options => ApplyConfiguredAuthority(options, builder.Configuration));
 
             builder.Services.AddOptionsWithValidateOnStart<OpenIdConnectOptions>()
                 .Bind(builder.Configuration.GetSection(Constants.Configuration.Lifetimes))
@@ -184,6 +269,21 @@ namespace Microsoft.Extensions.DependencyInjection
             });
 
             return services;
+        }
+
+        private static void ApplyConfiguredAuthority(MockOptions options, IConfiguration configuration)
+        {
+            if (options.Authority is not null)
+            {
+                options.Issuer = options.Authority;
+                return;
+            }
+
+            var environmentAuthority = configuration[Constants.Configuration.OidcAuthority];
+            if (!string.IsNullOrWhiteSpace(environmentAuthority))
+            {
+                options.Issuer = new Uri(environmentAuthority, UriKind.Absolute);
+            }
         }
 
         private static bool IsNotWildcard(string origin)
