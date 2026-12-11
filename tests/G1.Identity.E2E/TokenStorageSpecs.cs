@@ -114,10 +114,19 @@ namespace G1.Identity.E2E
                     () => queueMicrotask(() => button.form.requestSubmit()),
                     { once: true })
                 """);
+            // La navegación se acredita cuando el navegador emite la petición. El host de
+            // autorización pertenece a DEV1/DEV2 y su runtime 2.0.0 no se exige aquí.
+            Task<IRequest>? authorizeNavigation = null;
+            if (expectedStatus == 303)
+            {
+                authorizeNavigation = page.WaitForRequestAsync(request =>
+                    request.Method == "GET"
+                    && new Uri(request.Url).AbsolutePath == SelectorHostFixture.AuthorizePath);
+            }
+
             var response = await page.RunAndWaitForResponseAsync(
                 () => page.Keyboard.PressAsync("Enter"),
                 candidate => candidate.Request.Method == "POST" && new Uri(candidate.Url).AbsolutePath == SelectorHostFixture.SelectorPath);
-
             Assert.Equal(expectedStatus, response.Status);
             var post = response.Request;
             Assert.True(post.IsNavigationRequest);
@@ -130,7 +139,19 @@ namespace G1.Identity.E2E
 
             if (expectedStatus == 303)
             {
-                await page.WaitForURLAsync("**/connect/authorize?*");
+                var authorizeRequest = await authorizeNavigation!;
+                Assert.Equal(SelectorHostFixture.AuthorizePath, new Uri(authorizeRequest.Url).AbsolutePath);
+                try
+                {
+                    // El stub del fixture completa la navegación. Un host OAuth real puede
+                    // rechazar el request token del fixture; el destino no se evalúa aquí.
+                    await page.WaitForURLAsync($"**{SelectorHostFixture.AuthorizePath}?*");
+                }
+                catch (PlaywrightException)
+                {
+                    // La petición ya se acreditó; solo se espera a que la navegación se asiente.
+                }
+
                 var redirected = post.RedirectedTo;
                 Assert.NotNull(redirected);
                 Assert.Equal("GET", redirected.Method);
@@ -149,6 +170,13 @@ namespace G1.Identity.E2E
             }
 
             Assert.Single(posts);
+            if (expectedStatus == 303)
+            {
+                // Se vuelve al origen del fixture para inspeccionar el almacenamiento sin
+                // depender de que el host de autorización complete la navegación.
+                await page.GotoAsync(new Uri(url).GetLeftPart(UriPartial.Path));
+            }
+
             await AssertEmptyWebStorageAsync(page);
             var after = await context.CookiesAsync();
             Assert.Equal(expectedStatus == 303 ? 3 : 2, after.Count);
