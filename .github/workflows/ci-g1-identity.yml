@@ -94,6 +94,30 @@ jobs:
       - name: Validar el contrato 2.0.0 propuesto
         run: npx --yes @redocly/cli@2.83.0 lint "specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml"
 
+      # oasdiff se fija por versión y checksum para que el resultado sea reproducible.
+      - name: Instalar oasdiff 1.43.0 (versión fijada)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=1.43.0
+          sha256=bbea2c3c731e5f68fca65d459a239cc8cd55b2e9a0b67322c001c0c2d1ffb4c5
+          dir="${RUNNER_TEMP}/oasdiff-${version}"
+          mkdir -p "$dir"
+          curl -sSLo "$dir/oasdiff.tar.gz" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${version}/oasdiff_${version}_linux_amd64.tar.gz"
+          echo "${sha256}  $dir/oasdiff.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/oasdiff.tar.gz" -C "$dir" oasdiff
+          chmod +x "$dir/oasdiff"
+          echo "$dir" >> "$GITHUB_PATH"
+          "$dir/oasdiff" --version
+
+      # Los 4 cambios conocidos de 1.0.0→2.0.0 están documentados en
+      # specs/001-g1-identidad-contrato-mock/contracts/MIGRATION-v2.md.
+      # El paso no bloquea por esos cambios, pero sí ante errores de ejecución
+      # o cambios inesperados. Validación local: bash scripts/check-openapi-2.0.sh
+      - name: Comparar 1.0.0 con 2.0.0 (informativo)
+        run: bash scripts/check-openapi-2.0.sh
+
       - name: Comprobar la copia runtime del contrato
         run: bash scripts/export-openapi.sh check
 
@@ -103,7 +127,6 @@ jobs:
         run: |
           git fetch origin 001-g1-identidad-contrato-mock || true
           rama="origin/001-g1-identidad-contrato-mock"
-          # La acción de oasdiff corre en un contenedor que solo monta GITHUB_WORKSPACE.
           base="$GITHUB_WORKSPACE/.oasdiff-openapi-base.yaml"
           if git cat-file -e "$rama:$CONTRACT" 2>/dev/null; then
             git show "$rama:$CONTRACT" > "$base"
@@ -114,10 +137,7 @@ jobs:
 
       - name: Detectar cambios incompatibles del contrato
         if: steps.base.outputs.existe == 'true'
-        uses: oasdiff/oasdiff-action/breaking@v0
-        with:
-          base: .oasdiff-openapi-base.yaml
-          revision: ${{ env.CONTRACT }}
+        run: oasdiff breaking --fail-on ERR .oasdiff-openapi-base.yaml "$CONTRACT"
 
   browser-scheduled:
     name: Firefox programado + validación completa
@@ -190,6 +210,22 @@ jobs:
       - name: Validar el contrato 2.0.0 propuesto
         run: npx --yes @redocly/cli@2.83.0 lint "specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml"
 
+      - name: Instalar oasdiff 1.43.0 (versión fijada)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=1.43.0
+          sha256=bbea2c3c731e5f68fca65d459a239cc8cd55b2e9a0b67322c001c0c2d1ffb4c5
+          dir="${RUNNER_TEMP}/oasdiff-${version}"
+          mkdir -p "$dir"
+          curl -sSLo "$dir/oasdiff.tar.gz" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${version}/oasdiff_${version}_linux_amd64.tar.gz"
+          echo "${sha256}  $dir/oasdiff.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/oasdiff.tar.gz" -C "$dir" oasdiff
+          chmod +x "$dir/oasdiff"
+          echo "$dir" >> "$GITHUB_PATH"
+          "$dir/oasdiff" --version
+
       - name: Comprobar la copia runtime del contrato
         run: bash scripts/export-openapi.sh check
 
@@ -199,7 +235,6 @@ jobs:
         run: |
           git fetch origin 001-g1-identidad-contrato-mock || true
           rama="origin/001-g1-identidad-contrato-mock"
-          # La acción de oasdiff corre en un contenedor que solo monta GITHUB_WORKSPACE.
           base="$GITHUB_WORKSPACE/.oasdiff-openapi-base.yaml"
           if git cat-file -e "$rama:$CONTRACT" 2>/dev/null; then
             git show "$rama:$CONTRACT" > "$base"
@@ -210,7 +245,4 @@ jobs:
 
       - name: Detectar cambios incompatibles del contrato
         if: steps.base.outputs.existe == 'true'
-        uses: oasdiff/oasdiff-action/breaking@v0
-        with:
-          base: .oasdiff-openapi-base.yaml
-          revision: ${{ env.CONTRACT }}
+        run: oasdiff breaking --fail-on ERR .oasdiff-openapi-base.yaml "$CONTRACT"
