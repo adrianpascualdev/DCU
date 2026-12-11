@@ -82,7 +82,7 @@ namespace G1.Identity.E2E
                 await SeedData.EnsureSeedDataAsync(database, cancellationToken);
             }
 
-            _app.UseMiddlewares().UseRegisterEndpointDefinitions();
+            (await _app.UseMiddlewaresAsync(cancellationToken)).UseRegisterEndpointDefinitions();
             _app.MapMockPersonaEndpoints();
             // Destino mínimo exclusivo del fixture aislado: este host no expone OAuth real.
             // Solo completa la navegación 303 para poder comprobar contexto, antiforgery y almacenamiento.
@@ -101,17 +101,19 @@ namespace G1.Identity.E2E
                 ClientId = ClientId,
                 ClientType = OpenIddictConstants.ClientTypes.Public,
             }, cancellationToken);
+            var referenceId = Guid.NewGuid().ToString("N");
             var token = await tokens.CreateAsync(new OpenIddictTokenDescriptor
             {
                 ApplicationId = await applications.GetIdAsync(application, cancellationToken),
                 ExpirationDate = DateTimeOffset.UtcNow.AddMinutes(5),
+                ReferenceId = referenceId,
                 Status = OpenIddictConstants.Statuses.Valid,
                 Type = OpenIddictConstants.TokenTypeIdentifiers.Private.RequestToken,
             }, cancellationToken);
             var request = new OpenIddictRequest
             {
                 ClientId = ClientId,
-                RequestUri = $"urn:ietf:params:oauth:request_uri:{await tokens.GetIdAsync(token, cancellationToken)}",
+                RequestUri = $"urn:ietf:params:oauth:request_uri:{referenceId}",
             };
 
             var context = new DefaultHttpContext();

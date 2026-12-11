@@ -25,6 +25,8 @@
 
   <ItemGroup>
     <None Include="../../src/G1.Identity.Mock/appsettings.json" Link="appsettings.mock.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/G1.Identity.Mock/appsettings.Development.json" Link="appsettings.Development.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/G1.Identity.Mock/integrationclients.testing.json" Link="integrationclients.testing.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml" Link="openapi.v1.yaml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

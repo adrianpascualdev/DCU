@@ -2535,14 +2535,7 @@ namespace G1.Identity.ContractTests
 
             var app = builder.Build();
 
-            using (var scope = app.Services.CreateScope())
-            {
-                var dbContext = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
-                await dbContext.Database.EnsureCreatedAsync(cancellationToken);
-                await SeedData.EnsureSeedDataAsync(dbContext, cancellationToken);
-            }
-
-            app.UseMiddlewares();
+            await app.UseMiddlewaresAsync(cancellationToken);
             app.MapIdentityEndpoints();
             await app.StartAsync(cancellationToken);
 

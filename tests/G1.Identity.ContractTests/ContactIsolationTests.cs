@@ -914,7 +914,7 @@ namespace G1.Identity.ContractTests
                 await SeedData.EnsureSeedDataAsync(dbContext, cancellationToken);
             }
 
-            app.UseMiddlewares();
+            await app.UseMiddlewaresAsync(cancellationToken);
             app.MapIdentityEndpoints();
             await app.StartAsync(cancellationToken);
 
