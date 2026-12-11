@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Validación local e informativa de la actualización 1.0.0 -> 2.0.0.
-# Los cuatro cambios esperados están documentados en:
+# Comparación informativa y reproducible de la actualización 1.0.0 -> 2.0.0.
+#
+# Los cuatro cambios incompatibles intencionados están documentados en:
 # specs/001-g1-identidad-contrato-mock/contracts/MIGRATION-v2.md
+#
+# El paso no bloquea CI por esos cuatro cambios conocidos, pero sí falla si:
+#   - oasdiff no es la versión fijada,
+#   - oasdiff termina con error de ejecución,
+#   - aparece un cambio distinto o falta alguno de los cuatro esperados.
 #
 # Uso:
 #   OASDIFF_BIN=/ruta/oasdiff bash scripts/check-openapi-2.0.sh
@@ -12,23 +18,111 @@ set -euo pipefail
 
 BASE="specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml"
 REVISION="specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml"
+OASDIFF_VERSION="1.43.0"
 OASDIFF_BIN="${OASDIFF_BIN:-oasdiff}"
 
 if ! command -v "$OASDIFF_BIN" >/dev/null 2>&1; then
-    echo "ERROR: no se encontró oasdiff. Instala el binario o define OASDIFF_BIN." >&2
+    echo "ERROR: no se encontró oasdiff ${OASDIFF_VERSION}. Instala el binario o define OASDIFF_BIN." >&2
     exit 127
 fi
 
-output="$("$OASDIFF_BIN" breaking "$BASE" "$REVISION")"
-printf '%s\n' "$output"
-
-errors=$(printf '%s\n' "$output" | grep -c '^error' || true)
-warnings=$(printf '%s\n' "$output" | grep -c '^warning' || true)
-
-if [ "$errors" -ne 3 ] || [ "$warnings" -ne 1 ]; then
-    echo "ERROR: se esperaban 3 errores y 1 aviso (4 cambios); obtenidos ${errors} errores y ${warnings} avisos." >&2
-    echo "Revisa MIGRATION-v2.md y actualiza la expectativa solo si el cambio está aprobado." >&2
+version_output="$("$OASDIFF_BIN" --version 2>&1 || true)"
+if [[ "$version_output" != *"$OASDIFF_VERSION"* ]]; then
+    echo "ERROR: se exige oasdiff ${OASDIFF_VERSION}; encontrado: ${version_output:-desconocido}." >&2
     exit 1
 fi
 
-echo "OK: 4 cambios conocidos (3 errores, 1 aviso) y documentados en MIGRATION-v2.md."
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# Un código distinto de 0 es un error de ejecución: la versión fijada devuelve 0
+# incluso cuando encuentra cambios, de modo que un fallo real no puede confundirse
+# con los cuatro cambios esperados.
+if ! "$OASDIFF_BIN" breaking --format json "$BASE" "$REVISION" \
+        >"$work/breaking.json" 2>"$work/breaking.err"; then
+    echo "ERROR: oasdiff falló al comparar los contratos." >&2
+    sed -n '1,20p' "$work/breaking.err" >&2
+    exit 1
+fi
+
+if [ ! -s "$work/breaking.json" ]; then
+    echo "ERROR: oasdiff no devolvió un resultado JSON." >&2
+    exit 1
+fi
+
+python3 - "$work/breaking.json" <<'PY'
+import json
+import sys
+
+EXPECTED = [
+    # id, operación, operationId, ruta, nivel, fragmentos exigidos en el texto
+    ("request-parameter-became-enum", "GET", "authorize", "/connect/authorize", 3, ("client_id",)),
+    ("request-property-enum-value-removed", "POST", "revokeToken", "/connect/revoke", 3, ("refresh_token", "token_type_hint")),
+    ("request-property-enum-value-removed", "POST", "exchangeToken", "/connect/token", 3, ("refresh_token", "grant_type")),
+    ("request-property-removed", "POST", "exchangeToken", "/connect/token", 2, ("refresh_token",)),
+]
+
+path = sys.argv[1]
+try:
+    with open(path, encoding="utf-8") as handle:
+        changes = json.load(handle)
+except (OSError, json.JSONDecodeError) as error:
+    print(f"ERROR: JSON de oasdiff inválido: {error}", file=sys.stderr)
+    raise SystemExit(1)
+
+if not isinstance(changes, list):
+    print("ERROR: oasdiff no devolvió una lista de cambios.", file=sys.stderr)
+    raise SystemExit(1)
+
+pending = list(EXPECTED)
+matched = []
+unexpected = []
+
+for change in changes:
+    if not isinstance(change, dict):
+        unexpected.append(change)
+        continue
+
+    text = str(change.get("text", ""))
+    found = None
+    for candidate in pending:
+        identifier, operation, operation_id, route, level, tokens = candidate
+        if (change.get("id") == identifier
+                and change.get("operation") == operation
+                and change.get("operationId") == operation_id
+                and change.get("path") == route
+                and change.get("level") == level
+                and all(token in text for token in tokens)):
+            found = candidate
+            break
+
+    if found is None:
+        unexpected.append(change)
+    else:
+        pending.remove(found)
+        matched.append((found, change))
+
+if pending or unexpected:
+    if pending:
+        print("ERROR: faltan cambios esperados:", file=sys.stderr)
+        for identifier, operation, operation_id, route, level, tokens in pending:
+            print(f"  - {identifier} {operation} {operation_id} {route} ({', '.join(tokens)})", file=sys.stderr)
+    if unexpected:
+        print("ERROR: cambios inesperados detectados por oasdiff:", file=sys.stderr)
+        for change in unexpected:
+            if isinstance(change, dict):
+                print(
+                    f"  - {change.get('id')} {change.get('operation')} "
+                    f"{change.get('operationId')} {change.get('path')}: {change.get('text')}",
+                    file=sys.stderr)
+            else:
+                print(f"  - {change!r}", file=sys.stderr)
+    print(
+        "Revisa MIGRATION-v2.md y actualiza la expectativa solo si el cambio está aprobado.",
+        file=sys.stderr)
+    raise SystemExit(1)
+
+print(f"OK: {len(matched)} cambios conocidos, identificados por regla y operación:")
+for (identifier, operation, operation_id, route, level, tokens), change in matched:
+    print(f"  - {identifier} {operation} {operation_id} {route}: {change.get('text')}")
+PY
