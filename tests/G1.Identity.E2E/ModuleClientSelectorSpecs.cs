@@ -33,7 +33,7 @@ namespace G1.Identity.E2E
             await using var app = builder.Build();
             app.MapMethods(SelectorHostFixture.AuthorizePath, [HttpMethods.Get, HttpMethods.Post],
                 () => Results.Text("registered-route"));
-            SelectorHostFixture.MapAuthorizeStubWhenMissing(app);
+            Assert.False(SelectorHostFixture.MapAuthorizeStubWhenMissing(app));
             await app.StartAsync(cancellationToken);
 
             await using var context = await browser.NewContextAsync();
@@ -43,6 +43,28 @@ namespace G1.Identity.E2E
             Assert.NotNull(response);
             Assert.Equal(200, response.Status);
             Assert.Equal("registered-route", await response.TextAsync());
+        }
+
+        /// <summary>
+        /// Comprueba que el <c>request_uri</c> del fixture referencia el request token por su
+        /// <c>ReferenceId</c> y no por el id interno de la entidad.
+        /// </summary>
+        /// <remarks>
+        /// Un host que resuelva el selector sin el respaldo <c>FindByIdAsync</c> rechaza el id
+        /// interno. La regresión falla si el fixture vuelve a construirlo de esa forma.
+        /// </remarks>
+        [Fact(SkipType = typeof(SelectorBrowserFixture), SkipUnless = nameof(SelectorBrowserFixture.IsEnabled),
+            Skip = SelectorBrowserFixture.EnableInstructions)]
+        public async Task HostedSelectorRequestUriResolvesByReferenceId()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = new SelectorHostFixture();
+            await host.StartAsync(cancellationToken);
+            var (url, _) = await host.PrepareSelectionAsync(cancellationToken);
+            var requestUri = QueryHelpers.ParseQuery(new Uri(url).Query)["requestUri"].ToString();
+
+            Assert.False(string.IsNullOrWhiteSpace(requestUri));
+            Assert.True(await host.RequestUriReferencesRequestTokenAsync(requestUri, cancellationToken));
         }
 
         /// <summary>
@@ -80,6 +102,11 @@ namespace G1.Identity.E2E
             await selector.SelectOptionAsync(SelectorBrowserFixture.PersonaKey);
             await AssertEmptyWebStorageAsync(page);
 
+            // La navegación se acredita cuando el navegador emite la petición, sin exigir que
+            // el host de autorización la complete.
+            var authorizeNavigation = page.WaitForRequestAsync(request =>
+                request.Method == "GET"
+                && new Uri(request.Url).AbsolutePath == SelectorHostFixture.AuthorizePath);
             var response = await page.RunAndWaitForResponseAsync(
                 () => page.GetByRole(AriaRole.Button, new() { Name = "Continuar", Exact = true }).ClickAsync(),
                 candidate => candidate.Request.Method == "POST"
@@ -92,7 +119,10 @@ namespace G1.Identity.E2E
             Assert.DoesNotContain("offline_access", response.Request.PostData, StringComparison.Ordinal);
             Assert.DoesNotContain("refresh_token", response.Request.PostData, StringComparison.Ordinal);
 
-            await page.WaitForURLAsync($"**{SelectorHostFixture.AuthorizePath}?*");
+            // Basta con que el navegador emita la navegación: el host de autorización real
+            // pertenece a DEV1/DEV2 y su runtime 2.0.0 todavía no se acepta.
+            var authorizeRequest = await authorizeNavigation;
+            Assert.Equal(SelectorHostFixture.AuthorizePath, new Uri(authorizeRequest.Url).AbsolutePath);
             var redirected = response.Request.RedirectedTo;
             Assert.NotNull(redirected);
             Assert.Equal("GET", redirected.Method);
@@ -103,7 +133,13 @@ namespace G1.Identity.E2E
             Assert.DoesNotContain("refresh_token", redirected.Url, StringComparison.Ordinal);
 
             Assert.Empty(tokenRequests);
-            await AssertEmptyWebStorageAsync(page);
+            if (host.UsesAuthorizeStub)
+            {
+                // Solo el stub del fixture deja un documento propio tras el 303. Con el host
+                // OAuth real el destino pertenece a DEV1/DEV2 y no se evalúa aquí.
+                await page.WaitForURLAsync($"**{SelectorHostFixture.AuthorizePath}?*");
+                await AssertEmptyWebStorageAsync(page);
+            }
         }
 
         private static async Task AssertEmptyWebStorageAsync(IPage page)

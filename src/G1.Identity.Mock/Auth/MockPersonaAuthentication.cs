@@ -211,7 +211,7 @@ namespace G1.Identity.Mock.Auth
             }
 
             var activeRoles = await GetActiveRolesAsync(dbContext, persona.UserId, cancellationToken);
-            var effectivePermissions = await GetEffectivePermissionsAsync(dbContext, persona, activeRoles, cancellationToken);
+            var effectivePermissions = await GetEffectivePermissionsAsync(dbContext, persona, cancellationToken);
             var claims = BuildClaims(persona, activeRoles, effectivePermissions);
 
             var identity = new ClaimsIdentity(claims, authenticationType);
@@ -232,24 +232,20 @@ namespace G1.Identity.Mock.Auth
                 .ToListAsync(cancellationToken);
         }
 
-        private static async Task<List<string>> GetEffectivePermissionsAsync(
+        private static async Task<IReadOnlyList<string>> GetEffectivePermissionsAsync(
             G1IdentityDbContext dbContext,
             MockPersona persona,
-            IReadOnlyCollection<string> activeRoles,
             CancellationToken cancellationToken)
         {
-            if (!persona.EmailVerified || activeRoles.Count == 0)
+            if (!persona.EmailVerified)
             {
-                return new List<string>();
+                return Array.Empty<string>();
             }
 
-            return await dbContext.RolePermissions
-                .AsNoTracking()
-                .Where(rolePermission => rolePermission.Granted && activeRoles.Contains(rolePermission.RoleCode))
-                .Select(rolePermission => rolePermission.PermissionCode)
-                .Distinct()
-                .OrderBy(permissionCode => permissionCode)
-                .ToListAsync(cancellationToken);
+            return await UserPermissionAssignmentService.QueryActivePermissionsAsync(
+                dbContext,
+                persona.UserId,
+                cancellationToken);
         }
 
         private static List<Claim> BuildClaims(

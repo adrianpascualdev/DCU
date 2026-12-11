@@ -346,6 +346,105 @@ ni parámetros sensibles del callback.
   contacto propio (D-017), revocación efectiva en G1 frente a expiración del
   JWT fuera de G1 (D-005) y la política de versionado y convivencia (D-014).
 
+## Composición DEV1 y cierre del fallo Firefox (2026-12-11)
+
+DEV1 no publicó una rama conjunta. La comprobación se hizo en un worktree
+aislado, detached en `29eca19` (`dev1/host-auth-integration`), con merge sin
+commit de `8cddf58` (PR #30, esta rama) y `0ea1569` (PR #17,
+`dev2/authentication`). No se modificó ninguna rama de DEV1-DEV4 ni se mezcló
+su desarrollo en `dev5/contrato-2.0.0`; los resultados describen esa
+reproducción propia y no el entorno de DEV1.
+
+### Fallos reproducidos
+
+| Variante reproducida | Chromium | Firefox |
+| --- | --- | --- |
+| `ModuleClientSelectorSpecs` con el fixture `GetIdAsync` | 3 fallos de 4 (`400` donde se esperaba `200`) | 3 fallos de 4 (`400` donde se esperaba `200`) |
+| `ModuleClientSelectorSpecs` con `ReferenceId` y espera de URL final | 4/4 | 3 fallos de 4 (`TimeoutException`) |
+| `TokenStorageSpecs` (`coach.ana`, `303`) con `ReferenceId` y host real | 4/4 | 1 fallo de 4 (`NS_ERROR_NET_ERROR_RESPONSE`) |
+
+En el selector, el `GET` del fixture devolvía `400` donde la prueba esperaba
+`200` (línea 77) antes de llegar a `/connect/authorize`. Al fijar
+`ReferenceId` en el fixture, el `POST` devolvía `303` y el navegador emitía la
+navegación, pero el host real lanzaba
+`System.InvalidOperationException: The payload associated with a reference
+token cannot be retrieved. This may indicate that the token entry was
+corrupted.` desde
+`OpenIddict.Server.OpenIddictServerHandlers.Protection.ValidateReferenceTokenIdentifier`.
+La prueba anterior esperaba la URL final y terminaba en `TimeoutException`.
+
+**Causa.** No es una diferencia de Firefox ni una `AmbiguousMatchException`
+del enrutador. El fixture creaba el request token con el id interno de la
+entidad y sin `Payload`; el host real resuelve el `request_uri` solo por
+`ReferenceId` y la validación exige un payload no vacío. Fijar `ReferenceId`
+corrige la resolución, pero un request token sintético sigue sin payload
+válido para el servidor real. Por eso el fixture no debe exigir que el host
+OAuth ajeno complete la navegación.
+
+### Cambios en DEV5
+
+- [`SelectorHostFixture`][selector-fixture] crea el request token con
+  `ReferenceId` y expone `RequestUriReferencesRequestTokenAsync`. La regresión
+  `HostedSelectorRequestUriResolvesByReferenceId` falla con el fixture anterior
+  (1/1) y pasa con el nuevo (1/1) en Firefox.
+- `MapAuthorizeStubWhenMissing` devuelve si registró el stub y
+  `UsesAuthorizeStub` permite distinguir el host aislado del host OAuth real.
+  La regresión de ruta preexistente sigue exigiendo que no se registre un
+  segundo `GET` cuando ya existe uno.
+- [`ModuleClientSelectorSpecs`][module-e2e] acredita que el navegador emite el
+  `GET /connect/authorize` con `client_id` y `request_uri`, sin exigir la
+  respuesta del host de DEV1/DEV2.
+- [`TokenStorageSpecs`][token-e2e] vuelve al origen del fixture tras el `303`
+  para inspeccionar `localStorage` y `sessionStorage`. Si el host real rechaza
+  el request token sintético, el fallo de navegación no se atribuye al
+  selector.
+
+### Evidencia ejecutada
+
+| Ejecución | Total | Aprobadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: | ---: |
+| `ModuleClientSelectorSpecs` Chromium (aislado y composición) | 5 | 5 | 0 | 0 |
+| `ModuleClientSelectorSpecs` Firefox (aislado y composición) | 5 | 5 | 0 | 0 |
+| `TokenStorageSpecs` Chromium (aislado y composición) | 4 | 4 | 0 | 0 |
+| `TokenStorageSpecs` Firefox (aislado y composición) | 4 | 4 | 0 | 0 |
+
+La común `6418252` se incorporó con `git merge --no-commit --no-ff`; no hubo
+conflictos y `git ls-files -u` quedó vacío, con `MERGE_HEAD` abierto. Sobre
+esa fusión local:
+
+| Suite Release | Total | Aprobadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: | ---: |
+| Build .NET Release | — | — | 0 | — |
+| Build React (typecheck + Vite) | — | correcto | 0 | — |
+| E2E Chromium | 28 | 19 | 0 | 9 |
+| E2E Firefox | 28 | 19 | 0 | 9 |
+| Accesibilidad Chromium (selector y 400/403/503) | 7 | 7 | 0 | 0 |
+| Accesibilidad Firefox (selector y 400/403/503) | 7 | 7 | 0 | 0 |
+| Contrato 2.0.0 | 279 | 278 | 0 | 1 |
+| Compatibilidad SQLite | 8 | 8 | 0 | 0 |
+
+Las nueve omisiones E2E son las seis de OAuth sin `G1_OIDC_ORIGIN` y las tres
+de errores de accesibilidad sin `G1_RUN_SELECTOR_ERROR_A11Y`. No se repitieron
+las ejecuciones reales de T053/T061 en `80e6e8b` ni se atribuyen al runtime
+`2.0.0`.
+
+### Estado de tareas
+
+| Tarea | Estado | Dependencia |
+| --- | --- | --- |
+| T091 | Guía y clientes públicos cubiertos; selector `g2-web`, `g3-web` y `g4-web` con evidencia en ambos navegadores. | DEV2: registro y runtime `2.0.0`; DEV1: revisión contractual. |
+| T092 | Matriz US6/US7 actualizada con el fallo de composición corregido y las suites Release de la fusión. | DEV1/DEV2: composición real y CI; DEV3/DEV4: endpoints, políticas y auditoría. |
+| T054 | Automatización 7/7 por navegador; NVDA manual incompleta. | Persona revisora y DEV5. |
+| T057 | Regresión Release y recorrido local; sin T052/T056 cerradas. | DEV4: T052; DEV1: CI y Firefox programado. |
+
+La [opción B](#opción-b-aceptación-en-azure) sigue siendo una propuesta
+pendiente de despliegue real. No se declara APTA la composición ni el runtime
+`2.0.0` con esta evidencia local.
+
+[selector-fixture]: ../../tests/G1.Identity.E2E/SelectorHostFixture.cs
+[module-e2e]: ../../tests/G1.Identity.E2E/ModuleClientSelectorSpecs.cs
+[token-e2e]: ../../tests/G1.Identity.E2E/TokenStorageSpecs.cs
+
 ## Propuesta para DEV1 (sin editar los archivos)
 
 - `docs/g1/validacion-fase-a.md`, §6: añadir la evidencia del 2026-12-05

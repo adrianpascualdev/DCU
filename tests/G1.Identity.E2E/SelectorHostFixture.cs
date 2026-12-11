@@ -86,11 +86,17 @@ namespace G1.Identity.E2E
 
             _app.UseMiddlewares().UseRegisterEndpointDefinitions();
             _app.MapMockPersonaEndpoints();
-            MapAuthorizeStubWhenMissing(_app);
+            UsesAuthorizeStub = MapAuthorizeStubWhenMissing(_app);
             await _app.StartAsync(cancellationToken);
         }
 
-        internal static void MapAuthorizeStubWhenMissing(WebApplication app)
+        /// <summary>
+        /// Indica si el host aislado recibió el stub de <c>/connect/authorize</c>; es decir, si
+        /// ningún host real registró ya esa ruta para GET.
+        /// </summary>
+        internal bool UsesAuthorizeStub { get; private set; }
+
+        internal static bool MapAuthorizeStubWhenMissing(WebApplication app)
         {
             var authorizationRegistered = ((IEndpointRouteBuilder)app).DataSources
                 .SelectMany(source => source.Endpoints)
@@ -105,7 +111,38 @@ namespace G1.Identity.E2E
             {
                 // Solo completa la navegación 303 en el host aislado, sin emular OAuth.
                 app.MapGet(AuthorizePath, () => Results.Text("fixture-only", "text/plain"));
+                return true;
             }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Comprueba que el identificador del <c>request_uri</c> resuelve un request token por su
+        /// <c>ReferenceId</c>, que es lo que exigen los hosts que no aplican el respaldo por id interno.
+        /// </summary>
+        /// <param name="requestUri">URN del request token usado por el selector.</param>
+        /// <param name="cancellationToken">Token de cancelación.</param>
+        /// <returns><see langword="true"/> si el token existe y es un request token.</returns>
+        internal async Task<bool> RequestUriReferencesRequestTokenAsync(
+            string requestUri,
+            CancellationToken cancellationToken)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(requestUri);
+
+            const string prefix = @"urn:ietf:params:oauth:request_uri:";
+            if (!requestUri.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            using var scope = _app!.Services.CreateScope();
+            var tokens = scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>();
+            var token = await tokens.FindByReferenceIdAsync(requestUri[prefix.Length..], cancellationToken);
+            return token is not null && await tokens.HasTypeAsync(
+                token,
+                OpenIddictConstants.TokenTypeIdentifiers.Private.RequestToken,
+                cancellationToken);
         }
 
         internal async Task<(string Url, Cookie Cookie)> PrepareSelectionAsync(
@@ -123,17 +160,22 @@ namespace G1.Identity.E2E
                 ClientId = clientId,
                 ClientType = OpenIddictConstants.ClientTypes.Public,
             }, cancellationToken);
-            var token = await tokens.CreateAsync(new OpenIddictTokenDescriptor
+
+            // El host real resuelve el request_uri exclusivamente por ReferenceId. Usar el id
+            // interno de la entidad solo funcionaba con el respaldo FindByIdAsync del binder.
+            var referenceId = Guid.NewGuid().ToString("N");
+            await tokens.CreateAsync(new OpenIddictTokenDescriptor
             {
                 ApplicationId = await applications.GetIdAsync(application, cancellationToken),
                 ExpirationDate = DateTimeOffset.UtcNow.AddMinutes(5),
+                ReferenceId = referenceId,
                 Status = OpenIddictConstants.Statuses.Valid,
                 Type = OpenIddictConstants.TokenTypeIdentifiers.Private.RequestToken,
             }, cancellationToken);
             var request = new OpenIddictRequest
             {
                 ClientId = clientId,
-                RequestUri = $"urn:ietf:params:oauth:request_uri:{await tokens.GetIdAsync(token, cancellationToken)}",
+                RequestUri = $"urn:ietf:params:oauth:request_uri:{referenceId}",
             };
 
             var context = new DefaultHttpContext();

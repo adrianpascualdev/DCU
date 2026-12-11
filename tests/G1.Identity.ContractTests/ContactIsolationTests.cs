@@ -284,8 +284,6 @@ namespace G1.Identity.ContractTests
         /// <param name="httpMethod">Método HTTP enviado en la petición.</param>
         /// <param name="path">Ruta de consulta de contacto ajeno a comprobar.</param>
         [Theory]
-        [InlineData(@"GET", @"/api/v1/identity/contacts/lookup")]
-        [InlineData(@"POST", @"/api/v1/identity/contacts/lookup")]
         [InlineData(@"GET", @"/api/v1/identity/contacts")]
         [InlineData(@"GET", @"/api/v1/identity/users/usr_player_minor/contacts")]
         [InlineData(@"GET", @"/api/v1/identity/users/usr_member_unverified_phone/contacts")]
@@ -332,6 +330,66 @@ namespace G1.Identity.ContractTests
             var rawBody = await response.Content.ReadAsStringAsync(cancellationToken);
             Assert.DoesNotContain(@"@mock.g1.com", rawBody, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(@"600000001", rawBody, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Verifica que el endpoint intergrupal 2.0.0 <c>/api/v1/identity/contacts/lookup</c>
+        /// permanece inaccesible para usuarios humanos (incluso <c>club_admin</c> con todos los permisos de G1),
+        /// devolviendo 403 <c>FORBIDDEN</c> en POST y 405 en GET sin filtrar ningún contacto (T086).
+        /// </summary>
+        [Fact]
+        public async Task IntegrationContactsLookupRemainsForbiddenForHumanClubAdminWithoutLeakingContacts()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+
+            await SeedActiveSessionAsync(
+                host.Services,
+                sessionId: @"ses_contact_lookup_admin_denied",
+                userId: @"usr_admin_club",
+                cancellationToken: cancellationToken);
+
+            using var postRequest = CreateAuthenticatedRequest(
+                HttpMethod.Post,
+                @"/api/v1/identity/contacts/lookup",
+                userId: @"usr_admin_club",
+                sessionId: @"ses_contact_lookup_admin_denied",
+                roles: new[] { Constants.Roles.ClubAdmin },
+                permissions: new[]
+                {
+                    Constants.Permissions.IdentityAdmin,
+                    Constants.Permissions.UserSummaryRead,
+                    Constants.Permissions.UserLookup,
+                    Constants.Permissions.ContactsRead,
+                });
+            postRequest.Content = JsonContent.Create(new
+            {
+                purpose = @"club-notification",
+                userIds = new[] { @"usr_player_minor", @"usr_member_active" },
+            });
+
+            using var postResponse = await host.Client.SendAsync(postRequest, cancellationToken);
+            Assert.Equal(HttpStatusCode.Forbidden, postResponse.StatusCode);
+
+            var postBody = await postResponse.Content.ReadAsStringAsync(cancellationToken);
+            Assert.DoesNotContain(@"@mock.g1.com", postBody, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"600000201", postBody, StringComparison.Ordinal);
+            using var postProblem = JsonDocument.Parse(postBody);
+            Assert.Equal(Constants.ErrorCodes.IntegrationForbidden, postProblem.RootElement.GetProperty(@"code").GetString());
+
+            using var getRequest = CreateAuthenticatedRequest(
+                HttpMethod.Get,
+                @"/api/v1/identity/contacts/lookup",
+                userId: @"usr_admin_club",
+                sessionId: @"ses_contact_lookup_admin_denied",
+                roles: new[] { Constants.Roles.ClubAdmin });
+
+            using var getResponse = await host.Client.SendAsync(getRequest, cancellationToken);
+            Assert.Equal(HttpStatusCode.MethodNotAllowed, getResponse.StatusCode);
+
+            var getBody = await getResponse.Content.ReadAsStringAsync(cancellationToken);
+            Assert.DoesNotContain(@"@mock.g1.com", getBody, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(@"600000201", getBody, StringComparison.Ordinal);
         }
 
         /// <summary>
