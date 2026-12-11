@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 env:
-  DOTNET_VERSION: 10.0.404
+  DOTNET_VERSION: 10.0.405
   CONTRACT: specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
 
 jobs:
