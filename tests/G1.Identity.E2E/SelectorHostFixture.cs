@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Net.Http.Headers;
@@ -25,6 +26,7 @@ namespace G1.Identity.E2E
     internal sealed class SelectorHostFixture : IAsyncDisposable
     {
         internal const string SelectorPath = "/identity/select-persona";
+        internal const string AuthorizePath = "/connect/authorize";
         internal const string ClientId = "selector-browser-tests";
 
         private readonly DirectoryInfo _webRoot = Directory.CreateTempSubdirectory("g1-selector-");
@@ -76,21 +78,41 @@ namespace G1.Identity.E2E
             _app = builder.Build();
             (await _app.UseMiddlewaresAsync(cancellationToken)).UseRegisterEndpointDefinitions();
             _app.MapMockPersonaEndpoints();
-            // Destino mínimo exclusivo del fixture aislado: este host no expone OAuth real.
-            // Solo completa la navegación 303 para poder comprobar contexto, antiforgery y almacenamiento.
-            _app.MapGet("/connect/authorize", () => Results.Text("fixture-only", "text/plain"));
+            MapAuthorizeStubWhenMissing(_app);
             await _app.StartAsync(cancellationToken);
         }
 
-        internal async Task<(string Url, Cookie Cookie)> PrepareSelectionAsync(CancellationToken cancellationToken)
+        internal static void MapAuthorizeStubWhenMissing(WebApplication app)
         {
+            var authorizationRegistered = ((IEndpointRouteBuilder)app).DataSources
+                .SelectMany(source => source.Endpoints)
+                .OfType<RouteEndpoint>()
+                .Any(endpoint =>
+                    string.Equals(endpoint.RoutePattern.RawText?.Trim('/'), AuthorizePath.Trim('/'),
+                        StringComparison.OrdinalIgnoreCase)
+                    && (endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods is not { Count: > 0 } methods
+                        || methods.Contains(HttpMethods.Get, StringComparer.OrdinalIgnoreCase)));
+
+            if (!authorizationRegistered)
+            {
+                // Solo completa la navegación 303 en el host aislado, sin emular OAuth.
+                app.MapGet(AuthorizePath, () => Results.Text("fixture-only", "text/plain"));
+            }
+        }
+
+        internal async Task<(string Url, Cookie Cookie)> PrepareSelectionAsync(
+            CancellationToken cancellationToken,
+            string clientId = ClientId)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
+
             using var scope = _app!.Services.CreateScope();
             var services = scope.ServiceProvider;
             var applications = services.GetRequiredService<IOpenIddictApplicationManager>();
             var tokens = services.GetRequiredService<IOpenIddictTokenManager>();
             var application = await applications.CreateAsync(new OpenIddictApplicationDescriptor
             {
-                ClientId = ClientId,
+                ClientId = clientId,
                 ClientType = OpenIddictConstants.ClientTypes.Public,
             }, cancellationToken);
             var referenceId = Guid.NewGuid().ToString("N");
@@ -104,7 +126,7 @@ namespace G1.Identity.E2E
             }, cancellationToken);
             var request = new OpenIddictRequest
             {
-                ClientId = ClientId,
+                ClientId = clientId,
                 RequestUri = $"urn:ietf:params:oauth:request_uri:{referenceId}",
             };
 

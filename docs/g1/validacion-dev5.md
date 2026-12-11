@@ -150,8 +150,170 @@ NFR-008 para la CI con el recorrido integrado.
 | T063 | CHANGELOG `1.0.0`, decisiones provisionales y política de incompatibilidades revisados. | Aprobación de exactitud contractual. | DEV5 / DEV1 |
 | T070 | Cuatro pruebas del selector y el flujo real de T053 comprueban que la UI no guarda tokens ni crea cookies propias. El arnés realiza el canje fuera del navegador. | Proponer cierre técnico del selector. D-001 abierta. | DEV5 / DEV1 |
 | T072 | Mismo consumidor acepta ambos proveedores y rechaza la confianza anterior cambiando emisor, cliente y claves en transporte controlado. | Proponer cierre técnico de la prueba; aceptación con consumidores reales aparte. D-016 abierta. | DEV5 / DEV1 |
+| T091 | Guía ampliada con clientes públicos y confidenciales, PKCE, audiencias, permisos, errores, logout, almacenamiento y transición. El selector no asumía un cliente único; se añadió evidencia E2E de `g2-web`, `g3-web` y `g4-web`. | Registro de los clientes y runtime `2.0.0` por DEV2; revisión contractual de DEV1. No se declara la `2.0.0` desplegada. | DEV5 / DEV1 / DEV2 |
+| T092 | Matriz de aceptación de US6/US7 actualizada; selector 3/3 por navegador con los tres clientes públicos; regresión Release de esta rama registrada. | Endpoints intergrupales, canje real, CI y validación en runtime `2.0.0`; T054 manual y T057 siguen abiertas. US6 no se declara completada. | DEV5 / DEV1 / DEV2 / DEV3 / DEV4 |
 
-### Quickstart §§10–11 y revisión contractual
+## Contrato 2.0.0: T091 y T092 (2026-12-07)
+
+**Base:** `dev5/contrato-2.0.0` en `5136ce5`. `98ea7fe` es ancestro. El
+contrato y el acuerdo `2.0.0` se consultaron en `origin/dev1/contrato-2.0.0`
+(`c1e637a`) sin fusionar ni copiar sus archivos normativos. Esta rama sigue
+sirviendo el runtime `1.0.0`.
+
+### T091: configuración y guía
+
+La [guía de consumo](guia-consumo-identidad.md) incorpora una sección
+específica de la `2.0.0` propuesta: clientes públicos y confidenciales,
+parámetros de autorización y PKCE, URLs, scopes y audiencias, reparto
+navegador/backend, consentimiento, sesión, errores, logout, almacenamiento y
+transición desde `1.0.0`, con un ejemplo sin secretos.
+
+No fue necesario cambiar código de producción del frontend: el selector no
+fija `client_id`, no contiene `cli_mock_spa`, `offline_access`,
+`refresh_token`, `client_secret`, `localStorage` ni `sessionStorage`, y recibe
+el contexto del host en `#root`. Se conserva el diseño La Safor, el POST
+nativo, antiforgery, CSP, recursos localizados y el comportamiento responsive.
+El cambio de código se limita a la prueba E2E del selector.
+
+### T092: evidencia ejecutada en esta rama
+
+Windows, Node.js `24.16.0`, npm `11.13.0`, .NET SDK `10.0.404` y Playwright
+`1.64.1`. Build React, `npm ci` de UI y E2E, restore y build Release: **0
+avisos y 0 errores**.
+
+| Suite Release | Total | Aprobadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: | ---: |
+| Solución con Chromium | 262 | 255 | 0 | 7 |
+| Contrato independiente | 229 | 228 | 0 | 1 |
+| Compatibilidad SQLite | 7 | 7 | 0 | 0 |
+| E2E Chromium | 26 | 20 | 0 | 6 |
+| E2E Firefox | 26 | 20 | 0 | 6 |
+
+Las siete omisiones de la solución son T061 sin `G1_ME_ORIGIN` y los seis
+flujos OAuth sin `G1_OIDC_ORIGIN`; no son fallos ni se convierten en
+omisiones por esta validación. Los conteos de esta rama no son los `358/351/7`
+del host integrado `80e6e8b`: esa composición incluía pruebas de DEV2 que no
+están en `5136ce5`. No se reescriben los históricos de T053 ni T061.
+
+La nueva [`ModuleClientSelectorSpecs`][module-e2e] pasó **3/3 en Chromium y
+3/3 en Firefox**. Recorre `g2-web`, `g3-web` y `g4-web` en el host de pruebas
+del selector, comprueba que el `client_id` llega intacto al POST y a
+`/connect/authorize`, que no se añaden `offline_access` ni `refresh_token`, que
+el navegador no llama a `/connect/token` y que el almacenamiento web queda
+vacío. **No acredita** el registro de clientes, el canje ni los endpoints del
+runtime `2.0.0`; esos siguen bloqueados por DEV2/DEV3.
+
+Redocly `2.83.0` validó el `openapi.v2.yaml` consultado en `c1e637a` con **0
+errores y 5 avisos** existentes (dos `localhost`, dos respuestas `4XX` y una
+`2XX`). Es una comprobación de lectura del contrato propuesto, no la validación
+final de T093 ni una prueba de runtime.
+
+### Criterios US7 y US6
+
+| Escenario US7 | Estado en esta rama |
+| --- | --- |
+| 1. Cliente público propio, PKCE S256, sin secreto ni refresh, una audiencia | Parcial: el selector reenvía los tres `client_id` y no añade refresh; falta el runtime que los registre y emita el token. |
+| 2. `g3-service`/`g4-service` con Client Credentials y permisos de su audiencia | Bloqueado: DEV2 debe implementar clientes y emisión. |
+| 3. Verificación de identidad con `identity.users.verify` | Bloqueado: DEV3/DEV4. |
+| 4. Delegación con `sub` del tutor e ignorancia de `guardianUserId` | Bloqueado: DEV3/DEV4. |
+| 5. Contactos consentidos, 1–100 `userIds` y minimización | Bloqueado: DEV3/D-021. |
+| 6. Rechazo cruzado de audiencias y permisos | Bloqueado: DEV2/DEV4. |
+| 7. `permissions` sin deducción desde `RolePermission` | Bloqueado: DEV2/DEV3/D-018. |
+| 8. Token de servicio rechazado en endpoints de usuario | Bloqueado: DEV4. |
+| 9. Códigos de error únicos de la `2.0.0` | Bloqueado: runtime `2.0.0`; la `1.0.0` conserva `identity.*`. |
+
+| Criterio US6 | Estado |
+| --- | --- |
+| 1. Éxito y error por operación validados contra esquema (T052) | Abierto: la matriz de las 19 operaciones de la `1.0.0` sigue pendiente de DEV4; la `2.0.0` añade operaciones no ejecutadas. |
+| 2. Playwright en Chromium y otro navegador | Cumplido en local para selector y T053 histórica; la ejecución programada de CI (T056) no está acreditada. |
+| 3. CI falla ante cambio incompatible | Redocly/oasdiff locales correctos en la evidencia anterior; falta el recorrido integrado en CI. |
+| 4. Selector con teclado y lector de pantalla | Automatizado 7/7; NVDA manual de T054 sigue incompleto. |
+
+**Conclusión:** T091 queda preparada para revisión y T092 aporta evidencia
+parcial comprobable. US6 y US7 **no se declaran completadas**: faltan el
+runtime `2.0.0`, los tres endpoints intergrupales, la matriz contractual, la
+CI integrada y la revisión manual. T054 y T057 siguen abiertas.
+
+## Integración local de la común y T091/T092 (2026-12-10)
+
+Merge local sin commit de `61e340f` sobre `8355577`. Se resolvió el único
+conflicto en la [guía de consumo](guia-consumo-identidad.md): PR #27 fija
+los errores de los tres endpoints intergrupales, mientras los existentes
+conservan `identity.*`. La guía conserva el flujo PKCE y el fixture interno
+`cli_mock_spa`; sus refresh históricos pertenecen al runtime `1.0.0`.
+React ya recibe el cliente del host y envía el POST nativo con antiforgery.
+Los permisos internos de usuario se asignarán directamente mediante
+`UserPermissionAssignment` (D-018); los roles no conceden permisos. No se
+verificó esa implementación. OpenAPI `2.0.0` de la común: Redocly `2.83.0`,
+0 errores, 5 avisos.
+
+### Regresión del selector y suites Release
+
+Las refs DEV2 `475b3fd` y composición `ff8c162` se consultaron en lectura:
+registran autorización para GET y POST; su fixture registra además un GET
+del mismo patrón. La nueva regresión reprodujo en Firefox sobre Kestrel de
+loopback `NS_ERROR_NET_ERROR_RESPONSE` y, en servidor,
+`AmbiguousMatchException` con ambas rutas, antes de la corrección (1 fallo
+de 1). La excepción es del enrutador, no una condición específica de Firefox.
+El fixture registra ahora el stub solo si el host no ofrece esa ruta para GET.
+La regresión exige `200` y el cuerpo del endpoint preexistente. Los casos de
+módulo esperan la navegación después del `303` antes de inspeccionarla.
+La reproducción usa un endpoint de prueba GET/POST con el mismo patrón;
+no se ejecutaron los hosts de DEV1/DEV2 ni se mezclaron sus ramas.
+
+`npm ci` de UI y arnés, typecheck y build React correctos. Build .NET Release:
+0 errores, 0 avisos. Pruebas independientes sobre la común incorporada:
+
+| Suite Release | Total | Aprobadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: | ---: |
+| E2E Chromium | 27 | 21 | 0 | 6 |
+| E2E Firefox | 27 | 21 | 0 | 6 |
+| Accesibilidad Chromium (repetición dirigida) | 7 | 7 | 0 | 0 |
+| Accesibilidad Firefox (repetición dirigida) | 7 | 7 | 0 | 0 |
+| Contrato 1.0.0 | 251 | 250 | 0 | 1 |
+| Compatibilidad SQLite | 7 | 7 | 0 | 0 |
+
+Cada navegador pasó los tres clientes y la regresión de enrutamiento. Se
+habilitaron selector y errores de accesibilidad automatizada 400/403/503.
+Se mantuvieron las seis omisiones OAuth sin `G1_OIDC_ORIGIN` y la omisión de
+T061 sin `G1_ME_ORIGIN`; no se repitieron aquí sus ejecuciones reales de
+`80e6e8b`. La evidencia histórica de ambos permanece en este documento.
+
+### T092: matriz US6 y dependencias
+
+| Criterio | Evidencia actual | Pendiente |
+| --- | --- | --- |
+| Éxito y error por operación contra esquema | Contrato `1.0.0`: 250 aprobadas. | DEV4: matriz T052 y cobertura de operaciones nuevas cuando estén disponibles. |
+| Autorización, PKCE, `/me`, logout y revocación en dos navegadores | Selector y enrutamiento comprobados ahora; OAuth real histórico en `80e6e8b`. | DEV1/DEV2: recorrido `2.0.0` en host integrado, en Chromium por PR y otro navegador programado. |
+| CI bloquea incompatibilidades | Lint local v2 válido; control negativo de oasdiff en la evidencia histórica. | DEV1: acreditar el gate y el recorrido integrado en CI. |
+| Teclado, axe y lector de pantalla | Automatización del selector y errores en ambos navegadores. | DEV5: NVDA manual de T054 incompleta; T057 y US6 siguen abiertas. |
+
+**Dependencia externa de audiencias:** DEV2 en `475b3fd` publicó 7/12
+coincidencias en la matriz HTTP de `/me`: tres audiencias de módulo y una
+audiencia incorrecta obtuvieron `200` en vez de `401`, y `g3-service` obtuvo
+`401` en vez del `403` esperado. DEV2/DEV4 deben corregir y verificar la
+validación de audiencia y tipo de token. Además, `identity.api` para
+`g2-web` figura en OpenAPI y falta en la guía del host de composición.
+DEV1/DEV2 deben reconciliar ese registro. DEV3 debe proporcionar los tres
+contratos de negocio, sus fixtures y asignaciones directas; DEV2 debe
+emitir sus claims y DEV4 aplicar las políticas y auditoría correspondientes.
+
+### Opción B: aceptación en Azure
+
+Pendiente del despliegue. Usar cuentas de prueba autorizadas y registrar
+revisiones, navegadores, estados HTTP y resultado, sin guardar credenciales
+ni parámetros sensibles del callback.
+
+| Caso | Resultado esperado |
+| --- | --- |
+| Discovery y JWKS desde la red consumidora | `issuer` coincide con `Authority`; se abre el `jwks_uri` anunciado por HTTPS con certificado válido. |
+| A inicia sesión y B autoriza en el mismo perfil | Si la sesión de G1 está activa y la política lo permite, B no repite login. Cada cliente conserva su propio callback, PKCE y audiencia; no hay tokens ni cookies compartidos entre aplicaciones. |
+| B en perfil limpio | Requiere autenticación; ningún estado local de A se transfiere. |
+| CORS y retornos de ambos clientes | El origen HTTPS autorizado funciona; un origen ajeno no recibe permiso CORS. Los retornos no registrados se rechazan. |
+| Logout desde A y nueva autorización desde B | El retorno es el registrado para A. B no reutiliza la sesión cerrada en G1; se verifica por separado la vigencia de su sesión local o token previo. |
+| Audiencias y almacenamiento | Cada API acepta su audiencia y rechaza la ajena. No hay refresh ni credenciales persistidas en los frontends; callback y telemetría no conservan códigos ni tokens. |
+
+### Quickstart §§10–11 y revisión contractual histórica
 
 - **§10 / US6:** contrato, compatibilidad y selector pasan con los límites de
   la tabla. `IdentityEndpointsTests` valida respuestas HTTP y esquemas de
@@ -240,3 +402,4 @@ que la CI publicada valide el recorrido integrado.
 [nvda]: ../../tests/G1.Identity.E2E/README.md#lectura-manual-con-nvda-windows
 [host-integrado]: https://github.com/adrianpascualdev/DCU/commit/80e6e8b8472c9d78ca48c1dd28b96241222dd8d3
 [muestras-t061]: evidencias-dev5/t061-80e6e8b-muestras.csv
+[module-e2e]: ../../tests/G1.Identity.E2E/ModuleClientSelectorSpecs.cs
