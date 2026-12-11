@@ -1,9 +1,10 @@
 using G1.Identity.Mock.Extensions;
 using G1.Identity.Mock.Endpoints;
 using G1.Identity.Mock.Auth;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Net.Http.Headers;
 using OpenIddict.Validation.AspNetCore;
 
 namespace G1.Identity.Mock
@@ -13,6 +14,8 @@ namespace G1.Identity.Mock
     /// </summary>
     public sealed class Program
     {
+        private const string SmartAuthenticationScheme = @"G1.Smart";
+
         /// <summary>
         /// Inicia el host ASP.NET Core del mock.
         /// </summary>
@@ -22,39 +25,22 @@ namespace G1.Identity.Mock
             var builder = WebApplication.CreateBuilder(args);
             builder.Configure().ConfigureIdentityHost();
             builder.Services
-                .AddAuthentication()
-                .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme)
-                .AddMockPersona();
-
-            builder.Services.PostConfigure<AuthorizationOptions>(options =>
-            {
-                var schemes = new[]
+                .AddAuthentication(options =>
                 {
-                    CookieAuthenticationDefaults.AuthenticationScheme,
-                    OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme,
-                };
-                options.DefaultPolicy = new AuthorizationPolicyBuilder(schemes)
-                    .RequireAuthenticatedUser()
-                    .Build();
-                foreach (var name in new[]
-                {
-                    Constants.Permissions.IdentityAdmin,
-                    Constants.Permissions.UserSummaryRead,
-                    Constants.Permissions.UserLookup,
+                    options.DefaultScheme = SmartAuthenticationScheme;
+                    options.DefaultAuthenticateScheme = SmartAuthenticationScheme;
+                    options.DefaultChallengeScheme = SmartAuthenticationScheme;
+                    options.DefaultForbidScheme = SmartAuthenticationScheme;
                 })
-                {
-                    var policy = options.GetPolicy(name);
-                    if (policy is null)
-                    {
-                        continue;
-                    }
-
-                    var policyBuilder = new AuthorizationPolicyBuilder(
-                        policy.AuthenticationSchemes.Concat(schemes).Distinct(StringComparer.Ordinal).ToArray());
-                    policyBuilder.AddRequirements(policy.Requirements.ToArray());
-                    options.AddPolicy(name, policyBuilder.Build());
-                }
-            });
+                .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme)
+                .AddMockPersona()
+                .AddPolicyScheme(
+                    SmartAuthenticationScheme,
+                    @"Cookie o Bearer",
+                    options => options.ForwardDefaultSelector = context =>
+                        context.Request.Headers.ContainsKey(HeaderNames.Authorization)
+                            ? OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme
+                            : CookieAuthenticationDefaults.AuthenticationScheme);
 
             var app = builder.Build();
             (await app.UseMiddlewaresAsync()).UseRegisterEndpointDefinitions();
