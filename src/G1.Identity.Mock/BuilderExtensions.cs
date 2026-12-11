@@ -9,8 +9,12 @@ using G1.Identity.Mock.Persistence;
 using G1.Identity.Mock.Resources;
 using G1.Identity.Mock.Services;
 using G1.Identity.Mock.Settings;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.RateLimiting;
+using HeaderNames = Microsoft.Net.Http.Headers.HeaderNames;
 using Microsoft.OpenApi;
+using OpenIddict.Validation.AspNetCore;
 using SessionSettings = G1.Identity.Mock.Settings.SessionOptions;
 
 namespace Microsoft.Extensions.DependencyInjection
@@ -116,6 +120,38 @@ namespace Microsoft.Extensions.DependencyInjection
             builder.Services
                 .AddSingleton<ILogoutConfirmationContextStore, LogoutConfirmationContextStore>()
                 .ConfigureOpenIddict(identityOptions, integrationClients.GetAllScopes());
+
+            return builder;
+        }
+
+        /// <summary>
+        /// Configura los esquemas de autenticación del host: cookie, persona mock y Bearer OpenIddict.
+        /// </summary>
+        /// <param name="builder">Constructor de la aplicación web.</param>
+        /// <returns>El constructor de la aplicación configurado.</returns>
+        /// <exception cref="ArgumentNullException">Se produce cuando <paramref name="builder"/> es nulo.</exception>
+        public static WebApplicationBuilder AddIdentityHostAuthentication(this WebApplicationBuilder builder)
+        {
+            ArgumentNullException.ThrowIfNull(builder);
+
+            const string smartScheme = @"G1.Smart";
+            builder.Services
+                .AddAuthentication(options =>
+                {
+                    options.DefaultScheme = smartScheme;
+                    options.DefaultAuthenticateScheme = smartScheme;
+                    options.DefaultChallengeScheme = smartScheme;
+                    options.DefaultForbidScheme = smartScheme;
+                })
+                .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme)
+                .AddMockPersona()
+                .AddPolicyScheme(
+                    smartScheme,
+                    @"Cookie o Bearer",
+                    options => options.ForwardDefaultSelector = context =>
+                        context.Request.Headers.ContainsKey(HeaderNames.Authorization)
+                            ? OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme
+                            : CookieAuthenticationDefaults.AuthenticationScheme);
 
             return builder;
         }

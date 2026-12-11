@@ -1,11 +1,7 @@
 using G1.Identity.Mock.Extensions;
 using G1.Identity.Mock.Endpoints;
 using G1.Identity.Mock.Auth;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Net.Http.Headers;
-using OpenIddict.Validation.AspNetCore;
 
 namespace G1.Identity.Mock
 {
@@ -14,8 +10,6 @@ namespace G1.Identity.Mock
     /// </summary>
     public sealed class Program
     {
-        private const string SmartAuthenticationScheme = @"G1.Smart";
-
         /// <summary>
         /// Inicia el host ASP.NET Core del mock.
         /// </summary>
@@ -23,24 +17,7 @@ namespace G1.Identity.Mock
         public static async Task Main(string[] args)
         {
             var builder = WebApplication.CreateBuilder(args);
-            builder.Configure().ConfigureIdentityHost();
-            builder.Services
-                .AddAuthentication(options =>
-                {
-                    options.DefaultScheme = SmartAuthenticationScheme;
-                    options.DefaultAuthenticateScheme = SmartAuthenticationScheme;
-                    options.DefaultChallengeScheme = SmartAuthenticationScheme;
-                    options.DefaultForbidScheme = SmartAuthenticationScheme;
-                })
-                .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme)
-                .AddMockPersona()
-                .AddPolicyScheme(
-                    SmartAuthenticationScheme,
-                    @"Cookie o Bearer",
-                    options => options.ForwardDefaultSelector = context =>
-                        context.Request.Headers.ContainsKey(HeaderNames.Authorization)
-                            ? OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme
-                            : CookieAuthenticationDefaults.AuthenticationScheme);
+            builder.Configure().ConfigureIdentityHost().AddIdentityHostAuthentication();
 
             var app = builder.Build();
             (await app.UseMiddlewaresAsync()).UseRegisterEndpointDefinitions();
