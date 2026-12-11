@@ -80,6 +80,9 @@ namespace G1.Identity.E2E
             await selector.SelectOptionAsync(SelectorBrowserFixture.PersonaKey);
             await AssertEmptyWebStorageAsync(page);
 
+            // La espera se adjunta antes del clic: si la navegación termina antes de
+            // invocar WaitForURLAsync, Firefox no vuelve a emitir el evento Load.
+            var authorization = page.WaitForURLAsync($"**{SelectorHostFixture.AuthorizePath}?*");
             var response = await page.RunAndWaitForResponseAsync(
                 () => page.GetByRole(AriaRole.Button, new() { Name = "Continuar", Exact = true }).ClickAsync(),
                 candidate => candidate.Request.Method == "POST"
@@ -92,7 +95,7 @@ namespace G1.Identity.E2E
             Assert.DoesNotContain("offline_access", response.Request.PostData, StringComparison.Ordinal);
             Assert.DoesNotContain("refresh_token", response.Request.PostData, StringComparison.Ordinal);
 
-            await page.WaitForURLAsync($"**{SelectorHostFixture.AuthorizePath}?*");
+            await authorization;
             var redirected = response.Request.RedirectedTo;
             Assert.NotNull(redirected);
             Assert.Equal("GET", redirected.Method);

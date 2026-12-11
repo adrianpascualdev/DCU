@@ -76,10 +76,40 @@ namespace G1.Identity.E2E
                 service.ServiceType.FullName == "G1.Identity.Mock.Endpoints.IAuthorizationContextBinder").ServiceType;
 
             _app = builder.Build();
+            // El manejador de OpenIddict se ejecuta dentro de UseAuthentication y eclipsa
+            // cualquier MapGet registrado después. El fixture no emula el proveedor OAuth:
+            // intercepta la navegación 303 antes de la autenticación para que el navegador
+            // complete la redirección sin invocar el servidor OpenIddict.
+            UseFixtureAuthorizationStub(_app);
             (await _app.UseMiddlewaresAsync(cancellationToken)).UseRegisterEndpointDefinitions();
             _app.MapMockPersonaEndpoints();
             MapAuthorizeStubWhenMissing(_app);
             await _app.StartAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// Intercepta la navegación del fixture hacia <see cref="AuthorizePath"/> antes de
+        /// que OpenIddict procese la petición, porque el servidor se ejecuta en la
+        /// autenticación y no respeta los endpoints registrados después.
+        /// </summary>
+        /// <param name="app">Instancia de la aplicación web del fixture.</param>
+        internal static void UseFixtureAuthorizationStub(WebApplication app)
+        {
+            ArgumentNullException.ThrowIfNull(app);
+            app.Use(async (context, next) =>
+            {
+                if (HttpMethods.IsGet(context.Request.Method)
+                    && context.Request.Path.Equals(AuthorizePath, StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrEmpty(context.Request.Query["request_uri"]))
+                {
+                    context.Response.StatusCode = StatusCodes.Status200OK;
+                    context.Response.ContentType = "text/plain; charset=utf-8";
+                    await context.Response.WriteAsync("fixture-only", context.RequestAborted);
+                    return;
+                }
+
+                await next(context);
+            });
         }
 
         internal static void MapAuthorizeStubWhenMissing(WebApplication app)

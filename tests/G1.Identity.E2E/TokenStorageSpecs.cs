@@ -114,6 +114,12 @@ namespace G1.Identity.E2E
                     () => queueMicrotask(() => button.form.requestSubmit()),
                     { once: true })
                 """);
+            // La espera se adjunta antes de enviar el formulario para no perder el
+            // evento Load si la navegación termina antes de invocar WaitForURLAsync.
+            var authorization = expectedStatus == 303
+                ? page.WaitForURLAsync("**/connect/authorize?*")
+                : null;
+
             var response = await page.RunAndWaitForResponseAsync(
                 () => page.Keyboard.PressAsync("Enter"),
                 candidate => candidate.Request.Method == "POST" && new Uri(candidate.Url).AbsolutePath == SelectorHostFixture.SelectorPath);
@@ -130,7 +136,7 @@ namespace G1.Identity.E2E
 
             if (expectedStatus == 303)
             {
-                await page.WaitForURLAsync("**/connect/authorize?*");
+                await authorization!;
                 var redirected = post.RedirectedTo;
                 Assert.NotNull(redirected);
                 Assert.Equal("GET", redirected.Method);
