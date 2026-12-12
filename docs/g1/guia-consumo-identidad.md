@@ -9,9 +9,10 @@ Equipaciones). La fuente normativa del runtime actual es [OpenAPI 3.1, versión
 > **Alcance contractual:** el runtime de esta rama sirve el contrato `1.0.0`
 > y sus secciones históricas siguen siendo válidas para él. El acuerdo
 > [G1.md v1.1][g1-v11] y el contrato propuesto [`2.0.0`][openapi2] están
-> incorporados por la [PR #27][pr27]. El runtime `2.0.0` sigue pendiente. La sección
-> siguiente describe cómo preparar un frontend para la `2.0.0` sin asumir que
-> sus clientes, audiencias o endpoints ya existen.
+> incorporados por la [PR #27][pr27]. El runtime `2.0.0` está **parcialmente
+> implementado**: existen clientes, G1.Smart y los tres endpoints intergrupales,
+> pero T083 sigue abierta. La sección siguiente describe cómo preparar un
+> frontend sin asumir una conformidad completa.
 
 ## Integración con el contrato 2.0.0 propuesto
 
@@ -145,7 +146,7 @@ son `HttpOnly` y las emite el servidor.
 | Cliente de ejemplo | `cli_mock_spa` | `g2-web`, `g3-web`, `g4-web` |
 | Refresh | `offline_access` y refresh rotativo | Sin refresh para frontends |
 | Audiencia | `identity-api` provisional | Una audiencia por token |
-| Permisos | Matriz rol-permiso en el mock | Concesiones de servicio por audiencia y permisos internos de usuario por asignación directa (`UserPermissionAssignment`, D-018); implementación pendiente |
+| Permisos | Matriz rol-permiso en el mock | Concesiones de servicio por audiencia y permisos internos de usuario por asignación directa (`UserPermissionAssignment`, D-018); implementado y cubierto por pruebas |
 | Errores | Códigos `identity.*` | Códigos G1.md en los tres contratos nuevos; `identity.*` en los existentes |
 | Rutas | `/api/v1/identity` | Se mantienen |
 
@@ -251,20 +252,18 @@ Los tres aplican auditoría y minimización. Contactos admite
 ## Runtime 1.0.0
 
 **Estado de la rama:** el host publica Swagger y el documento OpenAPI `1.0.0`, y
-registra sesiones, logout de la API y catálogos. Dispone del montaje del
-selector y su POST; el arranque normal aún no registra el proveedor OIDC,
-la persistencia ni los endpoints de fixtures. `GET /api/v1/identity/me`,
-`GET /api/v1/identity/users/{userId}/summary` y
-`POST /api/v1/identity/users/lookup` están implementados en esta rama y
-cubiertos por las pruebas de contrato; la integración del host normal con un
-access token Bearer real sigue pendiente. Puedes generar el cliente ya;
-consulta la [matriz de pruebas][cobertura] y la
-[validación de fase A][validacion] para distinguir la cobertura de esta rama
-de las pruebas temporales con DEV2.
+registra sesiones, logout de la API, catálogos, OpenIddict y persistencia. En
+Development/Testing también registra el selector, los fixtures y `cli_mock_spa`;
+en Production no registra el cliente mock ni siembra fixtures. `GET
+/api/v1/identity/me`, `GET /api/v1/identity/users/{userId}/summary` y
+`POST /api/v1/identity/users/lookup` están implementados y cubiertos por las
+pruebas de contrato. El host normal acepta access tokens Bearer reales; la
+matriz T083 documenta las desviaciones de autorización pendientes. Consulta la
+[matriz de pruebas][cobertura] y la [validación de fase A][validacion].
 
 ## Arranque local
 
-Desde la raíz del repositorio, con el SDK .NET `10.0.404`:
+Desde la raíz del repositorio, con el SDK .NET `10.0.405`:
 
 ```powershell
 dotnet dev-certs https --trust
@@ -321,7 +320,7 @@ OIDC, y no verifican por sí solos el JSON recibido.
 | --- | --- |
 | Emisor local | `https://localhost:7180` |
 | Descubrimiento | `GET /.well-known/openid-configuration`; comprueba que `issuer` coincida con el configurado y usa los endpoints y `jwks_uri` anunciados. |
-| Cliente del [quickstart][quickstart] | `cli_mock_spa`, cliente público registrado por el proveedor de DEV2 en el entorno temporal; no se registra en el arranque normal de esta rama. |
+| Cliente del [quickstart][quickstart] | `cli_mock_spa`, cliente público fixture. Se registra en Development/Testing y **no** en Production. |
 | URI de retorno del quickstart | `https://localhost:3000/callback`, para el ejemplo local; la URI usada debe coincidir exactamente con la registrada para el cliente. |
 | Scopes | `openid profile email identity.api` para el ejemplo; añade `offline_access` si necesitas refresh. Son los scopes de G1, no permisos de otros módulos. |
 | Flujo | `response_type=code` y `code_challenge_method=S256`; v1 no admite `plain`, flujo implícito, password grant ni `client_credentials` para identidad de usuario. |
@@ -385,13 +384,11 @@ entorno temporal. Con el proveedor en el puerto `7180` y el callback en el
 `form-action 'self'`. La composición temporal posterior pasó también entre
 orígenes al autorizar el destino de retorno validado.
 
-En la ejecución E2E registrada en la [validación de fase A][validacion]
-(1 de diciembre de 2026), el host temporal de DEV2 devolvió `404` con un
-Bearer real en `GET /api/v1/identity/me`; ese resultado es histórico y no
-describe el endpoint de esta rama. La [validación DEV5][validacion-dev5]
-registra el `200` con Bearer y el `401` tras el logout en `80e6e8b`. Queda
-repetir el recorrido en la composición definitiva. Para SC-001, el recorrido
-desde un clon debe completarse en 15 minutos o menos.
+La [validación del candidato integrado][validacion-integrada] registra el host
+`5a03e95`, el SDK `10.0.405`, el runtime `10.0.16` y el `/me` con Bearer real.
+La matriz T083 documenta las desviaciones de audiencia y estado HTTP que siguen
+abiertas. Para SC-001, el recorrido desde un clon debe completarse en 15 minutos
+o menos.
 
 ## Identidad, permisos y contacto
 
@@ -497,9 +494,9 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
   fixtures y `/me`, seguir la guía desde un clon y registrar un `200` de
   `/me` en 15 minutos o menos (SC-001). Falta además ejecutar con el host
   integrado las comprobaciones de audiencias, contacto y revocación.
-- **2.0.0 propuesta:** no se declara disponible hasta completar T073–T093.
-  La guía prepara la integración de los clientes públicos, pero no acredita
-  el registro, la emisión ni los tres endpoints intergrupales.
+- **2.0.0 propuesta:** parcialmente implementada. Los cinco clientes, la
+  emisión y los tres endpoints intergrupales existen; T083 sigue abierta y
+  no se declara conformidad completa (T073–T093).
 
 [openapi]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
 [openapi2]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
@@ -518,6 +515,7 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
 [selector]: ../../src/G1.Identity.Mock.Ui/README.md
 [e2e]: ../../tests/G1.Identity.E2E/README.md#flujo-oauth-con-proveedor-externo-t053t070
 [validacion]: validacion-fase-a.md
+[validacion-integrada]: validacion-integracion-2.0.0.md
 [validacion-dev5]: validacion-dev5.md
 [spec]: ../../specs/001-g1-identidad-contrato-mock/spec.md#55-superficie-del-contrato
 [d001]: ../decisions/pending-decisions.md#d-001-bff-con-cookies-o-spa-pública-con-tokens

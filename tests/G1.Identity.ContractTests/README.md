@@ -2,23 +2,25 @@
 
 Matriz de las 19 operaciones declaradas en `contracts/openapi.v1.yaml`. Una operación solo se considera cerrada cuando dispone de un caso de éxito y uno de error validados contra el esquema. Las pruebas unitarias de servicio se registran como cobertura parcial, no como sustitución de la prueba HTTP contractual.
 
+La actualización 2.0.0 añade tres operaciones intergrupales (`verifyUser`, `getDelegation`, `lookupContacts`). Su cobertura está en `IdentityEndpointsTests`, `ContactIsolationTests` y la matriz T083 de `docs/g1/validacion-t083-integrada.md`; T083 sigue abierta por las desviaciones de estado HTTP.
+
 | Operación | Responsable | Éxito | Error | Estado local |
 | --- | --- | --- | --- | --- |
-| `getOpenIdConfiguration` | DEV2 | Pendiente en la rama común | Pendiente en la rama común | Implementada en la PR borrador #17; falta integración y validación contractual |
-| `getJsonWebKeySet` | DEV2 | Pendiente en la rama común | Pendiente en la rama común | Implementada en la PR borrador #17; falta integración y validación contractual |
-| `authorize` | DEV2 | Pendiente en la rama común | Pendiente en la rama común | Implementada en la PR borrador #17; falta integración y validación contractual |
-| `exchangeToken` | DEV2 | Pendiente en la rama común | Pendiente en la rama común | Implementada en la PR borrador #17; falta integración y validación contractual |
-| `getUserInfo` | DEV2/DEV3 | Pendiente en la rama común | Pendiente en la rama común | Implementada en la PR borrador #17; falta integración y validación contractual |
-| `revokeToken` | DEV2 | Pendiente en la rama común | Pendiente en la rama común | Implementada en la PR borrador #17; falta integración y validación contractual |
-| `logoutOidc` GET | DEV2 | Pendiente en la rama común | Pendiente en la rama común | Logout con hint en la PR borrador #17; sin hint pendiente |
-| `logoutOidcPost` POST | DEV2 | Pendiente en la rama común | Pendiente en la rama común | Logout con hint en la PR borrador #17; sin hint pendiente |
-| `getCurrentIdentity` | DEV3 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en `IdentityEndpointsTests`; falta comprobar Bearer real de DEV2 |
-| `getUserSummary` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 401, 403 y 404 + esquema | Validada en `IdentityEndpointsTests`; falta comprobar Bearer real de DEV2 |
-| `lookupUsers` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 400, 401 y 403 + esquema | Validada en `IdentityEndpointsTests`; falta comprobar Bearer real de DEV2 |
-| `listSessions` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI; integración OIDC pendiente |
-| `revokeSession` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 y 404 + esquema | Validada en CI; revocación OpenIddict pendiente |
-| `revokeAllSessions` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 + esquema | Validada en CI; revocación OpenIddict pendiente |
-| `logoutCurrentSession` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 + esquema | Validada en CI; logout OIDC pendiente |
+| `getOpenIdConfiguration` | DEV2 | HTTP 200 + esquema | No definido en el contrato | Validada en `OpenIddictConfigurationTests` y `TokenValidationTests`; sin caso de error contractual |
+| `getJsonWebKeySet` | DEV2 | HTTP 200 + esquema | No definido en el contrato | Validada en `OpenIddictConfigurationTests`; JWKS consumido en `TokenValidationTests` |
+| `authorize` | DEV2 | HTTP 302/200 + esquema | HTTP 400 o redirección de error | Validada en `PkceFlowTests` e `IntegrationAuthorizationTests` |
+| `exchangeToken` | DEV2 | HTTP 200 + esquema | HTTP 400 `invalid_grant`/`invalid_client` | Validada en `PkceFlowTests`, `RefreshTokenFlowTests` y `ServiceClientCredentialsTests` |
+| `getUserInfo` | DEV2/DEV3 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en `TokenValidationTests` y `SmartAuthenticationTests` |
+| `revokeToken` | DEV2 | HTTP 200 sin cuerpo | HTTP 400 + esquema | Validada en `RefreshTokenFlowTests` y `LogoutFlowTests` |
+| `logoutOidc` GET | DEV2 | HTTP 200/302 + esquema | HTTP 400 + esquema | Validada en `LogoutFlowTests` |
+| `logoutOidcPost` POST | DEV2 | HTTP 204/302 + esquema | HTTP 400 + esquema | Validada en `LogoutFlowTests` |
+| `getCurrentIdentity` | DEV3 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en `IdentityEndpointsTests` y matriz T083; T083 abierta por audiencia/tipo de token |
+| `getUserSummary` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 401, 403 y 404 + esquema | Validada en `IdentityEndpointsTests` |
+| `lookupUsers` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 400, 401 y 403 + esquema | Validada en `IdentityEndpointsTests` |
+| `listSessions` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI; integración OIDC cubierta por `SmartAuthenticationTests` |
+| `revokeSession` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 y 404 + esquema | Validada en CI; revocación OpenIddict en `RefreshTokenFlowTests` |
+| `revokeAllSessions` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 + esquema | Validada en CI; revocación OpenIddict en `RefreshTokenFlowTests` |
+| `logoutCurrentSession` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 + esquema | Validada en CI; logout OIDC en `LogoutFlowTests` |
 | `listRoles` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI |
 | `listPermissions` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI |
 | `listMockPersonas` | DEV3 | HTTP 200 + esquema | HTTP 404 + esquema | Pruebas de DEV3 integradas y CI en verde |
@@ -31,11 +33,11 @@ El contrato ya incluye `x-success-example` con cuerpo `null` para:
 - `DELETE /api/v1/identity/sessions/{sessionId}`.
 - `POST /api/v1/identity/sessions/revoke-all`.
 - `POST /api/v1/identity/logout`.
-- Las operaciones OIDC sin cuerpo que correspondan deben verificarse al integrar el trabajo de DEV2.
+- Las operaciones OIDC sin cuerpo están cubiertas por `LogoutFlowTests` y `RefreshTokenFlowTests` en el candidato integrado.
 
 ## Cobertura transversal disponible
 
-`ContractResponseAssertions` compara respuestas HTTP de sesiones, catálogos e identidad con los esquemas del OpenAPI normativo, incluidos éxito y error. Las PR #16, #18, #21 y #22 pasaron la CI. Las operaciones OIDC siguen pendientes de integración y de pruebas de contrato completas.
+`ContractResponseAssertions` compara respuestas HTTP de sesiones, catálogos e identidad con los esquemas del OpenAPI normativo, incluidos éxito y error. El candidato integrado ejecuta 398 pruebas de contrato (397 correctas, 1 omitida) con OIDC, PKCE, refresh, logout, audiencias y G1.Smart.
 
 Pendiente de revisar con DEV1: `GET /sessions` devuelve 400 ante paginación inválida, pero el contrato no enumera esa respuesta. Los catálogos devuelven 304 con `If-None-Match`, también sin respuesta explícita en el contrato. No se cambia el OpenAPI desde DEV4.
 

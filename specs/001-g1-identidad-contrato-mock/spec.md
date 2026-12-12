@@ -369,7 +369,7 @@ Como responsable de G2, G3 o G4, quiero un contrato estable de clientes, audienc
 - **NFR-007**: El contrato DEBE validar contra OpenAPI 3.1 y DEBE poder consumirse con herramientas estándar de generación de clientes.
 - **NFR-008**: Las pruebas de contrato DEBEN completarse en menos de 5 minutos y las E2E en menos de 10 minutos en un entorno de CI estándar.
 - **NFR-009**: Los logs DEBEN ser estructurados, incluir `correlationId` y no DEBEN contener tokens, contraseñas ni datos personales innecesarios.
-- **NFR-010**: El mock DEBE funcionar en Linux y Windows con el SDK .NET 10.0.404 y Node.js LTS.
+- **NFR-010**: El mock DEBE funcionar en Linux y Windows con el SDK .NET 10.0.405 y Node.js LTS.
 - **NFR-011**: Los secretos de `g3-service` y `g4-service` DEBEN provenir del gestor de secretos del entorno, rotarse y no aparecer nunca en el repositorio, en logs ni en el navegador.
 - **NFR-012**: Los tres contratos intergrupales DEBEN aplicar minimización de datos y auditoría; las respuestas no DEBEN incluir campos no documentados ni datos de otra audiencia.
 
@@ -720,7 +720,7 @@ Los detalles de versión, compatibilidad y limitaciones están en `docs/g1/diagn
 - Los consumidores usan bibliotecas OIDC estándar y no implementan criptografía propia.
 - El mock se ejecuta solo en desarrollo y pruebas; nunca se expone en producción.
 - Los datos de las personas son ficticios y no representan personas reales.
-- El entorno de desarrollo dispone de .NET SDK 10.0.404, Node.js LTS y acceso a NuGet y npm.
+- El entorno de desarrollo dispone de .NET SDK 10.0.405, Node.js LTS y acceso a NuGet y npm.
 - La fase B se especificará antes de implementarse; esta especificación no autoriza a escribir el servidor real.
 - La constitución sigue vigente. La excepción de persistencia de ADR-0002 quedó ratificada por equipo G1 el 2026-11-25 para el alcance académico; cualquier uso con datos reales exige antes la persistencia relacional y su propia decisión.
 - El contrato puede evolucionar; los cambios incompatibles siguen la política de versionado.
@@ -766,7 +766,7 @@ D-002, D-003, D-004, D-005 y D-017 quedaron cerradas para la fase A en el alcanc
 - Aprobación de esta especificación. ADR-0002 quedó ratificado por equipo G1 el 2026-11-25 para el alcance académico, por lo que no bloquea la implementación del mock de fase A. ADR-0001 bloquea la arquitectura de la fase B, pero no impide el mock de fase A con OpenIddict como motor temporal.
 - Ratificación de D-001 (transporte definitivo), D-004 (valores de producción) y D-005 (revocación de access tokens) antes de la fase B; D-002 y D-003 quedan aprobadas para la fase A, con la verificación de ámbitos de D-003 en la fase C.
 - Implementación de la 2.0.0 propuesta (T073–T093) y cierre de D-018 (permisos internos), D-019 (token de delegación), D-020 (propiedad de datos ampliada) y D-021 (consentimiento de contactos) antes de declarar la integración completa.
-- Disponibilidad de .NET SDK 10.0.404 y de los paquetes verificados.
+- Disponibilidad de .NET SDK 10.0.405 y de los paquetes verificados.
 - Coordinación con G2, G3 y G4 para la validación del catálogo provisional y la matriz de audiencias.
 - Coordinación con G3 para el contrato de datos de contacto que consume G4 (D-017).
 - Definición de la matriz de permisos por parte de G1 con los propietarios de módulo.

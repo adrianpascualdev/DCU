@@ -11,7 +11,7 @@
 | Herramienta | Versión / comprobación | Para qué |
 | --- | --- | --- |
 | Git | `git --version` | Ramas, PR y sincronización |
-| .NET SDK | `10.0.404` (`dotnet --version`) | API Minimal y pruebas xUnit v3 |
+| .NET SDK | `10.0.405` (`dotnet --version`) | API Minimal y pruebas xUnit v3 |
 | Node.js y npm | LTS (`node --version`, `npm --version`) | Build del selector React |
 | Python y `uv`/`uvx` | Según instalación de Spec Kit | Comandos `/speckit.*` |
 | OpenCode | V2 | Comandos Spec Kit y carga de skills del repositorio |
@@ -56,7 +56,7 @@ El resto crea su rama desde esa rama de integración. **No trabajes directamente
 ## 3. Verificar el entorno
 
 ```bash
-dotnet --version                 # 10.0.404
+dotnet --version                 # 10.0.405
 dotnet restore G1.Identity.slnx
 dotnet build G1.Identity.slnx
 cd src/G1.Identity.Mock.Ui && npm ci && npm run build && cd ../../..

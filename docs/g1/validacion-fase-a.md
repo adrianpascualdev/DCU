@@ -267,3 +267,32 @@ Release pasaron. La regresión sin las opciones de integración registró
 con `git archive`: el escaneo de secretos no encontró el directorio
 `.git` y falló. La suite de contrato completa pasó al repetirla en el
 checkout con Git.
+
+## 6. Trazabilidad SC consolidada (2026-12-12)
+
+Estado sobre el candidato `dev1/integracion-g1-2.0.0@5a03e95` con SDK
+`10.0.405` y runtime `10.0.16`. **Ningún SC bloqueado por T083 se marca como
+cumplido.**
+
+| SC | Estado | Evidencia / bloqueo |
+| --- | --- | --- |
+| SC-001 | Parcial | Quickstart actualizado; falta recorrido cronometrado desde un clon |
+| SC-002 | Parcial | ContractTests 398/397/1; matriz 2.0.0 por operación pendiente |
+| SC-003 | Parcial | CompatibilityTests 8/8; proveedor real/Azure pendiente |
+| SC-004 | Bloqueado | T083: 8 desviaciones de estado HTTP |
+| SC-005 | Parcial | E2E aislado Chromium/Firefox; E2E OAuth real pendiente |
+| SC-006 | Cumplido | Redocly + oasdiff 4/4; T078/PR36 |
+| SC-007 | Bloqueado | `PerformanceTests` omitido; sin p95 |
+| SC-008 | Parcial | 6 pruebas de accesibilidad; 3 de error omitidas |
+| SC-009 | Cumplido | Escaneo de secretos en CI |
+| SC-010 | Parcial | Revocación/refresh en ContractTests; E2E real pendiente |
+| SC-011 | Parcial | Emisión correcta; `/me` acepta audiencias de módulo |
+| SC-012 | Parcial | Minimización validada; T083 en contactos |
+| SC-013 | Parcial | Cinco clientes validados; `cli_mock_spa` aislado de Production; retirada de secreto pendiente DEV2 |
+| SC-014 | Parcial | Una audiencia/scope por emisión; rechazo cruzado incompleto |
+| SC-015 | Cumplido | Permisos explícitos sin deducción por roles |
+| SC-016 | Parcial | Tres endpoints con esquema/auditoría; T083 en 401/403 |
+| SC-017 | Parcial | Servicio sin `sid`; `/me` 401 vs 403 |
+| SC-018 | Cumplido | `openapi.v1.yaml` + `openapi.v2.yaml`; T078 |
+
+La matriz detallada de T083 está en [`validacion-t083-integrada.md`](./validacion-t083-integrada.md).

@@ -56,7 +56,7 @@ La autorización se resuelve con códigos estables de rol y permiso; G1 no inter
 
 ## Technical Context
 
-**Language/Version**: C# 14 sobre .NET 10.0 (`net10.0`), SDK 10.0.404; TypeScript 5.x + React con Vite para el selector de personas; Node.js LTS solo como entorno de build del frontend.
+**Language/Version**: C# 14 sobre .NET 10.0 (`net10.0`), SDK 10.0.405; TypeScript 5.x + React con Vite para el selector de personas; Node.js LTS solo como entorno de build del frontend.
 
 **Primary Dependencies**:
 

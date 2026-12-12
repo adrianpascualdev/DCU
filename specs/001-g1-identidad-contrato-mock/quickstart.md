@@ -6,9 +6,9 @@ Guía ejecutable para comprobar que el contrato y el mock cumplen los escenarios
 
 ## 1. Requisitos previos
 
-- .NET SDK 10.0.404 (`dotnet --version`).
+- .NET SDK 10.0.405 (`dotnet --version`).
 - Node.js LTS y npm (solo para construir el selector React).
-- `curl`, `openssl` y, opcionalmente, `jq`.
+- `curl`, `openssl` y `jq` (los ejemplos de la sección 17 lo usan).
 - Puertos libres `7180` (HTTPS) y `5180` (HTTP).
 - Certificado de desarrollo confiable: `dotnet dev-certs https --trust`.
 - Navegador Chromium instalado por Playwright para las pruebas E2E.
@@ -286,6 +286,29 @@ Resultado esperado: sin errores de validación y sin rupturas no versionadas.
 | SC-011 | El access token usa `aud=identity-api` y el ID token `aud=client_id`; un consumidor sin esa audiencia configurada rechaza el token. | T026, T067 |
 | SC-012 | No existe endpoint de contacto ajeno y userinfo solo devuelve los datos del usuario autenticado. | T052, T071 |
 
+### Trazabilidad SC-001 a SC-018 (2026-12-12)
+
+| SC | Estado | Evidencia / bloqueo |
+| --- | --- | --- |
+| SC-001 | **Parcial** | Quickstart actualizado; falta el recorrido cronometrado de 15 minutos desde un clon |
+| SC-002 | **Parcial** | ContractTests 398/397/1; falta la matriz explícita por operación de la 2.0.0 |
+| SC-003 | **Parcial** | CompatibilityTests 8/8; falta el proveedor real/Azure |
+| SC-004 | **Bloqueado** | T083: 8 desviaciones de estado HTTP |
+| SC-005 | **Parcial** | E2E aislado Chromium/Firefox en verde; E2E OAuth real pendiente |
+| SC-006 | **Cumplido** | Redocly + oasdiff 4/4 (T078, PR36) |
+| SC-007 | **Bloqueado** | `PerformanceTests` omitido; sin p95 real |
+| SC-008 | **Parcial** | 6 pruebas de accesibilidad; 3 de error omitidas |
+| SC-009 | **Cumplido** | Escaneo de secretos en CI |
+| SC-010 | **Parcial** | Revocación/refresh en ContractTests; E2E real de logout pendiente |
+| SC-011 | **Parcial** | Emisión validada; `/me` aún acepta audiencias de módulo |
+| SC-012 | **Parcial** | Minimización validada; T083 en contactos |
+| SC-013 | **Parcial** | Cinco clientes validados; `cli_mock_spa` aislado de Production; retirada de secreto pendiente de DEV2 |
+| SC-014 | **Parcial** | Una audiencia/scope por emisión; rechazo cruzado incompleto (T083) |
+| SC-015 | **Cumplido** | Permisos explícitos; sin deducción por roles |
+| SC-016 | **Parcial** | Tres endpoints con esquema/auditoría; T083 en estados 401/403 |
+| SC-017 | **Parcial** | Servicio sin `sid` y rechazo en endpoints de usuario; `/me` 401 vs 403 |
+| SC-018 | **Cumplido** | `openapi.v1.yaml` + `openapi.v2.yaml`; T078 |
+
 ## 13. Problemas frecuentes
 
 | Síntoma | Causa probable | Acción |
@@ -308,7 +331,10 @@ Resultado esperado: sin errores de validación y sin rupturas no versionadas.
 
 ## 15. Contrato 2.0.0 propuesto (G1.md v1.1)
 
-> **Estado**: la implementación de esta rama sigue sirviendo la 1.0.0. Los comandos de esta sección validan el contrato propuesto; no acreditan que el runtime 2.0.0 esté implementado.
+> **Estado**: runtime 2.0.0 **parcialmente implementado**. El host registra los
+> clientes intergrupales, G1.Smart y los tres endpoints de la 2.0.0; T083 sigue
+> abierta por las desviaciones de audiencia y estado HTTP. Los comandos de esta
+> sección validan el contrato, no una conformidad completa.
 
 ```bash
 # Validar el contrato propuesto
@@ -350,33 +376,71 @@ Permisos de servicio exactos:
 - `g4-service` → `deportiva-api`: `deportiva.scope.read`, `deportiva.integration.read`.
 - `g4-service` → `socios-api`: `socios.quota.status.read`, `socios.events.read`, `socios.recipients.resolve`.
 
-## 17. Probar los endpoints intergrupales (cuando el runtime 2.0.0 esté implementado)
+## 17. Probar los endpoints intergrupales (runtime 2.0.0 parcial)
 
-Verificación (token de servicio de `g3-service`):
+> El runtime 2.0.0 está **parcialmente implementado**. Los clientes, G1.Smart y los
+> tres endpoints intergrupales existen; T083 sigue abierta por las desviaciones de
+> audiencia y de estado HTTP documentadas en
+> [`validacion-t083-integrada.md`](../../docs/g1/validacion-t083-integrada.md).
+
+### Obtener `G3_SERVICE_TOKEN`, `G4_SERVICE_TOKEN` y `TUTOR_TOKEN`
+
+Los secretos de servicio no se guardan en el repositorio. Arranca el host con dos
+secretos de prueba (los índices corresponden a `appsettings.Development.json`):
 
 ```bash
-curl -sS -k "https://localhost:7180/api/v1/identity/users/usr_01HXMEMBERACTIVE/verification" \
-  -H "Authorization: Bearer $SERVICE_TOKEN" | jq
+export Identity__IntegrationClients__ServiceClients__0__ClientSecret='<secreto-g3-service>'
+export Identity__IntegrationClients__ServiceClients__1__ClientSecret='<secreto-g4-service>'
+dotnet run --project src/G1.Identity.Mock/G1.Identity.Mock.csproj --configuration Release
+```
+
+```bash
+G3_SERVICE_TOKEN=$(curl -sS -k -X POST "https://localhost:7180/connect/token" \
+  -d grant_type=client_credentials -d client_id=g3-service \
+  -d client_secret="$Identity__IntegrationClients__ServiceClients__0__ClientSecret" \
+  -d scope=identity.api | jq -r .access_token)
+
+G4_SERVICE_TOKEN=$(curl -sS -k -X POST "https://localhost:7180/connect/token" \
+  -d grant_type=client_credentials -d client_id=g4-service \
+  -d client_secret="$Identity__IntegrationClients__ServiceClients__1__ClientSecret" \
+  -d scope=identity.api | jq -r .access_token)
+```
+
+Para `TUTOR_TOKEN`, repite el flujo PKCE de la sección 4 con estos cambios:
+
+- `CLIENT_ID=g3-web`.
+- `REDIRECT_URI=https://localhost:5173/auth/callback`.
+- `SCOPE='openid profile identity.api'`.
+- Persona `tutor.familiar` (`usr_tutor_familiar`).
+
+Conserva el `access_token` resultante en `TUTOR_TOKEN`. No uses `cli_mock_spa` para
+los contratos intergrupales.
+
+### Verificación (G3)
+
+```bash
+curl -sS -k "https://localhost:7180/api/v1/identity/users/usr_member_active/verification" \
+  -H "Authorization: Bearer $G3_SERVICE_TOKEN" | jq
 ```
 
 Resultado esperado: `200 {userId, status}` o `404 USER_NOT_FOUND`; sin perfil ni contacto.
 
-Delegación (token de usuario tutor con `identity-api`):
+### Delegación (G2/G3)
 
 ```bash
-curl -sS -k "https://localhost:7180/api/v1/identity/me/delegations/usr_01HXPLAYERMINOR" \
+curl -sS -k "https://localhost:7180/api/v1/identity/me/delegations/usr_player_minor" \
   -H "Authorization: Bearer $TUTOR_TOKEN" | jq
 ```
 
 Resultado esperado: `200 {subjectUserId, status, modules}` o `404 DELEGATION_NOT_FOUND`. No se envía `guardianUserId`; el actor es el `sub`.
 
-Contactos (token de servicio de `g4-service`):
+### Contactos (G4)
 
 ```bash
 curl -sS -k -X POST "https://localhost:7180/api/v1/identity/contacts/lookup" \
-  -H "Authorization: Bearer $SERVICE_TOKEN" \
+  -H "Authorization: Bearer $G4_SERVICE_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"purpose":"club-notification","userIds":["usr_01HXMEMBERACTIVE"]}' | jq
+  -d '{"purpose":"club-notification","userIds":["usr_member_active"]}' | jq
 ```
 
 Resultado esperado: `items` solo con canales `verified=true` y `consentedAt`; ninguna persona sin canal autorizado. Entre 1 y 100 `userIds`; más de 100 devuelve `400 INVALID_REQUEST`.
@@ -392,4 +456,4 @@ Resultado esperado: `items` solo con canales `verified=true` y `consentedAt`; ni
 | Contactos | Sin endpoint de terceros | `POST /contacts/lookup` con consentimiento |
 | Cookie de sesión | Sí | Se conserva para endpoints de usuario |
 
-La implementación de la 2.0.0 no forma parte de esta entrega. Las pruebas de contrato/E2E actuales siguen validando la 1.0.0 y no se debilitan para simular una conformidad que aún no existe.
+La implementación de la 2.0.0 es **parcial**: incluye clientes, G1.Smart y los tres endpoints intergrupales, pero mantiene T083 abierta y no se declara conforme. Las pruebas de contrato/E2E de la 1.0.0 se conservan y no se debilitan para simular una conformidad que aún no existe.
