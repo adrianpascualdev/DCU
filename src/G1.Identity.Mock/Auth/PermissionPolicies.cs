@@ -230,7 +230,8 @@ namespace G1.Identity.Mock.Auth
                 context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
                 if (IsIntegrationEndpoint(context.GetEndpoint()))
                 {
-                    if (authorizeResult.Forbidden && HasIdentityAudience(context.User))
+                    if (authorizeResult.Forbidden
+                        && (!IsBearerRequest(context) || HasIdentityAudience(context.User)))
                     {
                         return ProblemResponseWriter.WriteAsync(context, StatusCodes.Status403Forbidden,
                             Constants.ErrorCodes.IntegrationForbidden, context.RequestAborted);
