@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting;
 using OpenIddict.Abstractions;
 
 namespace G1.Identity.Mock.Fixtures
@@ -31,11 +32,38 @@ namespace G1.Identity.Mock.Fixtures
         /// <exception cref="ArgumentNullException">
         /// Se produce cuando <paramref name="serviceProvider"/> es nulo.
         /// </exception>
-        public static async Task InitializeAsync(
+        public static Task InitializeAsync(
             IServiceProvider serviceProvider,
             CancellationToken cancellationToken = default)
         {
+            return InitializeAsync(serviceProvider, environment: null, cancellationToken);
+        }
+
+        /// <summary>
+        /// Registra el cliente público de desarrollo si todavía no existe.
+        /// </summary>
+        /// <param name="serviceProvider">Proveedor de servicios de la aplicación.</param>
+        /// <param name="environment">
+        /// Entorno del host. Si se indica y no es Development ni Testing, no se registra el cliente.
+        /// </param>
+        /// <param name="cancellationToken">Token de cancelación de la operación.</param>
+        /// <returns>Una tarea que representa la inicialización.</returns>
+        /// <exception cref="ArgumentNullException">
+        /// Se produce cuando <paramref name="serviceProvider"/> es nulo.
+        /// </exception>
+        public static async Task InitializeAsync(
+            IServiceProvider serviceProvider,
+            IHostEnvironment? environment = null,
+            CancellationToken cancellationToken = default)
+        {
             ArgumentNullException.ThrowIfNull(serviceProvider);
+
+            if (environment is not null
+                && !environment.IsDevelopment()
+                && !environment.IsEnvironment(Constants.Environments.Testing))
+            {
+                return;
+            }
 
             using var scope = serviceProvider.CreateScope();
             var manager = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();

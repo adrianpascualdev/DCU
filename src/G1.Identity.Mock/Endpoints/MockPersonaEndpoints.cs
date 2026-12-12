@@ -256,7 +256,7 @@ namespace G1.Identity.Mock.Endpoints
                 await dbContext.SaveChangesAsync(cancellationToken);
                 dbContext.ChangeTracker.Clear();
 
-                await SeedData.EnsureSeedDataAsync(dbContext, cancellationToken);
+                await SeedData.EnsureSeedDataAsync(dbContext, environment, cancellationToken);
             }
             finally
             {

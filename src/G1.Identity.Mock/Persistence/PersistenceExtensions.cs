@@ -1,6 +1,7 @@
 using G1.Identity.Mock.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using G1.Identity.Mock.Fixtures;
 
@@ -117,15 +118,33 @@ namespace G1.Identity.Mock.Persistence
         /// <param name="serviceProvider">Proveedor de servicios de la aplicación.</param>
         /// <param name="cancellationToken">Token de cancelación de la inicialización.</param>
         /// <exception cref="ArgumentNullException">Se produce cuando <paramref name="serviceProvider"/> es nulo.</exception>
+        public static Task InitializeSeedDataAsync(
+            IServiceProvider serviceProvider,
+            CancellationToken cancellationToken = default)
+        {
+            return InitializeSeedDataAsync(serviceProvider, environment: null, cancellationToken);
+        }
+
+        /// <summary>
+        /// Carga los fixtures de identidad solo cuando el entorno es Development o Testing.
+        /// </summary>
+        /// <param name="serviceProvider">Proveedor de servicios de la aplicación.</param>
+        /// <param name="environment">Entorno del host.</param>
+        /// <param name="cancellationToken">Token de cancelación de la inicialización.</param>
+        /// <returns>Una tarea que representa la operación asíncrona.</returns>
+        /// <exception cref="ArgumentNullException">
+        /// Se produce cuando <paramref name="serviceProvider"/> es nulo.
+        /// </exception>
         public static async Task InitializeSeedDataAsync(
             IServiceProvider serviceProvider,
+            IHostEnvironment? environment,
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(serviceProvider);
 
             using var scope = serviceProvider.CreateScope();
             var context = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
-            await SeedData.EnsureSeedDataAsync(context, cancellationToken);
+            await SeedData.EnsureSeedDataAsync(context, environment, cancellationToken);
         }
     }
 }

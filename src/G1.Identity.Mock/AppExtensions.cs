@@ -16,6 +16,8 @@ namespace G1.Identity.Mock.Extensions
     {
         /// <summary>
         /// Inicializa una sola vez la persistencia, los fixtures y los clientes del host.
+        /// En Production no se siembran fixtures ni se registra el cliente mock; los clientes
+        /// intergrupales configurados sí se inicializan.
         /// </summary>
         /// <param name="app">Instancia de la aplicación web.</param>
         /// <param name="cancellationToken">Token de cancelación de la inicialización.</param>
@@ -30,8 +32,8 @@ namespace G1.Identity.Mock.Extensions
             ArgumentNullException.ThrowIfNull(app);
 
             await PersistenceExtensions.InitializePersistenceAsync(app.Services, cancellationToken);
-            await PersistenceExtensions.InitializeSeedDataAsync(app.Services, cancellationToken);
-            await MockClients.InitializeAsync(app.Services, cancellationToken);
+            await PersistenceExtensions.InitializeSeedDataAsync(app.Services, app.Environment, cancellationToken);
+            await MockClients.InitializeAsync(app.Services, app.Environment, cancellationToken);
             await IntegrationClients.InitializeAsync(
                 app.Services,
                 app.Services.GetRequiredService<IntegrationClientsOptions>(),

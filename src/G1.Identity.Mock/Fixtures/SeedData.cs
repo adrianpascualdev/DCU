@@ -1,6 +1,7 @@
 using G1.Identity.Mock.Persistence;
 using G1.Identity.Mock.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 
 namespace G1.Identity.Mock.Fixtures
 {
@@ -22,16 +23,40 @@ namespace G1.Identity.Mock.Fixtures
             new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
 
         /// <summary>
-        /// Asegura que los datos base (personas, roles, permisos, asignaciones directas de permisos,
-        /// canales de contacto y delegaciones) estén presentes en la base de datos de forma idempotente.
+        /// Asegura que los datos base estén presentes en la base de datos de forma idempotente.
         /// </summary>
         /// <param name="context">El contexto de base de datos.</param>
         /// <param name="cancellationToken">Token de cancelación.</param>
         /// <returns>Una tarea que representa la operación asíncrona.</returns>
         /// <exception cref="ArgumentNullException">Se produce cuando <paramref name="context"/> es nulo.</exception>
-        public static async Task EnsureSeedDataAsync(G1IdentityDbContext context, CancellationToken cancellationToken)
+        public static Task EnsureSeedDataAsync(G1IdentityDbContext context, CancellationToken cancellationToken)
+        {
+            return EnsureSeedDataAsync(context, environment: null, cancellationToken);
+        }
+
+        /// <summary>
+        /// Asegura que los datos base estén presentes solo en entornos de desarrollo o pruebas.
+        /// </summary>
+        /// <param name="context">El contexto de base de datos.</param>
+        /// <param name="environment">
+        /// Entorno del host. Si se indica y no es Development ni Testing, no se siembra ningún dato.
+        /// </param>
+        /// <param name="cancellationToken">Token de cancelación.</param>
+        /// <returns>Una tarea que representa la operación asíncrona.</returns>
+        /// <exception cref="ArgumentNullException">Se produce cuando <paramref name="context"/> es nulo.</exception>
+        public static async Task EnsureSeedDataAsync(
+            G1IdentityDbContext context,
+            IHostEnvironment? environment,
+            CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(context);
+
+            if (environment is not null
+                && !environment.IsDevelopment()
+                && !environment.IsEnvironment(Constants.Environments.Testing))
+            {
+                return;
+            }
 
             await SeedRolesAsync(context, cancellationToken);
             await SeedPermissionsAsync(context, cancellationToken);
