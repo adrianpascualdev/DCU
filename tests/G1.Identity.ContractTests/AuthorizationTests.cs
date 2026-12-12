@@ -196,7 +196,8 @@ namespace G1.Identity.ContractTests
             Assert.Equal(Constants.Headers.NoStore, missing.CacheControl);
 
             var forbidden = await ExecuteAuthorizationFailureAsync(
-                PolicyAuthorizationResult.Forbid(), route: route);
+                PolicyAuthorizationResult.Forbid(), route: route,
+                user: CreateServicePrincipal("g3-service", Constants.Permissions.UserVerify));
             Assert.Equal(StatusCodes.Status403Forbidden, forbidden.StatusCode);
             Assert.Equal(Constants.ErrorCodes.IntegrationForbidden, forbidden.Code);
             Assert.Equal(Constants.ErrorTypes.IntegrationForbidden, forbidden.Type);
@@ -204,6 +205,36 @@ namespace G1.Identity.ContractTests
             Assert.Equal("El token no concede el permiso necesario.", forbidden.Detail);
             Assert.Equal("", forbidden.WwwAuthenticate);
             Assert.Equal(Constants.Headers.NoStore, forbidden.CacheControl);
+        }
+
+        [Theory]
+        [InlineData("api/v1/identity/users/{userId}/verification")]
+        [InlineData("api/v1/identity/contacts/lookup")]
+        public async Task IntegrationWrongAudienceIsUnauthenticated(string route)
+        {
+            var problem = await ExecuteAuthorizationFailureAsync(PolicyAuthorizationResult.Forbid(),
+                bearer: true, route: route,
+                user: CreateServicePrincipal("g3-service", Constants.Permissions.UserVerify, audience: "socios-api"));
+
+            Assert.Equal(StatusCodes.Status401Unauthorized, problem.StatusCode);
+            Assert.Equal(Constants.ErrorCodes.IntegrationUnauthenticated, problem.Code);
+            Assert.Equal("Bearer error=\"invalid_token\"", problem.WwwAuthenticate);
+        }
+
+        [Fact]
+        public async Task MeRejectsServiceButClassifiesWrongBearerAudienceAsInvalidSession()
+        {
+            var service = await ExecuteAuthorizationFailureAsync(PolicyAuthorizationResult.Forbid(),
+                bearer: true, route: "api/v1/identity/me",
+                user: CreateServicePrincipal("g3-service", Constants.Permissions.UserVerify));
+            Assert.Equal(StatusCodes.Status403Forbidden, service.StatusCode);
+            Assert.Equal(Constants.ErrorCodes.PermissionDenied, service.Code);
+
+            var invalidAudience = await ExecuteAuthorizationFailureAsync(PolicyAuthorizationResult.Forbid(),
+                bearer: true, route: "api/v1/identity/me",
+                user: CreateServicePrincipal("g3-service", Constants.Permissions.UserVerify, audience: "socios-api"));
+            Assert.Equal(StatusCodes.Status401Unauthorized, invalidAudience.StatusCode);
+            Assert.Equal(Constants.ErrorCodes.SessionInvalid, invalidAudience.Code);
         }
 
         [Fact]

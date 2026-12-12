@@ -125,8 +125,48 @@ namespace G1.Identity.ContractTests
         }
 
         /// <summary>
-        /// Verifica que <c>GET /api/v1/identity/me</c> devuelve permisos vacíos para una persona
-        /// con correo sin verificar y excluye asignaciones de rol revocadas.
+        /// Verifica que los Bearer sin la audiencia identity-api no acceden a /me.
+        /// </summary>
+        [Theory]
+        [InlineData(null)]
+        [InlineData("socios-api")]
+        [InlineData("g4-api")]
+        [InlineData("identity-api,socios-api")]
+        public async Task GetMeRejectsBearerWithoutTheIdentityAudience(string? audience)
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+            await SeedActiveSessionAsync(host.Services, "ses_me_wrong_audience", "usr_admin_club", cancellationToken);
+
+            using var request = CreateAuthenticatedRequest(HttpMethod.Get, MePath,
+                userId: "usr_admin_club", sessionId: "ses_me_wrong_audience", audience: audience);
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "test-token");
+            using var response = await host.Client.SendAsync(request, cancellationToken);
+
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            AssertNoStoreHeader(response);
+            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal(Constants.ErrorCodes.SessionInvalid, problem.RootElement.GetProperty("code").GetString());
+        }
+
+        [Fact]
+        public async Task GetMeRejectsServiceTokenWithTheIdentityAudienceAsForbidden()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(cancellationToken);
+            using var request = CreateServiceRequest(HttpMethod.Get, MePath,
+                clientId: G3ServiceClient, permissions: new[] { Constants.Permissions.UserVerify });
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "test-token");
+            using var response = await host.Client.SendAsync(request, cancellationToken);
+
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            AssertNoStoreHeader(response);
+            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal(Constants.ErrorCodes.PermissionDenied, problem.RootElement.GetProperty("code").GetString());
+        }
+
+        /// <summary>
+        /// Comprueba los permisos de /me con correo sin verificar y roles revocados.
         /// </summary>
         [Fact]
         public async Task GetMeReturnsLimitedPermissionsForUnverifiedEmailAndExcludesRevokedRoleAssignments()
@@ -1530,11 +1570,12 @@ namespace G1.Identity.ContractTests
             using var wrongAudienceResponse = await host.Client.SendAsync(wrongAudienceRequest, cancellationToken);
             await AssertIntegrationProblemAsync(
                 wrongAudienceResponse,
-                HttpStatusCode.Forbidden,
-                Constants.ErrorCodes.IntegrationForbidden,
+                HttpStatusCode.Unauthorized,
+                Constants.ErrorCodes.IntegrationUnauthenticated,
                 path,
                 expectedCorrelationId: null,
-                cancellationToken);
+                cancellationToken,
+                expectWwwAuthenticate: true);
 
             using var wrongScopeRequest = CreateServiceRequest(
                 HttpMethod.Get,
@@ -2149,11 +2190,12 @@ namespace G1.Identity.ContractTests
             using var wrongAudienceResponse = await host.Client.SendAsync(wrongAudienceRequest, cancellationToken);
             await AssertIntegrationProblemAsync(
                 wrongAudienceResponse,
-                HttpStatusCode.Forbidden,
-                Constants.ErrorCodes.IntegrationForbidden,
+                HttpStatusCode.Unauthorized,
+                Constants.ErrorCodes.IntegrationUnauthenticated,
                 ContactsLookupPath,
                 expectedCorrelationId: null,
-                cancellationToken);
+                cancellationToken,
+                expectWwwAuthenticate: true);
 
             await SeedActiveSessionAsync(
                 host.Services,
