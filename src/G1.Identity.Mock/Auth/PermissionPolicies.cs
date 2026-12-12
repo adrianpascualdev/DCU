@@ -231,7 +231,7 @@ namespace G1.Identity.Mock.Auth
                 if (IsIntegrationEndpoint(context.GetEndpoint()))
                 {
                     if (authorizeResult.Forbidden
-                        && (!IsBearerRequest(context) || HasIdentityAudience(context.User)))
+                        && (!IsServicePrincipal(context.User) || HasIdentityAudience(context.User)))
                     {
                         return ProblemResponseWriter.WriteAsync(context, StatusCodes.Status403Forbidden,
                             Constants.ErrorCodes.IntegrationForbidden, context.RequestAborted);
