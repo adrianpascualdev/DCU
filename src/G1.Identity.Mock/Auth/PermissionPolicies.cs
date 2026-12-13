@@ -53,6 +53,20 @@ namespace G1.Identity.Mock.Auth
                         .RequireAuthenticatedUser()
                         .RequireAssertion(context => IsServiceGranted(context.User, permission)));
             }
+
+            options.AddPolicy(Constants.Policies.MeUser,
+                policy => policy.RequireAuthenticatedUser()
+                    .RequireAssertion(context => context.Resource is HttpContext httpContext
+                        && CanAccessMe(context.User, httpContext)));
+        }
+
+        internal static bool CanAccessMe(ClaimsPrincipal principal, HttpContext context)
+        {
+            ArgumentNullException.ThrowIfNull(principal);
+            ArgumentNullException.ThrowIfNull(context);
+
+            return !IsServicePrincipal(principal)
+                && (!IsBearerRequest(context) || HasIdentityAudience(principal));
         }
 
         /// <summary>
@@ -73,11 +87,7 @@ namespace G1.Identity.Mock.Auth
             }
 
             // Un servicio no puede acceder a endpoints de usuario aunque lleve un permiso heredado.
-            var clientId = principal.FindFirst(Constants.Claims.ClientId)?.Value;
-            if (IsKnownServiceClient(clientId)
-                || (!string.IsNullOrEmpty(clientId)
-                    && string.Equals(principal.FindFirst(Constants.Claims.Subject)?.Value, clientId, StringComparison.Ordinal)
-                    && !principal.HasClaim(claim => claim.Type == Constants.Claims.SessionId)))
+            if (IsServicePrincipal(principal))
             {
                 return false;
             }
@@ -133,6 +143,24 @@ namespace G1.Identity.Mock.Auth
         private static bool IsKnownServiceClient(string? clientId) =>
             string.Equals(clientId, G3ServiceClient, StringComparison.Ordinal)
             || string.Equals(clientId, G4ServiceClient, StringComparison.Ordinal);
+
+        private static bool IsServicePrincipal(ClaimsPrincipal principal)
+        {
+            var clientId = principal.FindFirst(Constants.Claims.ClientId)?.Value;
+            return IsKnownServiceClient(clientId)
+                || (!string.IsNullOrEmpty(clientId)
+                    && string.Equals(principal.FindFirst(Constants.Claims.Subject)?.Value, clientId, StringComparison.Ordinal)
+                    && !principal.HasClaim(claim => claim.Type == Constants.Claims.SessionId));
+        }
+
+        private static bool IsBearerRequest(HttpContext context) =>
+            context.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);
+
+        private static bool HasIdentityAudience(ClaimsPrincipal principal)
+        {
+            var audiences = principal.FindAll(Constants.Claims.Audience).SelectMany(GetClaimValues).ToArray();
+            return audiences.Length == 1 && string.Equals(audiences[0], IdentityAudience, StringComparison.Ordinal);
+        }
 
         /// <summary>
         /// Crea el adaptador que traduce los rechazos de autorización al contrato de errores de G1.
@@ -202,7 +230,8 @@ namespace G1.Identity.Mock.Auth
                 context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
                 if (IsIntegrationEndpoint(context.GetEndpoint()))
                 {
-                    if (authorizeResult.Forbidden)
+                    if (authorizeResult.Forbidden
+                        && (!IsServicePrincipal(context.User) || HasIdentityAudience(context.User)))
                     {
                         return ProblemResponseWriter.WriteAsync(context, StatusCodes.Status403Forbidden,
                             Constants.ErrorCodes.IntegrationForbidden, context.RequestAborted);
@@ -211,6 +240,19 @@ namespace G1.Identity.Mock.Auth
                     context.Response.Headers.WWWAuthenticate = "Bearer error=\"invalid_token\"";
                     return ProblemResponseWriter.WriteAsync(context, StatusCodes.Status401Unauthorized,
                         Constants.ErrorCodes.IntegrationUnauthenticated, context.RequestAborted);
+                }
+
+                if (IsMeEndpoint(context.GetEndpoint()) && authorizeResult.Forbidden)
+                {
+                    if (IsBearerRequest(context) && !HasIdentityAudience(context.User))
+                    {
+                        context.Response.Headers.WWWAuthenticate = "Bearer error=\"invalid_token\"";
+                        return ErrorMapping.WriteProblemAsync(context, Constants.ErrorCodes.SessionInvalid,
+                            context.RequestAborted);
+                    }
+
+                    return ErrorMapping.WriteProblemAsync(context, Constants.ErrorCodes.PermissionDenied,
+                        context.RequestAborted);
                 }
 
                 return ErrorMapping.WriteProblemAsync(context, errorCode, context.RequestAborted);
@@ -224,6 +266,10 @@ namespace G1.Identity.Mock.Auth
                     || route.Equals("api/v1/identity/me/delegations/{subjectUserId}", StringComparison.OrdinalIgnoreCase)
                     || route.Equals("api/v1/identity/contacts/lookup", StringComparison.OrdinalIgnoreCase));
             }
+
+            private static bool IsMeEndpoint(Endpoint? endpoint) =>
+                string.Equals((endpoint as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/'),
+                    "api/v1/identity/me", StringComparison.OrdinalIgnoreCase);
         }
 
         private static IEnumerable<string> GetClaimValues(Claim claim)
