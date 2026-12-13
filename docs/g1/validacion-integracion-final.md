@@ -1,7 +1,8 @@
 # Candidato integrado final G1 Identity 2.0.0 — validación DEV1
 
 - **Fecha**: 2026-12-13
-- **Rama**: `dev1/integracion-g1-2.0.0-final`
+- **Rama del candidato (checkpoint)**: `dev1/integracion-g1-2.0.0-final@3ba9b13`
+- **Rama de evidencia**: `dev1/integracion-g1-2.0.0-final-evidence`
 - **Commit de código validado**: `4ed511b7cb9a2986274445b36312a0269fcaa976`
 - **Base común verificada**: `42cf501` (`origin/001-g1-identidad-contrato-mock`)
 - **SDK**: `10.0.405` · **runtime**: `10.0.16`
@@ -53,7 +54,7 @@ No se modifican políticas de DEV4, `ClaimsTransformation` de DEV2 ni `UserPermi
 | `AuthorizationTests` + `AuditTests` | **32/32** |
 | E2E Chromium | **28 total, 22 correctos, 6 omitidos, 0 fallos** |
 | E2E Firefox (varias ejecuciones) | **28 total, 22 correctos, 6 omitidos, 0 fallos** |
-| Matriz HTTP T083 | **33/33 casos contractuales** |
+| Matriz HTTP T083 | **33/33 casos contractuales** ([script](../../scripts/validate-t083.sh), [salida](./evidencias/t083-33-33.txt)) |
 | Auditoría NuGet | **Sin paquetes vulnerables** |
 | Redocly v1 y v2 | Válidos; 5 avisos preexistentes en cada uno |
 | `check-openapi-2.0.sh` | **4/4 cambios conocidos** por regla y operación |
@@ -64,6 +65,8 @@ No se modifican políticas de DEV4, `ClaimsTransformation` de DEV2 ni `UserPermi
 La matriz E2E incluye las pruebas de accesibilidad del selector y, con `G1_RUN_SELECTOR_ERROR_A11Y=1`, los documentos de error 400/403/503. Las 6 pruebas omitidas son `AuthorizationFlowSpecs`, que exigen un proveedor OAuth externo (`G1_OIDC_ORIGIN`/`G1_ME_ORIGIN`). La prueba de rendimiento T061 también se omite sin `G1_ME_ORIGIN`.
 
 ## T083 — matriz HTTP
+
+Evidencia reproducible: [`scripts/validate-t083.sh`](../../scripts/validate-t083.sh) ejecuta el host y la matriz; la salida completa está en [`evidencias/t083-33-33.txt`](./evidencias/t083-33-33.txt). El script usa secretos locales por entorno, no versionados.
 
 Se ejecutaron **33 comprobaciones** con tokens reales emitidos por el host:
 
@@ -79,7 +82,7 @@ Resultado: **33/33**. Se confirman las correcciones de DEV4:
 - Verificación/contactos con audiencia incorrecta → `401`.
 - Delegación con token de servicio → `403` (identidad de servicio, no tutor); delegación con token de usuario y audiencia incorrecta → `401`.
 
-**Limitación adicional detectada:** `/me` con cookie de persona y sin `Authorization` devuelve `401 identity.session.invalid`. El principal de la cookie no contiene `sid`; la descripción del endpoint dice aceptar cookie o Bearer. No forma parte de los 33 casos contractuales, pero debe resolverse o documentarse antes de T093.
+**Limitación adicional detectada:** `/me` con cookie de persona y sin `Authorization` devuelve `401 identity.session.invalid`. El principal de la cookie no contiene `sid`; la descripción del endpoint dice aceptar cookie o Bearer. No forma parte de los 33 casos contractuales. El análisis y la consulta a DEV2 están en [`analisis-me-cookie-sid.md`](./analisis-me-cookie-sid.md); no se ha cambiado la autenticación.
 
 ## D-022
 
@@ -104,18 +107,31 @@ La prueba `PermissionRevocationKeepsIssuedJwtAndSessionButNewEmissionAndMeExclud
 | Tarea | Estado | Observación |
 | --- | --- | --- |
 | T064 | Parcial | `RealRequestUriFlowTests` (2/2) integrado; falta la revisión final formal del diff. |
-| T065 | Parcial | Quickstart y guía actualizados; la tabla SC y el README de ContractTests aún citan 398/397/1 y las desviaciones antiguas de T083. Falta el recorrido cronometrado de 15 minutos. |
+| T065 | Parcial | Quickstart, guía, README y trazabilidad SC actualizados a 410/409/1 y T083 33/33; falta el recorrido cronometrado de 15 minutos y la revisión de exactitud. |
 | T078 | Validada | oasdiff 1.43.0 fijado; 4/4 cambios esperados; sin cambios inesperados. Pendiente de cierre formal. |
-| T083 | 33/33 contractual; abierta | Queda la limitación cookie-only de `/me` y la actualización documental. |
+| T083 | 33/33 contractual; abierta | Queda la limitación cookie-only de `/me` y la aceptación formal de DEV2/DEV4. La evidencia 33/33 está versionada. |
 | T088 | Candidata a cierre | Políticas y auditoría de DEV4; 32/32 pruebas de autorización/auditoría. |
 | T089 | Candidata a cierre | Auditoría minimizada; `AuditTests` 2/2. |
 | T090 | Abierta | D-022 pasa; falta revisión DEV2 y aceptación formal. |
-| T093 | Bloqueada | Depende de T083, T090 y de la evidencia 33/33 versionada. |
+| T093 | Bloqueada | Depende de T083, T090 y de las conformidades DEV2/DEV4/DEV5. |
+
+## Conformidades y revisiones
+
+Registro completo y firmas pendientes: [`conformidades-candidato-final.md`](./conformidades-candidato-final.md).
+
+| Elemento | DEV1 | DEV2 | DEV4/DEV5 | Estado |
+| --- | --- | --- | --- | --- |
+| Candidato `3ba9b13` / código `4ed511b` | **Conforme**: build y pruebas | Pendiente | Pendiente | Candidato técnico |
+| `AddIdentityHostAuthentication()` en fixtures | **Conforme**: 19/19 refresh y 6/6 smart | Pendiente de revisión | No aplica | Pendiente DEV2 |
+| `RestoreLogoutConfirmationRequestHandler.cs` | **Conforme**: 19/19 logout y 410/409/1 | Pendiente; solicitud en [`solicitud-revision-dev2-logout.md`](./solicitud-revision-dev2-logout.md) | No aplica | Pendiente DEV2 |
+| `/me` cookie-only `sid` | Análisis preparado; **sin cambio** | Pendiente de decisión | No aplica | Abierto |
+| T083 33/33 | **Conforme**: script y salida | Pendiente de aceptación (T083 es DEV2) | Pendiente de aceptación | Matriz validada, no cerrada |
+| D-022 / T090 | **Conforme**: prueba 1/1 | Pendiente de aceptación formal | No aplica | T090 abierta |
 
 ## Pendiente
 
 - Revisión de DEV2 del ajuste `AddIdentityHostAuthentication()` y del fix de antiforgery de logout.
+- Decisión de DEV2 sobre el `sid` en la cookie de `/me` ([análisis](./analisis-me-cookie-sid.md)).
 - Revisión de DEV4/DEV5 del candidato y de la matriz T083.
-- Actualizar `docs/g1/validacion-t083-integrada.md`, `docs/g1/guia-consumo-identidad.md` y `tests/G1.Identity.ContractTests/README.md` con la evidencia final.
-- Resolver o aceptar la limitación cookie-only de `/me`.
+- Revisión de exactitud de las docs actualizadas y recorrido cronometrado de 15 minutos (T065).
 - No se declara conformidad 2.0.0 completa ni se cierran tareas en `tasks.md`.

@@ -6,6 +6,8 @@
 - **SDK**: `10.0.405` · **runtime**: `10.0.16`
 - **Estado**: candidato técnico para DEV2, DEV4 y DEV5. **Sin PR contra la común** y sin fusionar PR17/PR30.
 
+> **Documento histórico (candidato `5a03e95`, 2026-12-12).** El candidato vigente es `dev1/integracion-g1-2.0.0-final@3ba9b13` (código `4ed511b`). Su validación está en [`validacion-integracion-final.md`](./validacion-integracion-final.md), con T083 **33/33**. Este documento conserva la evidencia y las desviaciones de la integración anterior; no debe usarse como estado actual.
+
 ## Composición
 
 | Origen | SHA | Contenido |

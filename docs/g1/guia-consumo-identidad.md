@@ -11,8 +11,9 @@ Equipaciones). La fuente normativa del runtime actual es [OpenAPI 3.1, versión
 > [G1.md v1.1][g1-v11] y el contrato propuesto [`2.0.0`][openapi2] están
 > incorporados por la [PR #27][pr27]. El runtime `2.0.0` está **parcialmente
 > implementado**: existen clientes, G1.Smart y los tres endpoints intergrupales,
-> pero T083 sigue abierta. La sección siguiente describe cómo preparar un
-> frontend sin asumir una conformidad completa.
+> pero T083 sigue abierta formalmente: la matriz vigente es **33/33** y queda la
+> limitación cookie-only de `/me` y la aceptación. La sección siguiente describe
+> cómo preparar un frontend sin asumir una conformidad completa.
 
 ## Integración con el contrato 2.0.0 propuesto
 
@@ -258,8 +259,10 @@ en Production no registra el cliente mock ni siembra fixtures. `GET
 /api/v1/identity/me`, `GET /api/v1/identity/users/{userId}/summary` y
 `POST /api/v1/identity/users/lookup` están implementados y cubiertos por las
 pruebas de contrato. El host normal acepta access tokens Bearer reales; la
-matriz T083 documenta las desviaciones de autorización pendientes. Consulta la
-[matriz de pruebas][cobertura] y la [validación de fase A][validacion].
+matriz T083 vigente es **33/33** con tokens reales ([evidencia][t083-evidence]).
+Queda la limitación cookie-only de `/me` y la aceptación formal, analizadas en
+[`analisis-me-cookie-sid.md`][me-cookie]. Consulta la [matriz de pruebas][cobertura]
+y la [validación de fase A][validacion].
 
 ## Arranque local
 
@@ -384,11 +387,12 @@ entorno temporal. Con el proveedor en el puerto `7180` y el callback en el
 `form-action 'self'`. La composición temporal posterior pasó también entre
 orígenes al autorizar el destino de retorno validado.
 
-La [validación del candidato integrado][validacion-integrada] registra el host
-`5a03e95`, el SDK `10.0.405`, el runtime `10.0.16` y el `/me` con Bearer real.
-La matriz T083 documenta las desviaciones de audiencia y estado HTTP que siguen
-abiertas. Para SC-001, el recorrido desde un clon debe completarse en 15 minutos
-o menos.
+La [validación del candidato final][validacion-integrada] registra el host
+`dev1/integracion-g1-2.0.0-final@3ba9b13` (código `4ed511b`), el SDK `10.0.405`,
+el runtime `10.0.16` y el `/me` con Bearer real. La matriz T083 vigente es
+**33/33** ([evidencia][t083-evidence]); queda la limitación cookie-only de `/me`
+([análisis][me-cookie]) y la aceptación formal. Para SC-001, el recorrido desde
+un clon debe completarse en 15 minutos o menos.
 
 ## Identidad, permisos y contacto
 
@@ -495,8 +499,9 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
   `/me` en 15 minutos o menos (SC-001). Falta además ejecutar con el host
   integrado las comprobaciones de audiencias, contacto y revocación.
 - **2.0.0 propuesta:** parcialmente implementada. Los cinco clientes, la
-  emisión y los tres endpoints intergrupales existen; T083 sigue abierta y
-  no se declara conformidad completa (T073–T093).
+  emisión y los tres endpoints intergrupales existen; la matriz T083 vigente
+  es **33/33 contractual**, queda la limitación cookie-only de `/me` y no se
+  declara conformidad completa (T073–T093).
 
 [openapi]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
 [openapi2]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
@@ -515,8 +520,10 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
 [selector]: ../../src/G1.Identity.Mock.Ui/README.md
 [e2e]: ../../tests/G1.Identity.E2E/README.md#flujo-oauth-con-proveedor-externo-t053t070
 [validacion]: validacion-fase-a.md
-[validacion-integrada]: validacion-integracion-2.0.0.md
+[validacion-integrada]: validacion-integracion-final.md
 [validacion-dev5]: validacion-dev5.md
+[t083-evidence]: evidencias/t083-33-33.txt
+[me-cookie]: analisis-me-cookie-sid.md
 [spec]: ../../specs/001-g1-identidad-contrato-mock/spec.md#55-superficie-del-contrato
 [d001]: ../decisions/pending-decisions.md#d-001-bff-con-cookies-o-spa-pública-con-tokens
 [d003]: ../decisions/pending-decisions.md#d-003-ámbitos-de-rol-y-propiedad-de-los-ámbitos

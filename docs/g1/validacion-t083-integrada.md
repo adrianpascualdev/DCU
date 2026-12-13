@@ -9,7 +9,33 @@
   - Client Credentials para `g3-service` y `g4-service`.
 - **Alcance**: 29 comprobaciones HTTP. No se modifican políticas ni endpoints de DEV4. T083 sigue abierta.
 
-## Resultado global
+> **Actualización 2026-12-13 — candidato final.** La validación de este documento es **histórica** (candidato `5a03e95`, 21/29). La matriz vigente del candidato final es **33/33** y se conserva en [`evidencias/t083-33-33.txt`](./evidencias/t083-33-33.txt). Se ejecuta con [`scripts/validate-t083.sh`](../../scripts/validate-t083.sh) sobre `dev1/integracion-g1-2.0.0-final@3ba9b13` (código `4ed511b`), con tokens reales y sin modificar políticas.
+
+## Matriz vigente 2026-12-13 — 33/33
+
+| Grupo | Casos | Correctos | Evidencia |
+| --- | ---: | ---: | --- |
+| `/me` | 14 | 14 | Incluye anónimo, Bearer inválido, audiencias de módulo, tokens de servicio, `identity-api`, ID token y Bearer con cookie. |
+| Verificación G3 | 8 | 8 | Incluye audiencia incorrecta (`401`) y permiso insuficiente (`403`). |
+| Contactos G4 | 6 | 6 | Incluye audiencia incorrecta (`401`) y cliente no autorizado (`403`). |
+| Delegaciones G2/G3 | 5 | 5 | Servicio (`403`), usuario con audiencia incorrecta (`401`) y tutor con delegación (`200`). |
+| **Total** | **33** | **33** | [`evidencias/t083-33-33.txt`](./evidencias/t083-33-33.txt) |
+
+Correcciones confirmadas frente a la validación histórica:
+
+- `/me` con audiencia de módulo → `401` (antes `200`).
+- `/me` con `g3-service`/`g4-service` y `identity-api` → `403` (antes `401`).
+- Verificación/contactos con audiencia incorrecta → `401` (antes `403`).
+- Delegación con token de servicio → `403` (identidad de servicio, no tutor); delegación con token de usuario y audiencia incorrecta → `401`.
+
+**Diferencia entre la validación externa, la matriz reproducible y la suite del repositorio:** la validación externa 33/33 coincide con la matriz HTTP reproducible de 33 casos con tokens reales; ninguna de las dos es el recuento de la suite. En el repositorio:
+
+- `AuthorizationTests` + `AuditTests`: **32/32**.
+- `G1.Identity.ContractTests`: **410 total, 409 correctos, 1 omitido, 0 fallos**.
+
+**Limitación adicional:** `/me` con cookie de persona y sin `Authorization` devuelve `401 identity.session.invalid`; el caso no forma parte de los 33 contractuales y se analiza en [`analisis-me-cookie-sid.md`](./analisis-me-cookie-sid.md).
+
+## Resultado histórico 2026-12-12
 
 **21/29 coinciden con el contrato. 8 desviaciones.**
 

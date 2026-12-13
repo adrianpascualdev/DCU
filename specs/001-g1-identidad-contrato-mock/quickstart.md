@@ -286,27 +286,29 @@ Resultado esperado: sin errores de validación y sin rupturas no versionadas.
 | SC-011 | El access token usa `aud=identity-api` y el ID token `aud=client_id`; un consumidor sin esa audiencia configurada rechaza el token. | T026, T067 |
 | SC-012 | No existe endpoint de contacto ajeno y userinfo solo devuelve los datos del usuario autenticado. | T052, T071 |
 
-### Trazabilidad SC-001 a SC-018 (2026-12-12)
+### Trazabilidad SC-001 a SC-018 (2026-12-13)
+
+> La matriz T083 **33/33** es una validación HTTP reproducible de 33 casos con tokens reales ([evidencia](../../docs/g1/evidencias/t083-33-33.txt)). No sustituye la suite del repositorio: `AuthorizationTests` + `AuditTests` ejecutan **32/32** y `G1.Identity.ContractTests` **410/409/1**. Se conservan ambos recuentos.
 
 | SC | Estado | Evidencia / bloqueo |
 | --- | --- | --- |
 | SC-001 | **Parcial** | Quickstart actualizado; falta el recorrido cronometrado de 15 minutos desde un clon |
-| SC-002 | **Parcial** | ContractTests 398/397/1; falta la matriz explícita por operación de la 2.0.0 |
+| SC-002 | **Parcial** | ContractTests 410/409/1; falta la matriz explícita por operación de la 2.0.0 |
 | SC-003 | **Parcial** | CompatibilityTests 8/8; falta el proveedor real/Azure |
-| SC-004 | **Bloqueado** | T083: 8 desviaciones de estado HTTP |
-| SC-005 | **Parcial** | E2E aislado Chromium/Firefox en verde; E2E OAuth real pendiente |
-| SC-006 | **Cumplido** | Redocly + oasdiff 4/4 (T078, PR36) |
+| SC-004 | **Parcial** | T083 33/33 contractual; queda cookie-only `/me` sin `sid` y la aceptación formal |
+| SC-005 | **Parcial** | E2E Chromium/Firefox 22/6/0; E2E OAuth real omitido por requerir proveedor externo |
+| SC-006 | **Cumplido** | Redocly + oasdiff 4/4 (T078) |
 | SC-007 | **Bloqueado** | `PerformanceTests` omitido; sin p95 real |
-| SC-008 | **Parcial** | 6 pruebas de accesibilidad; 3 de error omitidas |
+| SC-008 | **Cumplido en local** | 22/6/0 con los documentos de error 400/403/503; falta la CI programada |
 | SC-009 | **Cumplido** | Escaneo de secretos en CI |
 | SC-010 | **Parcial** | Revocación/refresh en ContractTests; E2E real de logout pendiente |
-| SC-011 | **Parcial** | Emisión validada; `/me` aún acepta audiencias de módulo |
-| SC-012 | **Parcial** | Minimización validada; T083 en contactos |
+| SC-011 | **Parcial** | Emisión validada; `/me` con audiencia de módulo corregido a 401; cookie-only `/me` pendiente |
+| SC-012 | **Parcial** | Minimización y contactos validados en T083 33/33; revisión DEV5 pendiente |
 | SC-013 | **Parcial** | Cinco clientes validados; `cli_mock_spa` aislado de Production; retirada de secreto pendiente de DEV2 |
-| SC-014 | **Parcial** | Una audiencia/scope por emisión; rechazo cruzado incompleto (T083) |
+| SC-014 | **Parcial** | Una audiencia/scope por emisión; T083 33/33; aceptación formal pendiente |
 | SC-015 | **Cumplido** | Permisos explícitos; sin deducción por roles |
-| SC-016 | **Parcial** | Tres endpoints con esquema/auditoría; T083 en estados 401/403 |
-| SC-017 | **Parcial** | Servicio sin `sid` y rechazo en endpoints de usuario; `/me` 401 vs 403 |
+| SC-016 | **Parcial** | Tres endpoints con esquema/auditoría; T083 33/33; aceptación formal pendiente |
+| SC-017 | **Parcial** | Servicio sin `sid` y rechazo en endpoints de usuario; `/me` 403 corregido; cookie-only `/me` pendiente |
 | SC-018 | **Cumplido** | `openapi.v1.yaml` + `openapi.v2.yaml`; T078 |
 
 ## 13. Problemas frecuentes
@@ -379,9 +381,10 @@ Permisos de servicio exactos:
 ## 17. Probar los endpoints intergrupales (runtime 2.0.0 parcial)
 
 > El runtime 2.0.0 está **parcialmente implementado**. Los clientes, G1.Smart y los
-> tres endpoints intergrupales existen; T083 sigue abierta por las desviaciones de
-> audiencia y de estado HTTP documentadas en
-> [`validacion-t083-integrada.md`](../../docs/g1/validacion-t083-integrada.md).
+> tres endpoints intergrupales existen; la matriz vigente de T083 es **33/33**
+> ([evidencia](../../docs/g1/evidencias/t083-33-33.txt)) y queda la limitación
+> cookie-only de `/me` y la aceptación formal documentadas en
+> [`analisis-me-cookie-sid.md`](../../docs/g1/analisis-me-cookie-sid.md).
 
 ### Obtener `G3_SERVICE_TOKEN`, `G4_SERVICE_TOKEN` y `TUTOR_TOKEN`
 
@@ -456,4 +459,4 @@ Resultado esperado: `items` solo con canales `verified=true` y `consentedAt`; ni
 | Contactos | Sin endpoint de terceros | `POST /contacts/lookup` con consentimiento |
 | Cookie de sesión | Sí | Se conserva para endpoints de usuario |
 
-La implementación de la 2.0.0 es **parcial**: incluye clientes, G1.Smart y los tres endpoints intergrupales, pero mantiene T083 abierta y no se declara conforme. Las pruebas de contrato/E2E de la 1.0.0 se conservan y no se debilitan para simular una conformidad que aún no existe.
+La implementación de la 2.0.0 es **parcial**: incluye clientes, G1.Smart y los tres endpoints intergrupales, pero mantiene T083 abierta formalmente (matriz **33/33**; queda la limitación cookie-only de `/me`) y no se declara conforme. Las pruebas de contrato/E2E de la 1.0.0 se conservan y no se debilitan para simular una conformidad que aún no existe.
