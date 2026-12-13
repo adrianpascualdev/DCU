@@ -117,11 +117,14 @@ namespace G1.Identity.E2E
             // La navegación se acredita cuando el navegador emite la petición. El host de
             // autorización pertenece a DEV1/DEV2 y su runtime 2.0.0 no se exige aquí.
             Task<IRequest>? authorizeNavigation = null;
+            Task<IResponse>? authorizeResponseTask = null;
             if (expectedStatus == 303)
             {
                 authorizeNavigation = page.WaitForRequestAsync(request =>
                     request.Method == "GET"
                     && new Uri(request.Url).AbsolutePath == SelectorHostFixture.AuthorizePath);
+                authorizeResponseTask = page.WaitForResponseAsync(candidate =>
+                    new Uri(candidate.Url).AbsolutePath == SelectorHostFixture.AuthorizePath);
             }
 
             var response = await page.RunAndWaitForResponseAsync(
@@ -141,6 +144,9 @@ namespace G1.Identity.E2E
             {
                 var authorizeRequest = await authorizeNavigation!;
                 Assert.Equal(SelectorHostFixture.AuthorizePath, new Uri(authorizeRequest.Url).AbsolutePath);
+                var authorizeResponse = await authorizeResponseTask!;
+                Assert.NotNull(authorizeResponse);
+                Assert.NotEqual(500, authorizeResponse.Status);
                 try
                 {
                     // El stub del fixture completa la navegación. Un host OAuth real puede

@@ -10,23 +10,17 @@ using G1.Identity.Mock.Endpoints;
 using G1.Identity.Mock.Extensions;
 using G1.Identity.Mock.Fixtures;
 using G1.Identity.Mock.Settings;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
-using Microsoft.Net.Http.Headers;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Server;
 using OpenIddict.Validation;
-using OpenIddict.Validation.AspNetCore;
 
 namespace G1.Identity.ContractTests
 {
@@ -234,8 +228,6 @@ namespace G1.Identity.ContractTests
 
         internal sealed class OidcHost : IAsyncDisposable
         {
-            internal const string SmartTestScheme = "G1.Smart.Tests";
-
             private readonly WebApplication _app;
             private readonly CancellationToken _cancellationToken;
             private readonly X509Certificate2 _certificate;
@@ -315,7 +307,9 @@ namespace G1.Identity.ContractTests
                 builder.WebHost.UseUrls("https://127.0.0.1:0");
                 var certificate = CreateHostCertificate();
                 builder.WebHost.ConfigureKestrel(options => options.ConfigureHttpsDefaults(https => https.ServerCertificate = certificate));
-                builder.Configure().ConfigureIdentityHost();
+                // El host de pruebas usa la misma composición de autenticación que el host real:
+                // cookie, persona mock y G1.Smart con validación OpenIddict para Bearer.
+                builder.Configure().ConfigureIdentityHost().AddIdentityHostAuthentication();
                 if (timeProvider is not null)
                 {
                     builder.Services.RemoveAll<TimeProvider>();
@@ -323,32 +317,6 @@ namespace G1.Identity.ContractTests
                 }
 
                 configureServices?.Invoke(builder.Services);
-                builder.Services
-                    .AddAuthentication()
-                    .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme)
-                    .AddMockPersona()
-                    .AddPolicyScheme(
-                        SmartTestScheme,
-                        "Cookie o Bearer (test)",
-                        options => options.ForwardDefaultSelector = context =>
-                            context.Request.Headers.ContainsKey(HeaderNames.Authorization)
-                                ? OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme
-                                : CookieAuthenticationDefaults.AuthenticationScheme);
-                if (mapCurrentIdentity)
-                {
-                    builder.Services.PostConfigure<AuthorizationOptions>(options =>
-                    {
-                        options.DefaultPolicy = new AuthorizationPolicyBuilder(
-                            CookieAuthenticationDefaults.AuthenticationScheme,
-                            OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
-                            .RequireAuthenticatedUser().Build();
-                        options.AddPolicy(Constants.Policies.MeUser, policy => policy
-                            .AddAuthenticationSchemes(SmartTestScheme)
-                            .RequireAuthenticatedUser()
-                            .RequireAssertion(context => context.Resource is HttpContext httpContext
-                                && PermissionPolicies.CanAccessMe(context.User, httpContext)));
-                    });
-                }
 
                 var app = builder.Build();
                 (await app.UseMiddlewaresAsync(cancellationToken)).UseRegisterEndpointDefinitions();

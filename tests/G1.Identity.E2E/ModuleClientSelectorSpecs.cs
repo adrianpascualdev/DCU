@@ -103,10 +103,13 @@ namespace G1.Identity.E2E
             await AssertEmptyWebStorageAsync(page);
 
             // La navegación se acredita cuando el navegador emite la petición, sin exigir que
-            // el host de autorización la complete.
+            // el host de autorización la complete. Aun así se comprueba que el destino no
+            // responde 5xx: un 500 del request token sintético rompía la navegación en Firefox.
             var authorizeNavigation = page.WaitForRequestAsync(request =>
                 request.Method == "GET"
                 && new Uri(request.Url).AbsolutePath == SelectorHostFixture.AuthorizePath);
+            var authorizeResponseTask = page.WaitForResponseAsync(candidate =>
+                new Uri(candidate.Url).AbsolutePath == SelectorHostFixture.AuthorizePath);
             var response = await page.RunAndWaitForResponseAsync(
                 () => page.GetByRole(AriaRole.Button, new() { Name = "Continuar", Exact = true }).ClickAsync(),
                 candidate => candidate.Request.Method == "POST"
@@ -123,6 +126,9 @@ namespace G1.Identity.E2E
             // pertenece a DEV1/DEV2 y su runtime 2.0.0 todavía no se acepta.
             var authorizeRequest = await authorizeNavigation;
             Assert.Equal(SelectorHostFixture.AuthorizePath, new Uri(authorizeRequest.Url).AbsolutePath);
+            var authorizeResponse = await authorizeResponseTask;
+            Assert.NotNull(authorizeResponse);
+            Assert.NotEqual(500, authorizeResponse.Status);
             var redirected = response.Request.RedirectedTo;
             Assert.NotNull(redirected);
             Assert.Equal("GET", redirected.Method);

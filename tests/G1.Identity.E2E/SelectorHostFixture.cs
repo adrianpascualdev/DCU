@@ -1,12 +1,10 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Endpoints;
 using G1.Identity.Mock.Extensions;
 using G1.Identity.Mock.Fixtures;
 using G1.Identity.Mock.Persistence;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -68,8 +66,9 @@ namespace G1.Identity.E2E
             });
             builder.WebHost.ConfigureKestrel(options =>
                 options.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(_certificate)));
-            builder.Configure().ConfigureIdentityHost(services => services.AddIdentityPersistence($"SelectorBrowser_{Guid.NewGuid():N}"));
-            builder.Services.AddAuthentication().AddCookie(CookieAuthenticationDefaults.AuthenticationScheme).AddMockPersona();
+            // Misma composición de autenticación que el host real: cookie, persona mock y
+            // G1.Smart. Evita duplicar AddAuthentication/AddCookie/AddMockPersona en el fixture.
+            builder.Configure().ConfigureIdentityHost(services => services.AddIdentityPersistence($"SelectorBrowser_{Guid.NewGuid():N}")).AddIdentityHostAuthentication();
 
             // El binder del host es interno; solo las pruebas de contrato son un ensamblado amigo.
             _binderType = builder.Services.Single(service =>
