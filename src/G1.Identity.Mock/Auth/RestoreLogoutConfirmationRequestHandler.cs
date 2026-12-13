@@ -40,6 +40,15 @@ namespace G1.Identity.Mock.Auth
                 return;
             }
 
+            // La validación antiforgery se vincula a la identidad de HttpContext.User.
+            // Con G1.Smart como esquema por defecto, la cookie debe autenticarse antes
+            // de validar el token para que GET y POST usen la misma identidad.
+            var authentication = await httpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme).ConfigureAwait(false);
+            if (authentication.Succeeded && authentication.Principal is not null)
+            {
+                httpContext.User = authentication.Principal;
+            }
+
             try
             {
                 await _antiforgery.ValidateRequestAsync(httpContext).ConfigureAwait(false);
@@ -53,7 +62,6 @@ namespace G1.Identity.Mock.Auth
             var form = await httpContext.Request.ReadFormAsync(httpContext.RequestAborted).ConfigureAwait(false);
             var confirmationId = form[ConfirmationIdField].ToString();
             var sessionId = form[SessionIdField].ToString();
-            var authentication = await httpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme).ConfigureAwait(false);
             var userId = authentication.Principal?.FindFirst(OpenIddictConstants.Claims.Subject)?.Value;
             string? browserId = null;
             authentication.Properties?.Items.TryGetValue(BrowserIdProperty, out browserId);
