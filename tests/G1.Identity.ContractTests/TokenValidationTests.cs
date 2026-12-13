@@ -4,21 +4,25 @@ using System.Security.Cryptography.X509Certificates;
 using System.Net.Security;
 using System.Text;
 using System.Text.Json;
+using G1.Identity.Mock;
 using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Endpoints;
 using G1.Identity.Mock.Extensions;
 using G1.Identity.Mock.Fixtures;
 using G1.Identity.Mock.Settings;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.Net.Http.Headers;
 using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Server;
 using OpenIddict.Validation;
@@ -230,6 +234,8 @@ namespace G1.Identity.ContractTests
 
         internal sealed class OidcHost : IAsyncDisposable
         {
+            internal const string SmartTestScheme = "G1.Smart.Tests";
+
             private readonly WebApplication _app;
             private readonly CancellationToken _cancellationToken;
             private readonly X509Certificate2 _certificate;
@@ -320,14 +326,28 @@ namespace G1.Identity.ContractTests
                 builder.Services
                     .AddAuthentication()
                     .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme)
-                    .AddMockPersona();
+                    .AddMockPersona()
+                    .AddPolicyScheme(
+                        SmartTestScheme,
+                        "Cookie o Bearer (test)",
+                        options => options.ForwardDefaultSelector = context =>
+                            context.Request.Headers.ContainsKey(HeaderNames.Authorization)
+                                ? OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme
+                                : CookieAuthenticationDefaults.AuthenticationScheme);
                 if (mapCurrentIdentity)
                 {
                     builder.Services.PostConfigure<AuthorizationOptions>(options =>
+                    {
                         options.DefaultPolicy = new AuthorizationPolicyBuilder(
                             CookieAuthenticationDefaults.AuthenticationScheme,
                             OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme)
-                            .RequireAuthenticatedUser().Build());
+                            .RequireAuthenticatedUser().Build();
+                        options.AddPolicy(Constants.Policies.MeUser, policy => policy
+                            .AddAuthenticationSchemes(SmartTestScheme)
+                            .RequireAuthenticatedUser()
+                            .RequireAssertion(context => context.Resource is HttpContext httpContext
+                                && PermissionPolicies.CanAccessMe(context.User, httpContext)));
+                    });
                 }
 
                 var app = builder.Build();

@@ -69,7 +69,7 @@ namespace G1.Identity.Mock.Endpoints
 
             // T036: identidad y permisos efectivos del usuario autenticado.
             endpoints.MapGet(MePath, GetCurrentIdentityAsync)
-                .RequireAuthorization()
+                .RequireAuthorization(Constants.Policies.MeUser)
                 .WithName(GetCurrentIdentityOperationName)
                 .WithTags(IdentityTag)
                 .WithSummary(@"Identidad y permisos efectivos")

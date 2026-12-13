@@ -90,6 +90,7 @@ namespace G1.Identity.Mock
             internal const string MockLogin = @"g1-mock-login";
             internal const string Registration = @"g1-registration";
             internal const string Summary = @"g1-summary";
+            internal const string MeUser = @"g1-me-user";
         }
 
         /// <summary>

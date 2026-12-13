@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using G1.Identity.Mock;
 using G1.Identity.Mock.Abstractions;
 using G1.Identity.Mock.Fixtures;
 using G1.Identity.Mock.Persistence;
@@ -100,6 +101,79 @@ namespace G1.Identity.ContractTests
                 Assert.Equal(ReadPermissions(document.RootElement).Order(), ReadPermissions(ReadJwtPayload(accessToken)).Order());
             }
 
+        }
+
+        /// <summary>
+        /// Demuestra D-022 con un permiso vigente de la 2.0.0: el JWT anterior conserva sus
+        /// claims, `/me` y la nueva emisión reflejan la revocación y la sesión/refresh siguen activos.
+        /// </summary>
+        [Fact]
+        public async Task PermissionRevocationKeepsIssuedJwtAndSessionButNewEmissionAndMeExcludePermission()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(ct, mapCurrentIdentity: true);
+            using var scope = host.Services.CreateScope();
+            var assignments = scope.ServiceProvider.GetRequiredService<IUserPermissionAssignmentService>();
+            const string userId = "usr_admin_club";
+            const string permission = Constants.Permissions.UserLookup;
+
+            var issued = await IssueTokensAsync(host, ct);
+            Assert.Contains(permission, ReadPermissions(ReadJwtPayload(issued.AccessToken)));
+
+            var sessions = host.Services.GetRequiredService<ISessionService>();
+            Assert.Contains(sessions.ListActive(userId), session => session.SessionId == issued.SessionId);
+
+            var revoked = await assignments.RevokeAsync(
+                userId, permission, "system", "corr-d022-permission", ct);
+            Assert.True(revoked.Succeeded);
+
+            // El JWT anterior conserva el claim y sigue siendo aceptado por el host.
+            Assert.Contains(permission, ReadPermissions(ReadJwtPayload(issued.AccessToken)));
+            await AssertMePermissionsAsync(host, issued.AccessToken, permission, shouldContain: false, ct);
+
+            // Nueva emisión real mediante refresh: excluye el permiso revocado.
+            using var renewal = await RenewAsync(host, issued.RefreshToken, ct);
+            Assert.Equal(HttpStatusCode.OK, renewal.StatusCode);
+            using var renewalBody = JsonDocument.Parse(await renewal.Content.ReadAsStringAsync(ct));
+            var renewedAccess = renewalBody.RootElement.GetProperty("access_token").GetString()!;
+            var renewedRefresh = renewalBody.RootElement.GetProperty("refresh_token").GetString()!;
+            Assert.DoesNotContain(permission, ReadPermissions(ReadJwtPayload(renewedAccess)));
+            Assert.NotEqual(issued.RefreshToken, renewedRefresh);
+            await AssertMePermissionsAsync(host, renewedAccess, permission, shouldContain: false, ct);
+
+            // La revocación es de permiso, no de sesión: el refresh rotado sigue activo.
+            Assert.Contains(sessions.ListActive(userId), session => session.SessionId == issued.SessionId);
+            var refreshId = await FindActiveRefreshTokenIdAsync(
+                scope.ServiceProvider.GetRequiredService<IOpenIddictTokenManager>(),
+                sessions,
+                issued.SessionId,
+                ct);
+            Assert.False(string.IsNullOrWhiteSpace(refreshId));
+            Assert.True(sessions.IsRefreshTokenActive(issued.SessionId, refreshId));
+        }
+
+        private static async Task AssertMePermissionsAsync(
+            TokenValidationTests.OidcHost host,
+            string accessToken,
+            string permission,
+            bool shouldContain,
+            CancellationToken cancellationToken)
+        {
+            using var client = host.CreateClient();
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/identity/me");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await client.SendAsync(request, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            var permissions = ReadPermissions(document.RootElement);
+            if (shouldContain)
+            {
+                Assert.Contains(permission, permissions);
+            }
+            else
+            {
+                Assert.DoesNotContain(permission, permissions);
+            }
         }
 
         /// <summary>
