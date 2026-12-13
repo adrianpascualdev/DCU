@@ -1,16 +1,25 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 using G1.Identity.Mock;
 using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Filters;
+using G1.Identity.Mock.Fixtures;
+using G1.Identity.Mock.Persistence;
 using G1.Identity.Mock.Services;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
 using OpenIddict.Abstractions;
+using SessionSettings = G1.Identity.Mock.Settings.SessionOptions;
 
 namespace G1.Identity.ContractTests
 {
@@ -83,6 +92,80 @@ namespace G1.Identity.ContractTests
 
             Assert.True(PermissionPolicies.IsGranted(principal, Constants.Permissions.UserLookup));
             Assert.False(PermissionPolicies.IsGranted(principal, Constants.Permissions.UserSummaryRead));
+        }
+
+        [Fact]
+        public async Task RevokingDirectPermissionDoesNotRewriteIssuedJwtOrRevokeSession()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddIdentityPersistence($"AuthorizationRevocation_{Guid.NewGuid():N}");
+            using var provider = services.BuildServiceProvider();
+            using var scope = provider.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
+            await db.Database.EnsureCreatedAsync(cancellationToken);
+            await SeedData.EnsureSeedDataAsync(db, cancellationToken);
+            var assignments = scope.ServiceProvider.GetRequiredService<IUserPermissionAssignmentService>();
+
+            const string userId = "usr_admin_club";
+            const string sessionId = "ses_permission_revocation";
+            const string refreshId = "rft_permission_revocation";
+            var sessions = new SessionService(Options.Create(new SessionSettings
+            {
+                IdleTimeout = TimeSpan.FromMinutes(30),
+                AbsoluteTimeout = TimeSpan.FromHours(12),
+            }), TimeProvider.System);
+            sessions.Create(sessionId, userId, "cli_mock_spa", ["mock_persona"], "Test");
+            Assert.True(sessions.LinkRefreshToken(sessionId, refreshId));
+
+            using var rsa = RSA.Create(2048);
+            var signingKey = new RsaSecurityKey(rsa);
+            var handler = new JsonWebTokenHandler();
+            var validation = new TokenValidationParameters
+            {
+                ValidIssuer = "https://identity.test",
+                ValidAudience = "identity-api",
+                IssuerSigningKey = signingKey,
+                ValidateIssuer = true,
+                ValidateAudience = true,
+                ValidateIssuerSigningKey = true,
+                ValidateLifetime = true,
+                ClockSkew = TimeSpan.Zero,
+            };
+
+            string IssueToken(IEnumerable<string> permissions) => handler.CreateToken(new SecurityTokenDescriptor
+            {
+                Issuer = validation.ValidIssuer,
+                Audience = validation.ValidAudience,
+                Expires = DateTime.UtcNow.AddMinutes(5),
+                SigningCredentials = new SigningCredentials(signingKey, SecurityAlgorithms.RsaSha256),
+                Subject = new ClaimsIdentity(
+                    [new Claim(Constants.Claims.Subject, userId),
+                     ..permissions.Select(permission => new Claim(Constants.Claims.Permissions, permission))]),
+            });
+
+            var before = await assignments.GetActivePermissionsAsync(userId, cancellationToken);
+            Assert.Contains(Constants.Permissions.IdentityAdmin, before);
+            var issuedToken = IssueToken(before);
+
+            var revoked = await assignments.RevokeAsync(userId, Constants.Permissions.IdentityAdmin,
+                userId, "corr-authorization-revoke", cancellationToken);
+            Assert.True(revoked.Succeeded);
+            var after = await assignments.GetActivePermissionsAsync(userId, cancellationToken);
+            Assert.DoesNotContain(Constants.Permissions.IdentityAdmin, after);
+
+            var oldValidation = await handler.ValidateTokenAsync(issuedToken, validation);
+            Assert.True(oldValidation.IsValid);
+            Assert.True(PermissionPolicies.IsGranted(
+                new ClaimsPrincipal(oldValidation.ClaimsIdentity), Constants.Permissions.IdentityAdmin));
+
+            var nextValidation = await handler.ValidateTokenAsync(IssueToken(after), validation);
+            Assert.True(nextValidation.IsValid);
+            Assert.False(PermissionPolicies.IsGranted(
+                new ClaimsPrincipal(nextValidation.ClaimsIdentity), Constants.Permissions.IdentityAdmin));
+            Assert.True(sessions.IsRefreshTokenActive(sessionId, refreshId));
+            Assert.Single(sessions.ListActive(userId));
         }
 
         [Theory]
