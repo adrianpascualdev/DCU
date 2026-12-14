@@ -3,6 +3,7 @@
 - **Fecha**: 2026-12-14
 - **Candidato base publicado (checkpoint)**: `dev1/integracion-g1-2.0.0-final-evidence@693551d`
 - **Código heredado validado**: `4ed511b7cb9a2986274445b36312a0269fcaa976`
+- **Commit de implementación**: `1bbfa75fa487b36f6d6115e08aff218fda71d4bb`
 - **Rama de trabajo**: `dev1/integracion-g1-2.0.0-final-evidence`
 - **Estado global**: **candidato técnico en revisión; T083 abierta hasta la regresión definitiva. D-022 sin aceptación formal.**
 

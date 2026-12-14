@@ -3,6 +3,7 @@
 - Fecha: 2026-12-14
 - Rama: `dev1/integracion-g1-2.0.0-final-evidence`
 - Base publicada: `693551d083941f18fed4f654a8ce22622213f534`
+- Commit de implementación: `1bbfa75fa487b36f6d6115e08aff218fda71d4bb`
 - SDK: `10.0.405` · runtime: `10.0.16`
 - Comando: `G1_T083_G3_SECRET=... G1_T083_G4_SECRET=... bash scripts/validate-t083.sh`
 - Host: `Development`, `https://localhost:7180`, tokens reales

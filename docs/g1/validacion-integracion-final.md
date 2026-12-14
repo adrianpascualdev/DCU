@@ -4,6 +4,7 @@
 - **Rama del candidato (checkpoint publicado)**: `dev1/integracion-g1-2.0.0-final-evidence@693551d`
 - **Rama de trabajo**: `dev1/integracion-g1-2.0.0-final-evidence`
 - **Código heredado validado**: `4ed511b7cb9a2986274445b36312a0269fcaa976`
+- **Commit de implementación del diseño C**: `1bbfa75fa487b36f6d6115e08aff218fda71d4bb`
 - **Base común verificada**: `42cf501` (`origin/001-g1-identidad-contrato-mock`)
 - **SDK**: `10.0.405` · **runtime**: `10.0.16`
 - **Estado**: candidato técnico con conformidad DEV2 al logout, al fixture y al diseño C. Sin PR definitiva, sin fusionar PR17/PR30 y con **T090 abierta**. **T083 sigue abierta hasta la regresión definitiva.**
