@@ -273,7 +273,7 @@ checkout con Git.
 > **Documento histórico del candidato `5a03e95`.** La trazabilidad vigente está en
 > [`quickstart.md`](../../specs/001-g1-identidad-contrato-mock/quickstart.md) (2026-12-13)
 > y [`validacion-integracion-final.md`](./validacion-integracion-final.md), con T083
-> **33/33** contractual y la limitación cookie-only de `/me` documentada.
+> **34/34** contractual, incluida la cookie de sesión dedicada A35.
 
 Estado sobre el candidato `dev1/integracion-g1-2.0.0@5a03e95` con SDK
 `10.0.405` y runtime `10.0.16`. **Ningún SC bloqueado por T083 se marca como

@@ -255,12 +255,12 @@ namespace G1.Identity.ContractTests
 
             internal IServiceProvider Services => _app.Services;
 
-            internal HttpClient CreateClient()
+            internal HttpClient CreateClient(CookieContainer? cookieContainer = null)
             {
                 var handler = new HttpClientHandler
                 {
                     AllowAutoRedirect = false,
-                    CookieContainer = new CookieContainer(),
+                    CookieContainer = cookieContainer ?? new CookieContainer(),
                     ServerCertificateCustomValidationCallback = (_, certificate, _, errors) =>
                         IsTrustedHostCertificate(_certificate, certificate, errors),
                 };

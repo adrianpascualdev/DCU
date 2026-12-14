@@ -1,7 +1,7 @@
 # Validación T083 sobre el host integrado — matriz HTTP
 
-- **Fecha**: 2026-12-12
-- **Rama**: `dev1/integracion-g1-2.0.0`
+- **Fecha**: 2026-12-12 (histórico; actualizado 2026-12-14)
+- **Rama**: `dev1/integracion-g1-2.0.0` (histórico); vigente `dev1/integracion-g1-2.0.0-final-evidence`
 - **Host**: `src/G1.Identity.Mock` en `Development`, `https://localhost:7180`
 - **Runtime**: SDK `10.0.405`, `Microsoft.NETCore.App` / `Microsoft.AspNetCore.App` `10.0.16`
 - **Tokens**: reales, emitidos por el propio host
@@ -9,17 +9,17 @@
   - Client Credentials para `g3-service` y `g4-service`.
 - **Alcance**: 29 comprobaciones HTTP. No se modifican políticas ni endpoints de DEV4. T083 sigue abierta.
 
-> **Actualización 2026-12-13 — candidato final.** La validación de este documento es **histórica** (candidato `5a03e95`, 21/29). La matriz vigente del candidato final es **33/33** y se conserva en [`evidencias/t083-33-33.txt`](./evidencias/t083-33-33.txt). Se ejecuta con [`scripts/validate-t083.sh`](../../scripts/validate-t083.sh) sobre `dev1/integracion-g1-2.0.0-final@3ba9b13` (código `4ed511b`), con tokens reales y sin modificar políticas.
+> **Actualización 2026-12-14 — diseño C.** La validación de este documento es **histórica** (candidato `5a03e95`, 21/29). La matriz vigente es **34/34**: conserva los 33 casos y añade el caso obligatorio A35 de cookie de sesión dedicada. Se conserva en [`evidencias/t083-34-34.txt`](./evidencias/t083-34-34.txt) y se ejecuta con [`scripts/validate-t083.sh`](../../scripts/validate-t083.sh) sobre `dev1/integracion-g1-2.0.0-final-evidence`, con tokens reales y sin modificar políticas.
 
-## Matriz vigente 2026-12-13 — 33/33
+## Matriz vigente 2026-12-14 — 34/34
 
 | Grupo | Casos | Correctos | Evidencia |
 | --- | ---: | ---: | --- |
-| `/me` | 14 | 14 | Incluye anónimo, Bearer inválido, audiencias de módulo, tokens de servicio, `identity-api`, ID token y Bearer con cookie. |
+| `/me` | 15 | 15 | Incluye anónimo, Bearer inválido, audiencias de módulo, tokens de servicio, `identity-api`, ID token, Bearer con cookie y cookie de sesión dedicada (A35). |
 | Verificación G3 | 8 | 8 | Incluye audiencia incorrecta (`401`) y permiso insuficiente (`403`). |
 | Contactos G4 | 6 | 6 | Incluye audiencia incorrecta (`401`) y cliente no autorizado (`403`). |
 | Delegaciones G2/G3 | 5 | 5 | Servicio (`403`), usuario con audiencia incorrecta (`401`) y tutor con delegación (`200`). |
-| **Total** | **33** | **33** | [`evidencias/t083-33-33.txt`](./evidencias/t083-33-33.txt) |
+| **Total** | **34** | **34** | [`evidencias/t083-34-34.txt`](./evidencias/t083-34-34.txt) |
 
 Correcciones confirmadas frente a la validación histórica:
 
@@ -28,12 +28,12 @@ Correcciones confirmadas frente a la validación histórica:
 - Verificación/contactos con audiencia incorrecta → `401` (antes `403`).
 - Delegación con token de servicio → `403` (identidad de servicio, no tutor); delegación con token de usuario y audiencia incorrecta → `401`.
 
-**Diferencia entre la validación externa, la matriz reproducible y la suite del repositorio:** la validación externa 33/33 coincide con la matriz HTTP reproducible de 33 casos con tokens reales; ninguna de las dos es el recuento de la suite. En el repositorio:
+**Diferencia entre la matriz reproducible y la suite del repositorio:** la matriz HTTP de 34 casos con tokens reales no es el recuento de la suite. En el repositorio:
 
 - `AuthorizationTests` + `AuditTests`: **32/32**.
-- `G1.Identity.ContractTests`: **410 total, 409 correctos, 1 omitido, 0 fallos**.
+- `G1.Identity.ContractTests`: **423 total, 422 correctos, 1 omitido, 0 fallos**.
 
-**Limitación adicional:** `/me` con cookie de persona y sin `Authorization` devuelve `401 identity.session.invalid`; el caso no forma parte de los 33 contractuales y se analiza en [`analisis-me-cookie-sid.md`](./analisis-me-cookie-sid.md).
+**Cookie-only `/me`:** el diseño C añade la cookie dedicada `__Host-g1.api-session`. El caso A35 exige `200` y `sid`; el diseño y las decisiones pendientes están en [`analisis-me-cookie-sid.md`](./analisis-me-cookie-sid.md).
 
 ## Resultado histórico 2026-12-12
 

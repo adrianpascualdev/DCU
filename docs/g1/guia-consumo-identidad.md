@@ -11,8 +11,8 @@ Equipaciones). La fuente normativa del runtime actual es [OpenAPI 3.1, versión
 > [G1.md v1.1][g1-v11] y el contrato propuesto [`2.0.0`][openapi2] están
 > incorporados por la [PR #27][pr27]. El runtime `2.0.0` está **parcialmente
 > implementado**: existen clientes, G1.Smart y los tres endpoints intergrupales,
-> pero T083 sigue abierta formalmente: la matriz vigente es **33/33** y queda la
-> limitación cookie-only de `/me` y la aceptación. La sección siguiente describe
+> pero T083 sigue abierta formalmente: la matriz vigente es **34/34**, con la cookie
+> de sesión dedicada A35. Queda la aceptación formal. La sección siguiente describe
 > cómo preparar un frontend sin asumir una conformidad completa.
 
 ## Integración con el contrato 2.0.0 propuesto
@@ -115,10 +115,12 @@ cliente de inicio de sesión.
 - El selector de personas autentica fixtures del mock. G1 comprueba la
   delegación y el consentimiento de contactos en sus propios endpoints;
   la selección de una persona no acredita ninguno de los dos.
-- Los endpoints de usuario de G1 conservan la cookie de sesión
-  `__Host-g1.session` (`HttpOnly`, `Secure`, `SameSite=Lax`); las escrituras
-  con cookie requieren antiforgery. Los contratos intergrupales usan Bearer y
-  no aceptan un ID token como credencial de API.
+- El selector mantiene la cookie SSO `__Host-g1.session` (`HttpOnly`, `Secure`,
+  `SameSite=Lax`). Los endpoints de usuario usan además la cookie de sesión
+  dedicada `__Host-g1.api-session`, vinculada a `sid`/`sub` y validada contra el
+  almacén de sesiones; es independiente de la SSO y no sustituye su `sid`. Las
+  escrituras con cookie requieren antiforgery. Los contratos intergrupales usan
+  Bearer y no aceptan un ID token como credencial de API.
 - Los tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`,
   `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND`,
   `RATE_LIMITED`. Los endpoints existentes conservan `identity.*`, incluido
@@ -259,9 +261,9 @@ en Production no registra el cliente mock ni siembra fixtures. `GET
 /api/v1/identity/me`, `GET /api/v1/identity/users/{userId}/summary` y
 `POST /api/v1/identity/users/lookup` están implementados y cubiertos por las
 pruebas de contrato. El host normal acepta access tokens Bearer reales; la
-matriz T083 vigente es **33/33** con tokens reales ([evidencia][t083-evidence]).
-Queda la limitación cookie-only de `/me` y la aceptación formal, analizadas en
-[`analisis-me-cookie-sid.md`][me-cookie]. Consulta la [matriz de pruebas][cobertura]
+matriz T083 vigente es **34/34** con tokens reales ([evidencia][t083-evidence]).
+El caso A35 cubre `/me` con la cookie de sesión dedicada; el diseño y las decisiones
+pendientes están en [`analisis-me-cookie-sid.md`][me-cookie]. Consulta la [matriz de pruebas][cobertura]
 y la [validación de fase A][validacion].
 
 ## Arranque local
@@ -358,16 +360,17 @@ OIDC, y no verifican por sí solos el JSON recibido.
 No aceptes un access token en G2, G3 o G4 solo por su firma ni por el scope
 `identity.api`. Cada API debe rechazarlo si no tiene esa audiencia
 explícitamente autorizada. La matriz definitiva sigue abierta en
-[D-016][d016]. El contrato contempla también `__Host-g1.session` (`HttpOnly`,
-`Secure`, `SameSite=Lax`); las escrituras con cookie requieren antiforgery.
+[D-016][d016]. El contrato contempla también la cookie de sesión dedicada
+`__Host-g1.api-session` (`HttpOnly`, `Secure`, `SameSite=Lax`), separada de la
+cookie SSO `__Host-g1.session`; las escrituras con cookie requieren antiforgery.
 El ejemplo Bearer no decide BFF frente a SPA ([D-001][d001]).
 
 ### Sesión activa en `/me`, `/summary` y `/lookup`
 
 Los tres endpoints exigen una sesión activa, no solo un JWT con firma válida.
-Sin credencial, la API responde `401` con `identity.session.required`. Con una
-credencial presente pero sin `sid`, o con una sesión revocada, caducada, ajena
-o inexistente, responde `401` con `identity.session.invalid`. Si la sesión es
+Sin credencial, la API responde `401` con `identity.session.required`. Con la
+cookie SSO sola (sin la cookie dedicada ni `sid`), o con una sesión revocada,
+caducada, ajena o inexistente, responde `401` con `identity.session.invalid`. Si la sesión es
 válida pero falta el permiso exigido por `/summary` o `/lookup`, responde
 `403` con `identity.permission.denied`. `/me` no exige un permiso adicional.
 
@@ -390,8 +393,8 @@ orígenes al autorizar el destino de retorno validado.
 La [validación del candidato final][validacion-integrada] registra el host
 `dev1/integracion-g1-2.0.0-final@3ba9b13` (código `4ed511b`), el SDK `10.0.405`,
 el runtime `10.0.16` y el `/me` con Bearer real. La matriz T083 vigente es
-**33/33** ([evidencia][t083-evidence]); queda la limitación cookie-only de `/me`
-([análisis][me-cookie]) y la aceptación formal. Para SC-001, el recorrido desde
+**34/34** ([evidencia][t083-evidence]), incluida la cookie de sesión dedicada A35
+([análisis][me-cookie]). Queda la aceptación formal. Para SC-001, el recorrido desde
 un clon debe completarse en 15 minutos o menos.
 
 ## Identidad, permisos y contacto
@@ -500,7 +503,7 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
   integrado las comprobaciones de audiencias, contacto y revocación.
 - **2.0.0 propuesta:** parcialmente implementada. Los cinco clientes, la
   emisión y los tres endpoints intergrupales existen; la matriz T083 vigente
-  es **33/33 contractual**, queda la limitación cookie-only de `/me` y no se
+  es **34/34 contractual**, incluida la cookie de sesión dedicada A35, y no se
   declara conformidad completa (T073–T093).
 
 [openapi]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
@@ -522,7 +525,7 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
 [validacion]: validacion-fase-a.md
 [validacion-integrada]: validacion-integracion-final.md
 [validacion-dev5]: validacion-dev5.md
-[t083-evidence]: evidencias/t083-33-33.txt
+[t083-evidence]: evidencias/t083-34-34.txt
 [me-cookie]: analisis-me-cookie-sid.md
 [spec]: ../../specs/001-g1-identidad-contrato-mock/spec.md#55-superficie-del-contrato
 [d001]: ../decisions/pending-decisions.md#d-001-bff-con-cookies-o-spa-pública-con-tokens

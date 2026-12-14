@@ -101,7 +101,7 @@ namespace G1.Identity.Mock.Endpoints
 
             string? browserId = null;
             authentication.Properties?.Items.TryGetValue(BrowserIdProperty, out browserId);
-            sessions.Create(
+            var session = sessions.Create(
                 sessionId,
                 userId,
                 clientId,
@@ -132,6 +132,10 @@ namespace G1.Identity.Mock.Endpoints
             {
                 principal.SetClaim(OpenIddictConstants.Claims.Nonce, request.Nonce);
             }
+
+            // Cookie dedicada de la API: independiente de la cookie SSO y ligada al sid
+            // de la sesión ya validada. Se emite solo cuando la autorización va a completarse.
+            await SessionCookieAuthentication.SignInAsync(context, session).ConfigureAwait(false);
 
             return TypedResults.SignIn(principal, authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
         }
@@ -417,6 +421,12 @@ namespace G1.Identity.Mock.Endpoints
                 return TypedResults.BadRequest();
             }
 
+            var dedicatedSessionId = (await context.AuthenticateAsync(Constants.SessionCookie.Scheme)
+                    .ConfigureAwait(false))
+                .Principal?
+                .FindFirst(Constants.Claims.SessionId)?
+                .Value;
+
             var revoked = string.IsNullOrWhiteSpace(pending.BrowserId)
                 ? sessions.Revoke(pending.UserId, pending.SessionId, Constants.Sessions.LogoutReason)
                 : sessions.RevokeForBrowser(
@@ -431,6 +441,11 @@ namespace G1.Identity.Mock.Endpoints
 
             var closeBrowser = !string.IsNullOrWhiteSpace(pending.BrowserId)
                 && sessions.ListActiveForBrowser(pending.UserId, pending.BrowserId).Count == 0;
+            if (closeBrowser
+                || string.Equals(dedicatedSessionId, pending.SessionId, StringComparison.Ordinal))
+            {
+                await SessionCookieAuthentication.SignOutAsync(context).ConfigureAwait(false);
+            }
 
             if (string.IsNullOrWhiteSpace(request.PostLogoutRedirectUri))
             {

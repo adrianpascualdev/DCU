@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Ejecuta la matriz HTTP T083 (33 casos) contra un host local real.
+# Ejecuta la matriz HTTP T083 (34 casos) contra un host local real.
+# Conserva los 33 casos originales y añade A35 (cookie de sesión dedicada).
 #
 # Requisitos:
 #   - SDK/runtime .NET 10.0.405/10.0.16 (o compatible con global.json)

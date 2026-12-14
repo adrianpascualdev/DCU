@@ -1,0 +1,53 @@
+# T083 — matriz HTTP 34/34 (evidencia reproducible)
+
+- Fecha: 2026-12-14
+- Rama: `dev1/integracion-g1-2.0.0-final-evidence`
+- Base publicada: `693551d083941f18fed4f654a8ce22622213f534`
+- SDK: `10.0.405` · runtime: `10.0.16`
+- Comando: `G1_T083_G3_SECRET=... G1_T083_G4_SECRET=... bash scripts/validate-t083.sh`
+- Host: `Development`, `https://localhost:7180`, tokens reales
+
+La matriz conserva los 33 casos originales y añade el caso obligatorio A35:
+`/me` solo con la cookie de sesión dedicada `__Host-g1.api-session` debe devolver
+`200` y un `sid`. No sustituye la suite del repositorio.
+
+Compilando el host en Release...
+Arrancando el host en https://localhost:7180 (Development)...
+#     M    Ruta                                             Esperado  Real Resultado Detalle
+A01   GET  /api/v1/identity/me                                   401   401 OK       
+A02   GET  /api/v1/identity/me                                   401   401 OK       
+A03   GET  /api/v1/identity/me                                   401   401 OK       
+A04   GET  /api/v1/identity/me                                   401   401 OK       
+A05   GET  /api/v1/identity/me                                   401   401 OK       
+A06   GET  /api/v1/identity/me                                   401   401 OK       
+A07   GET  /api/v1/identity/me                                   401   401 OK       
+A08   GET  /api/v1/identity/me                                   403   403 OK       
+A09   GET  /api/v1/identity/me                                   403   403 OK       
+A10   GET  /api/v1/identity/me                                   200   200 OK       
+A11   GET  /api/v1/identity/me                                   200   200 OK       
+A12   GET  /api/v1/identity/me                                   401   401 OK       
+A13   GET  /api/v1/identity/me                                   200   200 OK       
+A14   GET  /api/v1/identity/me                                   401   401 OK       
+B15   GET  /api/v1/identity/users/usr_member_active/verification      401   401 OK       
+B16   GET  /api/v1/identity/users/usr_member_active/verification      401   401 OK       
+B17   GET  /api/v1/identity/users/usr_member_active/verification      200   200 OK       
+B18   GET  /api/v1/identity/users/usr_inactive/verification      200   200 OK       
+B19   GET  /api/v1/identity/users/usr_does_not_exist/verification      404   404 OK       
+B20   GET  /api/v1/identity/users/usr_member_active/verification      401   401 OK       
+B21   GET  /api/v1/identity/users/usr_member_active/verification      403   403 OK       
+B22   GET  /api/v1/identity/users/usr_member_active/verification      403   403 OK       
+C23   POST /api/v1/identity/contacts/lookup                      401   401 OK       
+C24   POST /api/v1/identity/contacts/lookup                      401   401 OK       
+C25   POST /api/v1/identity/contacts/lookup                      200   200 OK       
+C26   POST /api/v1/identity/contacts/lookup                      401   401 OK       
+C28   POST /api/v1/identity/contacts/lookup                      403   403 OK       
+C29   POST /api/v1/identity/contacts/lookup                      403   403 OK       
+D30   GET  /api/v1/identity/me/delegations/usr_player_minor      401   401 OK       
+D31   GET  /api/v1/identity/me/delegations/usr_player_minor      403   403 OK       
+D32   GET  /api/v1/identity/me/delegations/usr_player_minor      403   403 OK       
+D33   GET  /api/v1/identity/me/delegations/usr_player_minor      200   200 OK       
+D34   GET  /api/v1/identity/me/delegations/usr_player_minor      401   401 OK       
+A35   GET  /api/v1/identity/me                                   200   200 OK       
+
+Total: 34; correctos: 34; fallos: 0
+Cookie-only /me: esperado 200 con sid, real 200 (ses_3033c926e92b4467a00606239202aeeb)

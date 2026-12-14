@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Matriz HTTP T083 reproducible contra el host integrado de G1 Identity.
 
-33 casos contractuales con tokens reales:
-  - /me (14)
+34 casos contractuales con tokens reales:
+  - /me (15, incluida la cookie de sesión dedicada)
   - verificación G3 (8)
   - contactos G4 (6)
   - delegaciones G2/G3 (5)
 
-Además ejecuta, fuera de la matriz, el caso cookie-only de /me para dejar
-constancia de la limitación conocida (no se cuenta como caso contractual).
+El caso A35 exige que /me acepte la cookie de sesión dedicada emitida por el
+host, sin Authorization, y devuelva el sid de la sesión.
 
 Variables de entorno:
   G1_T083_BASE_URL   Base del host (por defecto https://localhost:7180)
@@ -252,20 +252,35 @@ def main() -> int:
                 detail = response.read().decode("utf-8", errors="replace")[:80]
         rows.append((name, method, path, expected, actual, "OK" if actual == expected else "FALLO", detail))
 
+    # Caso obligatorio 34: /me solo con la cookie de sesión dedicada.
+    cookie_only = call("GET", "/api/v1/identity/me", opener=g3_identity["opener"])
+    cookie_status = cookie_only.status
+    cookie_detail = ""
+    try:
+        cookie_body = read_json(cookie_only)
+    except Exception:
+        cookie_body = {}
+    session_id = str(cookie_body.get("sessionId", ""))
+    cookie_ok = cookie_status == 200 and session_id.startswith("ses_")
+    if not cookie_ok:
+        failures += 1
+        cookie_detail = cookie_body.get("code", "") or f"sessionId={session_id!r}"
+    rows.append((
+        "A35",
+        "GET",
+        "/api/v1/identity/me",
+        200,
+        cookie_status,
+        "OK" if cookie_ok else "FALLO",
+        cookie_detail,
+    ))
+
     print(f"{'#':<5} {'M':<4} {'Ruta':<48} {'Esperado':>8} {'Real':>5} {'Resultado':<8} Detalle")
     for row in rows:
         print(f"{row[0]:<5} {row[1]:<4} {row[2]:<48} {row[3]:>8} {row[4]:>5} {row[5]:<8} {row[6]}")
     print()
     print(f"Total: {len(rows)}; correctos: {len(rows) - failures}; fallos: {failures}")
-
-    cookie_only = call("GET", "/api/v1/identity/me", opener=g3_identity["opener"])
-    print()
-    print(f"Adicional (cookie-only /me): esperado 200, real {cookie_only.status}")
-    if cookie_only.status != 200:
-        try:
-            print(f"  code={read_json(cookie_only).get('code')}")
-        except Exception:
-            print(f"  body={cookie_only.read().decode('utf-8', errors='replace')[:120]}")
+    print(f"Cookie-only /me: esperado 200 con sid, real {cookie_status} ({session_id or 'sin sid'})")
 
     return 1 if failures else 0
 

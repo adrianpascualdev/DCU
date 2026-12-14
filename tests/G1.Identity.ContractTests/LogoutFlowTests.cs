@@ -131,6 +131,67 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
+        public async Task LogoutRejectsConfirmationWhenThePersonaChangesBetweenGetAndPost()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken);
+            var cookies = new CookieContainer();
+            using var browser = host.CreateClient(cookies);
+            var first = await IssueTokensAsync(browser, cancellationToken, "admin.club");
+            using var confirmation = await StartLogoutAsync(browser, null, null, null, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+            var fields = ExtractFields(await confirmation.Content.ReadAsStringAsync(cancellationToken));
+
+            // El mismo navegador cambia de persona: se descarta la cookie SSO y se elige otra
+            // persona. El token antiforgery y la confirmación se emitieron para la anterior.
+            cookies.SetCookies(
+                browser.BaseAddress!,
+                $"{Constants.Antiforgery.SessionCookieName}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT");
+            var second = await IssueTokensAsync(browser, cancellationToken, "coach.ana");
+            Assert.NotEqual(GetSessionId(first.IdToken), GetSessionId(second.IdToken));
+
+            using var rejected = await CompleteLogoutAsync(browser, fields, cancellationToken);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+
+            using var firstRenewal = await RenewAsync(browser, first.RefreshToken, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, firstRenewal.StatusCode);
+            using var secondRenewal = await RenewAsync(browser, second.RefreshToken, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, secondRenewal.StatusCode);
+        }
+
+        [Fact]
+        public async Task LogoutPostWithCookieAndAuthorizationUsesOnlyTheConfirmedCookieSession()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken);
+            using var browser = host.CreateClient();
+            using var otherBrowser = host.CreateClient();
+            var confirmed = await IssueTokensAsync(browser, cancellationToken, "admin.club");
+            var other = await IssueTokensAsync(otherBrowser, cancellationToken, "coach.ana");
+            Assert.NotEqual(GetSessionId(confirmed.IdToken), GetSessionId(other.IdToken));
+
+            using var confirmation = await StartLogoutAsync(browser, null, null, null, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+            var fields = ExtractFields(await confirmation.Content.ReadAsStringAsync(cancellationToken));
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/connect/logout")
+            {
+                Content = new FormUrlEncodedContent(fields),
+            };
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
+                "Bearer",
+                other.AccessToken);
+
+            using var completed = await browser.SendAsync(request, cancellationToken);
+            Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
+
+            using var confirmedRenewal = await RenewAsync(browser, confirmed.RefreshToken, cancellationToken);
+            await AssertInvalidGrantAsync(confirmedRenewal, cancellationToken);
+            using var otherRenewal = await RenewAsync(otherBrowser, other.RefreshToken, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, otherRenewal.StatusCode);
+        }
+
+        [Fact]
         public async Task LogoutDoesNotAffectAnotherBrowserSession()
         {
             var cancellationToken = TestContext.Current.CancellationToken;
@@ -525,6 +586,7 @@ namespace G1.Identity.ContractTests
             using var tokens = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
             return new IssuedTokens(
                 clientId,
+                tokens.RootElement.GetProperty("access_token").GetString()!,
                 tokens.RootElement.GetProperty("id_token").GetString()!,
                 tokens.RootElement.GetProperty("refresh_token").GetString()!);
         }
@@ -663,7 +725,7 @@ namespace G1.Identity.ContractTests
                 cookie.StartsWith(Constants.Antiforgery.SessionCookieName + "=", StringComparison.Ordinal)
                 && cookie.Contains("expires=Thu, 01 Jan 1970", StringComparison.OrdinalIgnoreCase));
 
-        private sealed record IssuedTokens(string ClientId, string IdToken, string RefreshToken);
+        private sealed record IssuedTokens(string ClientId, string AccessToken, string IdToken, string RefreshToken);
 
         private sealed class MutableTimeProvider : TimeProvider
         {

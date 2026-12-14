@@ -144,14 +144,24 @@ namespace Microsoft.Extensions.DependencyInjection
                     options.DefaultForbidScheme = smartScheme;
                 })
                 .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme)
+                .AddSessionCookie()
                 .AddMockPersona()
                 .AddPolicyScheme(
                     smartScheme,
                     @"Cookie o Bearer",
                     options => options.ForwardDefaultSelector = context =>
-                        context.Request.Headers.ContainsKey(HeaderNames.Authorization)
-                            ? OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme
-                            : CookieAuthenticationDefaults.AuthenticationScheme);
+                    {
+                        // Un Authorization presente se valida siempre como Bearer: una
+                        // cabecera inválida no cae a ninguna cookie.
+                        if (context.Request.Headers.ContainsKey(HeaderNames.Authorization))
+                        {
+                            return OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme;
+                        }
+
+                        return context.Request.Cookies.ContainsKey(Constants.SessionCookie.Name)
+                            ? Constants.SessionCookie.Scheme
+                            : CookieAuthenticationDefaults.AuthenticationScheme;
+                    });
 
             return builder;
         }

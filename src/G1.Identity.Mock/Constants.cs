@@ -301,5 +301,16 @@ namespace G1.Identity.Mock
             internal const string CookieName = @"__Host-g1.antiforgery";
             internal const string SessionCookieName = @"__Host-g1.session";
         }
+
+        /// <summary>
+        /// Cookie de sesión dedicada de la API, independiente de la cookie SSO.
+        /// </summary>
+        internal static class SessionCookie
+        {
+            internal const string Scheme = @"G1.Session";
+            internal const string Name = @"__Host-g1.api-session";
+            internal const string BrowserIdClaim = @"g1_browser_id";
+            internal const string SessionIdPrefix = @"ses_";
+        }
     }
 }

@@ -5,7 +5,7 @@
 - **Archivo**: `src/G1.Identity.Mock/Auth/RestoreLogoutConfirmationRequestHandler.cs`
 - **Commit**: `4ed511b7cb9a2986274445b36312a0269fcaa976`
 - **Ámbito**: OAuth/OIDC, logout RP-initiated y confirmación antiforgery.
-- **Estado**: **cambio aplicado en la rama de integración; conformidad DEV2 pendiente.**
+- **Estado**: **cambio aplicado y CONFORME por DEV2 (2026-12-14).** Se conserva sin cambios.
 
 ## 1. Contexto
 
@@ -71,6 +71,13 @@ La prueba de rechazo de antiforgery ausente/reutilizada sigue pasando: el cambio
 >
 > Hasta recibir esa conformidad, el cambio se mantiene en la rama de integración y **no se publica ni se abre PR**.
 
-## 6. Limitación de la evidencia
+## 6. Respuesta de DEV2
 
-La conformidad de DEV2 **no se ha obtenido todavía**. Este documento es la solicitud formal; no sustituye su respuesta. La rama de integración conserva el cambio porque sin él el logout real falla, pero el candidato no se declara aceptado por DEV2 hasta su revisión.
+DEV2 revisó el candidato remoto `693551d` y dio **conformidad expresa** al fix `4ed511b` el 2026-12-14. La revisión confirma el orden de autenticación de la cookie antes de `ValidateRequestAsync`, la reutilización de `authentication.Principal` y la ausencia de bypass.
+
+Además, DEV2 solicitó dos pruebas adicionales, ya incorporadas en `LogoutFlowTests`:
+
+- cambio de persona entre el GET y el POST de confirmación;
+- POST con cookie SSO y `Authorization` simultáneamente, comprobando que no hay confusión de identidades ni revocación de una sesión ajena.
+
+El conjunto de logout queda en **21/21** sin modificar las 19 aserciones originales. Con el diseño C, la suite de contrato queda en **423/422/1** y la solución completa en **459/452/7**.
