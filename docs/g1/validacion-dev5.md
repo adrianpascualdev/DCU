@@ -624,6 +624,89 @@ El texto anterior reemplaza los conteos de 6 E2E y 24 pruebas seleccionadas
 y la referencia a un endpoint de personas aún por implementar. No presupone
 que la CI publicada valide el recorrido integrado.
 
+## Validación manual NVDA — 2026-12-15
+
+**Estado Git al documentar.** Rama `dev5/contrato-2.0.0`, HEAD
+`f790b19e51d446acdfe9b7d8b3fa0bdd753a2aca`, árbol limpio al iniciar esta
+actualización documental. Las pruebas manuales se ejecutaron contra la
+integración G1 `0c65e5461c5385018dae886cf519985fb7f54e96`. Esta sección
+registra únicamente la aceptación manual NVDA de T054; las secciones anteriores
+conservan su estado y las evidencias históricas de T053, T061, T091 y T092.
+
+### Entorno y método
+
+- Windows 11, Google Chrome y NVDA como lector de pantalla. La versión de NVDA
+  no se registró y no se afirma ninguna versión concreta.
+- Host G1 integrado en `0c65e54`, con personas y datos ficticios del mock; no se
+  usaron datos personales reales.
+- **400:** comprobación manual sobre el host integrado; la usuaria vio HTTP 400
+  en Chrome Network.
+- **Selector válido, 403 y 503:** sesión manual con el arnés temporal
+  `%LOCALAPPDATA%\Temp\opencode\g1-nvda-t054`, fuera del repositorio y de los
+  worktrees. El arnés reutilizó
+  [`SelectorHostFixture`](../../tests/G1.Identity.E2E/SelectorHostFixture.cs) y
+  `PrepareSelectionAsync` para preparar solicitudes y cookies de flujo reales,
+  la persona bloqueada `user.locked` para el 403 y el escenario de publicación
+  ausente de
+  [`AccessibilitySpecs`](../../tests/G1.Identity.E2E/AccessibilitySpecs.cs) para
+  el 503. No duplicó la autorización, no generó tokens manualmente, no modificó
+  archivos versionados y no alteró el host G1 de `5180/7180`.
+- No se guardaron capturas, grabaciones, logs ni transcripciones de NVDA. Este
+  registro transcribe los resultados confirmados por la usuaria; no atribuye a
+  la revisión manual comprobaciones que no constan.
+
+### Escenarios y resultados manuales
+
+| Escenario | Preparación y pantalla | Observación confirmada por la usuaria | Resultado manual | Límite de la evidencia |
+| --- | --- | --- | --- | --- |
+| Error HTTP 400 | Host integrado; pantalla «No se pudo continuar con el acceso». | Chrome Network mostró HTTP 400. NVDA anunció correctamente el H1 y leyó íntegramente el mensaje y las instrucciones de recuperación. | **Aprobado.** | No consta versión de NVDA ni recorrido exhaustivo de foco. |
+| Selector válido (HTTP 200) | Pantalla «Selector de personas de prueba». | NVDA reconoció el H1, la etiqueta «Persona de prueba», el carácter obligatorio y el cuadro combinado; con `Tab` llegó al botón «Continuar» y lo reconoció. | **Aprobado en los elementos comprobados.** | No se afirma que se recorriera todo el formulario ni que se validaran todos los estados de foco u opciones. |
+| Error HTTP 403 | Arnés con `SelectorHostFixture` y la persona bloqueada `user.locked`; pantalla «No se pudo seleccionar la persona». | NVDA reconoció el H1 y leyó el mensaje completo con las instrucciones de recuperación. | **Aprobado en lectura y navegación.** | El arnés E2E espera HTTP 403; no consta comprobación manual independiente de Network para este caso. |
+| Error HTTP 503 | Arnés con el build del selector no publicado, reutilizando el escenario de `AccessibilitySpecs`; pantalla «El selector no está disponible temporalmente». | La usuaria confirmó visualmente el mensaje; NVDA reconoció el H1 y leyó íntegramente «Vuelve a intentarlo en unos minutos. Si el problema continúa, contacta con soporte». | **Aprobado en lectura.** | El arnés E2E espera HTTP 503; no consta comprobación manual independiente de Network para este caso. |
+
+### Relación con las pruebas automatizadas previas
+
+`AccessibilitySpecs` obtuvo **7/7 aprobadas en Chromium y en Firefox** con
+`G1_RUN_SELECTOR_ERROR_A11Y=1` sobre la integración `0c65e54` (worktree de
+validación; sin cambios en `tests/G1.Identity.E2E`). La suite cubre axe-core y
+contraste, selección solo con teclado y foco visible en escritorio y móvil,
+estados de carga/error/vacío/recuperación del selector y los documentos reales
+400/403/503, con aserciones de estado HTTP, cabeceras, H1 y texto de
+recuperación; el caso 403 recorre la selección de `user.locked` con teclado.
+
+La automatización acredita SC-008 y las comprobaciones de teclado, foco
+visible, etiquetas, contraste y errores de NFR-005. La revisión manual NVDA
+aporta la lectura con lector de pantalla de US6.4/NFR-005 en los cuatro
+escenarios principales y no sustituye axe, las aserciones HTTP ni la
+verificación automática. Las cifras y evidencias de T053, T061, T091 y T092 no
+se modifican.
+
+### Criterios de T054, SC-008 y NFR-005
+
+| Criterio oficial | Evidencia | Estado |
+| --- | --- | --- |
+| T054: `AccessibilitySpecs.cs` con axe-core sobre `PersonaSelector.tsx` y páginas de error; navegación solo con teclado | [`AccessibilitySpecs`](../../tests/G1.Identity.E2E/AccessibilitySpecs.cs); 7/7 en Chromium y Firefox con `G1_RUN_SELECTOR_ERROR_A11Y=1` | **Cubierto.** |
+| SC-008: el selector pasa las comprobaciones automáticas de accesibilidad y se usa solo con teclado | Automatización 7/7 anterior (axe/contraste, teclado y foco) | **Cubierto.** |
+| NFR-005 teclado | Selección completa solo con teclado en escritorio/móvil (Enter y Space) y Tab hasta «Continuar» confirmado con NVDA | **Cubierto** (manual en los elementos comprobados). |
+| NFR-005 foco visible | Comprobación automática de orden de foco y contorno `:focus-visible`; no consta recorrido manual exhaustivo de todos los estados de foco | **Cubierto por automatización**; manual parcial. |
+| NFR-005 etiquetas | axe y NVDA: H1, etiqueta «Persona de prueba», obligatoriedad y cuadro combinado | **Cubierto**. |
+| NFR-005 contraste | axe-core con `color-contrast` superado en selector y errores 400/403/503 en ambos navegadores | **Cubierto por automatización**. |
+| NFR-005 errores comprensibles | NVDA leyó H1 y mensaje completo de 400, 403 y 503; la automatización verifica H1, texto de recuperación, cabeceras y estado HTTP | **Cubierto**. |
+| US6.4: selector probado solo con teclado y con lector de pantalla básico | Teclado automatizado más revisión manual NVDA de selector y errores 400/403/503 | **Cubierto en el alcance documentado**. |
+
+**Resultado: APTO PARA CIERRE de T054 en el alcance local de la integración
+`0c65e54`.** Los requisitos literales de T054 y su entregable (SC-008 y
+NFR-005) quedan cubiertos por la automatización 7/7 por navegador y por la
+revisión manual NVDA del 2026-12-15 en 400, selector, 403 y 503. No se declara
+cubierto por la revisión manual todo el formulario, todos los estados de foco
+ni una comprobación manual de Network en 403/503; esas limitaciones no dejan un
+criterio oficial de T054 sin evidencia porque la automatización cubre teclado,
+foco, contraste y aserciones HTTP. Se propone marcar T054 como completada en
+`specs/001-g1-identidad-contrato-mock/tasks.md` (no se modifica en esta
+actualización). Este cierre no cierra US6, T057, T092 ni el runtime `2.0.0`:
+siguen pendientes T052, T056/CI, endpoints intergrupales y sus demás
+responsables.
+
 [ci]: https://github.com/adrianpascualdev/DCU/actions/runs/47185733370
 [nvda]: ../../tests/G1.Identity.E2E/README.md#lectura-manual-con-nvda-windows
 [host-integrado]: https://github.com/adrianpascualdev/DCU/commit/80e6e8b8472c9d78ca48c1dd28b96241222dd8d3
