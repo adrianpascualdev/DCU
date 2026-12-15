@@ -445,6 +445,133 @@ pendiente de despliegue real. No se declara APTA la composición ni el runtime
 [module-e2e]: ../../tests/G1.Identity.E2E/ModuleClientSelectorSpecs.cs
 [token-e2e]: ../../tests/G1.Identity.E2E/TokenStorageSpecs.cs
 
+## Común, registro de clientes y T092 (2026-12-12)
+
+**Estado Git comprobado.** Rama `dev5/contrato-2.0.0`, HEAD
+`a5c9a3f1d72783ab9a62c3b38eb37b95ca394589`, merge de `8cddf58` y
+`6418252`; `origin/dev5/contrato-2.0.0` apunta al mismo SHA y el árbol
+estaba limpio al iniciar. No hay `MERGE_HEAD`. El merge descrito en la
+sección anterior se materializó como `a5c9a3f` y se publicó; aquella
+sección conserva lo ejecutado antes de ese commit. En esta revisión no se
+hizo merge, rebase, reset, cherry-pick, pull ni cambio de rama. La común se
+actualizó con `git fetch --no-tags origin 001-g1-identidad-contrato-mock` y
+se inspeccionó en lectura, sin incorporarla.
+
+### Delta de la común `6418252` → `6c431d9`
+
+Siete archivos y ninguno de `src/G1.Identity.Mock`, `src/G1.Identity.Mock.Ui`
+ni de las suites de pruebas: workflow de CI, `Directory.Packages.props`,
+`global.json`, `scripts/check-openapi-2.0.sh`, `docs/g1/validacion-t078.md`,
+`tasks.md` y el README E2E. El delta:
+
+- fija oasdiff `1.43.0` con SHA-256 y hace fallar la CI ante errores de
+  ejecución o cambios inesperados entre `1.0.0` y `2.0.0` (T078 completada);
+- actualiza SDK a `10.0.405` y runtime a `10.0.16`;
+- fija `Microsoft.Bcl.Cryptography` `10.0.16` por CVE-2026-128145.
+
+Este entorno tiene SDK `10.0.404` y el `global.json` de esta rama sigue en
+`10.0.404`; por eso el delta no se incorporó y los conteos de código de esta
+rama no cambian. El gate de T078 refuerza SC-006 en la común, pero no
+ejecuta OAuth ni el runtime `2.0.0`, y esta rama todavía no lo incorpora.
+
+### Registro de clientes: 8 pruebas contractuales nuevas
+
+[`ClientRegistryContractTests`][client-registry-tests] valida el
+`openapi.v2.yaml` normativo (copiado al directorio de salida por el
+`.csproj`, no una copia manual) con **8/8 aprobadas**:
+
+| Prueba | Qué fija |
+| --- | --- |
+| `WebClientsUsePkceWithoutSecretsOrRefresh` | `g2-web`, `g3-web` y `g4-web` son públicos, PKCE S256, `token_endpoint_auth_method=none`, sin secreto, sin `offline_access` y sin refresh. |
+| `EachWebClientDeclaresItsOwnSingleModuleScopeAndAudience` | Cada web declara un único scope de módulo y su `defaultAudience` existe en `x-audiences`, con correspondencia exacta scope/audiencia. |
+| `WebClientCallbacksAreExactHttpsUris` | Callback y retorno de logout son URIs HTTPS absolutas, sin comodines, query ni fragmento. |
+| `ServiceClientsAreConfidentialBackendsWithSeparateAudiences` | `g3-service` y `g4-service` usan Client Credentials, no son navegador, no tienen redirect ni refresh y declaran audiencias existentes; G3 solo `identity-api` y G4 tres audiencias separadas. |
+| `ServicePermissionsBelongToTheirDeclaredAudience` | Cada permiso de servicio apunta a una audiencia declarada y no está vacío. |
+| `AudiencesAndScopesAreBijective` | Las cuatro audiencias y sus cuatro scopes no se repiten. |
+| `PermissionModelNeverDerivesPermissionsFromRoles` | `rolesGrantPermissions=false`, `rolePermissionsUsedForToken=false`, permisos cruzados prohibidos y permisos de usuario por asignación explícita. |
+| `InternalFixtureIsNotAnIntergroupClient` | `cli_mock_spa` queda limitado a `Development/Testing` y fuera de los cinco clientes intergrupales. |
+
+Estas pruebas acreditan **contrato**, no registro ni emisión reales. La
+opción B exige que cada aplicación tenga su propio cliente, callback y
+audiencia sobre una `Authority` común; el contrato ya describe esa forma,
+pero el SSO entre aplicaciones solo se puede aceptar en el despliegue.
+
+### Permisos y selector: comprobación aislada
+
+- `QueryActivePermissionsAsync` consulta solo
+  `UserPermissionAssignment` con `RevokedAtUtc == null`; no une roles ni
+  `RolePermission`. `MockPersonaAuthentication` construye por separado los
+  claims `roles` y `permissions`.
+- `MockPersonaAuthenticationResolvesDirectPermissionsOnlyAndReflectsRevocations`
+  concede un permiso directo a una persona sin rol, revoca otro y comprueba
+  que un rol privilegiado no aporta permisos.
+  `UnverifiedEmailPersonaWithPrivilegedRoleDoesNotReceiveSensitivePermissions`
+  cubre el mismo límite con correo no verificado.
+- El código del selector (`src/G1.Identity.Mock.Ui/src`) no contiene
+  `client_secret`, `refresh_token`, `offline_access`, `localStorage` ni
+  `sessionStorage`. Las únicas apariciones de `role` son atributos ARIA y el
+  campo de presentación de las personas de previsualización; no hay deducción
+  de permisos.
+
+### Suites ejecutadas sobre `a5c9a3f` más estos cambios
+
+Build .NET Release: **0 avisos y 0 errores**. No se modificó código de
+producción ni los tres ficheros E2E protegidos, así que no se repitieron las
+suites E2E ya registradas para `a5c9a3f`.
+
+| Suite Release | Total | Aprobadas | Fallidas | Omitidas |
+| --- | ---: | ---: | ---: | ---: |
+| Contrato (incluye las 8 nuevas) | 287 | 286 | 0 | 1 |
+| Compatibilidad SQLite | 8 | 8 | 0 | 0 |
+
+La única omisión es T061 sin `G1_ME_ORIGIN`; no se convierte en aprobada.
+Respecto a las 279 de la sección anterior, el total sube a 287 por las ocho
+pruebas de registro de clientes. `git diff --check` no informa errores y el
+escaneo del fichero nuevo solo encuentra la aserción que prohíbe
+`client_secret` en el contrato.
+
+### T092, T057 y US6
+
+| Criterio US6 | Estado con esta evidencia | Pendiente |
+| --- | --- | --- |
+| 1. Éxito y error por operación validados contra esquema (T052) | Parcial: 286 aprobadas del contrato `1.0.0`; las nuevas pruebas validan metadatos de la `2.0.0`, no sus operaciones HTTP. | DEV4: matriz de las 19 operaciones; DEV2/DEV3: operaciones nuevas en runtime. |
+| 2. Playwright en Chromium y otro navegador | Cumplido en local para selector y T053 histórica. | DEV1: ejecución programada de CI (T056) y host definitivo. |
+| 3. La CI falla ante un cambio incompatible | La común acredita T078 con oasdiff fijado. | DEV1: incorporar ese gate a esta rama y acreditar el recorrido; no se declara en `a5c9a3f`. |
+| 4. Selector con teclado y lector de pantalla | Automatizado 7/7 por navegador; NVDA del 400 parcial. | DEV5 y persona revisora: T054 manual completa. |
+
+T092 queda **preparada y con evidencia adicional**, no completada: faltan el
+runtime `2.0.0`, los endpoints intergrupales, la matriz T052, la CI
+integrada y la aceptación manual. T057 sigue abierta por T052, T056 y T054.
+US6 y US7 no se declaran completadas.
+
+### Opción B: qué queda preparado y qué exige Azure
+
+| Caso de la matriz | Cobertura actual | Datos reales necesarios |
+| --- | --- | --- |
+| Discovery y JWKS desde la red consumidora | Contrato con `issuer` y `jwks_uri`; sin comprobación de red. | URL HTTPS de G1, certificado válido y salida de red de cada módulo. |
+| A inicia sesión y B autoriza en el mismo perfil | El contrato separa clientes, callbacks y audiencias. | Registro real de `g2-web`/`g3-web`/`g4-web`, política de sesión y cookie de G1, cuentas de prueba autorizadas. |
+| B en perfil limpio | Sin estado compartido en el contrato. | Navegador y perfil limpios por caso. |
+| CORS y retornos de ambos clientes | Callbacks HTTPS exactos, sin comodines. | Orígenes y callbacks registrados por aplicación; comprobación de un origen ajeno. |
+| Logout desde A y nueva autorización desde B | Retornos de logout exactos por cliente. | URIs de logout registradas y política de sesión real; verificar la sesión local o token previo de B. |
+| Audiencias y almacenamiento | Una audiencia por token web, sin secreto ni refresh, almacenamiento del selector vacío. | Registrar estados HTTP y resultado, sin guardar credenciales, códigos ni parámetros sensibles. |
+
+No se inventan URLs, clientes ni despliegues. La opción B sigue siendo una
+propuesta pendiente de aceptación real; esta rama solo aporta la comprobación
+contractual de su forma.
+
+### Defectos y responsables
+
+| Hallazgo | Responsable |
+| --- | --- |
+| `identity.api` para `g2-web` figura en OpenAPI y la guía de composición lo excluye. | DEV1/DEV2: alinear registro y contrato. |
+| La matriz HTTP de `/me` de DEV2 dio 7/12 coincidencias de audiencia. | DEV2/DEV4: corregir y verificar. |
+| La matriz de las 19 operaciones (T052) sigue pendiente. | DEV4. |
+| No hay runtime `2.0.0` ni endpoints intergrupales publicados. | DEV1/DEV2/DEV3/DEV4. |
+| T054 NVDA manual incompleta y T056 de CI sin acreditar. | DEV5/persona revisora y DEV1. |
+| El `global.json` de la común exige SDK `10.0.405`; este entorno tiene `10.0.404`. | DEV1 o instalación local antes de incorporar la común. |
+
+[client-registry-tests]: ../../tests/G1.Identity.ContractTests/ClientRegistryContractTests.cs
+
 ## Propuesta para DEV1 (sin editar los archivos)
 
 - `docs/g1/validacion-fase-a.md`, §6: añadir la evidencia del 2026-12-05
@@ -501,4 +628,3 @@ que la CI publicada valide el recorrido integrado.
 [nvda]: ../../tests/G1.Identity.E2E/README.md#lectura-manual-con-nvda-windows
 [host-integrado]: https://github.com/adrianpascualdev/DCU/commit/80e6e8b8472c9d78ca48c1dd28b96241222dd8d3
 [muestras-t061]: evidencias-dev5/t061-80e6e8b-muestras.csv
-[module-e2e]: ../../tests/G1.Identity.E2E/ModuleClientSelectorSpecs.cs
