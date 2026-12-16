@@ -614,6 +614,155 @@ namespace G1.Identity.ContractTests
             Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         }
 
+        [Fact]
+        public async Task LogoutOfPersonaADoesNotClearActiveDedicatedCookieOfPersonaB()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken, mapCurrentIdentity: true);
+            var cookies = new CookieContainer();
+            using var browser = host.CreateClient(cookies);
+            var personaA = await IssueTokensAsync(browser, cancellationToken, "admin.club");
+            var ssoCookieA = GetCookie(cookies, browser.BaseAddress!, Constants.Antiforgery.SessionCookieName);
+
+            // El mismo navegador cambia a otra persona; la cookie dedicada de B sustituye a la de A.
+            RemoveCookie(cookies, browser, Constants.Antiforgery.SessionCookieName);
+            var personaB = await IssueTokensAsync(browser, cancellationToken, "coach.ana");
+            var dedicatedCookieB = GetCookie(cookies, browser.BaseAddress!, Constants.SessionCookie.Name);
+            Assert.NotEqual(personaA.SessionId, personaB.SessionId);
+
+            // Se restaura la SSO de A para iniciar su logout. La cookie dedicada de B
+            // permanece activa y vuelve a estar presente al completar la confirmación,
+            // como ocurriría si otra pestaña del mismo navegador la conserva.
+            SetCookie(cookies, browser, Constants.Antiforgery.SessionCookieName, ssoCookieA);
+            RemoveCookie(cookies, browser, Constants.SessionCookie.Name);
+            var fields = await StartLogoutFieldsAsync(browser, cancellationToken);
+            SetCookie(cookies, browser, Constants.SessionCookie.Name, dedicatedCookieB);
+
+            using var completed = await browser.PostAsync(
+                "/connect/logout",
+                new FormUrlEncodedContent(fields),
+                cancellationToken);
+            Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
+            AssertNoDedicatedSetCookie(completed);
+            Assert.Equal(
+                dedicatedCookieB,
+                GetCookieOrNull(cookies, browser.BaseAddress!, Constants.SessionCookie.Name));
+
+            using var me = await browser.GetAsync(MePath, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+            using var body = JsonDocument.Parse(await me.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal("usr_coach_ana", body.RootElement.GetProperty("userId").GetString());
+            Assert.Equal(personaB.SessionId, body.RootElement.GetProperty("sessionId").GetString());
+
+            using var revokedRefresh = await RenewAsync(browser, personaA.RefreshToken!, cancellationToken);
+            Assert.Equal(HttpStatusCode.BadRequest, revokedRefresh.StatusCode);
+        }
+
+        [Fact]
+        public async Task LogoutSelectorKeepsDedicatedCookieForRemainingConcurrentSessionAndClearsItOnLastLogout()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken, mapCurrentIdentity: true);
+            var cookies = new CookieContainer();
+            using var browser = host.CreateClient(cookies);
+            var first = await IssueTokensAsync(browser, cancellationToken);
+            var second = await IssueTokensAsync(browser, cancellationToken);
+            Assert.NotEqual(first.SessionId, second.SessionId);
+
+            using (var me = await browser.GetAsync(MePath, cancellationToken))
+            {
+                using var body = JsonDocument.Parse(await me.Content.ReadAsStringAsync(cancellationToken));
+                Assert.Equal(second.SessionId, body.RootElement.GetProperty("sessionId").GetString());
+            }
+
+            var firstLogoutFields = await StartLogoutFieldsAsync(browser, cancellationToken);
+            firstLogoutFields["sessionId"] = first.SessionId;
+            using (var completed = await browser.PostAsync(
+                "/connect/logout",
+                new FormUrlEncodedContent(firstLogoutFields),
+                cancellationToken))
+            {
+                Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
+                AssertNoDedicatedSetCookie(completed);
+            }
+
+            Assert.NotNull(GetCookieOrNull(cookies, browser.BaseAddress!, Constants.SessionCookie.Name));
+            using (var me = await browser.GetAsync(MePath, cancellationToken))
+            {
+                Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+                using var body = JsonDocument.Parse(await me.Content.ReadAsStringAsync(cancellationToken));
+                Assert.Equal(second.SessionId, body.RootElement.GetProperty("sessionId").GetString());
+            }
+
+            var lastLogoutFields = await StartLogoutFieldsAsync(browser, cancellationToken);
+            lastLogoutFields["sessionId"] = second.SessionId;
+            using (var completed = await browser.PostAsync(
+                "/connect/logout",
+                new FormUrlEncodedContent(lastLogoutFields),
+                cancellationToken))
+            {
+                Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
+                Assert.True(HasDeletedDedicatedCookie(completed));
+            }
+
+            Assert.Null(GetCookieOrNull(cookies, browser.BaseAddress!, Constants.SessionCookie.Name));
+            using var after = await browser.GetAsync(MePath, cancellationToken);
+            Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
+        }
+
+        [Fact]
+        public async Task RevocationEndpointClearsUnreadableDedicatedCookieWithoutReusingTheRevokedSession()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken, mapCurrentIdentity: true);
+            var cookies = new CookieContainer();
+            using var browser = host.CreateClient(cookies);
+            var issued = await IssueTokensAsync(browser, cancellationToken);
+            var value = GetCookie(cookies, browser.BaseAddress!, Constants.SessionCookie.Name);
+            var tampered = string.Concat(
+                value.AsSpan(0, value.Length - 1),
+                value[^1] == 'A' ? "B" : "A");
+            SetCookie(cookies, browser, Constants.SessionCookie.Name, tampered);
+            RemoveCookie(cookies, browser, Constants.Antiforgery.SessionCookieName);
+
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/identity/logout");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", issued.AccessToken);
+            using var response = await browser.SendAsync(request, cancellationToken);
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            Assert.True(HasDeletedDedicatedCookie(response));
+            Assert.Null(GetCookieOrNull(cookies, browser.BaseAddress!, Constants.SessionCookie.Name));
+
+            using var me = await browser.GetAsync(MePath, cancellationToken);
+            Assert.Equal(HttpStatusCode.Unauthorized, me.StatusCode);
+            using var recycled = await RenewAsync(browser, issued.RefreshToken!, cancellationToken);
+            Assert.Equal(HttpStatusCode.BadRequest, recycled.StatusCode);
+        }
+
+        private static async Task<Dictionary<string, string>> StartLogoutFieldsAsync(
+            HttpClient browser,
+            CancellationToken cancellationToken)
+        {
+            using var initial = await browser.GetAsync("/connect/logout", cancellationToken);
+            Assert.Equal(HttpStatusCode.Found, initial.StatusCode);
+            using var confirmation = await browser.GetAsync(initial.Headers.Location, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+            return ExtractFields(await confirmation.Content.ReadAsStringAsync(cancellationToken));
+        }
+
+        private static Task<HttpResponseMessage> RenewAsync(
+            HttpClient client,
+            string refreshToken,
+            CancellationToken cancellationToken) =>
+            client.PostAsync(
+                "/connect/token",
+                new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["grant_type"] = "refresh_token",
+                    ["client_id"] = MockClients.ClientId,
+                    ["refresh_token"] = refreshToken,
+                }),
+                cancellationToken);
+
         private static async Task<IssuedTokens> IssueTokensAsync(
             HttpClient client,
             CancellationToken cancellationToken,

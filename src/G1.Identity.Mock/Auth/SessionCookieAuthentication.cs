@@ -109,13 +109,17 @@ namespace G1.Identity.Mock.Auth
                 .ConfigureAwait(false);
             if (!authentication.Succeeded || authentication.Principal is null)
             {
-                // Un fallo de validación ya ha rechazado y borrado la cookie en OnValidatePrincipal.
+                // La cookie no se pudo descifrar, había caducado o su sesión ya fue
+                // rechazada. Borrarla es idempotente y no reutiliza ninguna sesión revocada.
+                await SignOutAsync(context).ConfigureAwait(false);
                 return;
             }
 
             var userId = authentication.Principal.FindFirst(Constants.Claims.Subject)?.Value;
             var sessionId = authentication.Principal.FindFirst(Constants.Claims.SessionId)?.Value;
             var sessions = context.RequestServices.GetService<ISessionService>();
+            // La autenticación del esquema puede venir cacheada de esta misma petición;
+            // se consulta de nuevo el almacén para no conservar una sesión ya revocada.
             if (sessions is null
                 || string.IsNullOrWhiteSpace(userId)
                 || string.IsNullOrWhiteSpace(sessionId)

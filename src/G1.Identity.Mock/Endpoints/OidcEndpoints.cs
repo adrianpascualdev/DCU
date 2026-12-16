@@ -421,12 +421,6 @@ namespace G1.Identity.Mock.Endpoints
                 return TypedResults.BadRequest();
             }
 
-            var dedicatedSessionId = (await context.AuthenticateAsync(Constants.SessionCookie.Scheme)
-                    .ConfigureAwait(false))
-                .Principal?
-                .FindFirst(Constants.Claims.SessionId)?
-                .Value;
-
             var revoked = string.IsNullOrWhiteSpace(pending.BrowserId)
                 ? sessions.Revoke(pending.UserId, pending.SessionId, Constants.Sessions.LogoutReason)
                 : sessions.RevokeForBrowser(
@@ -441,11 +435,9 @@ namespace G1.Identity.Mock.Endpoints
 
             var closeBrowser = !string.IsNullOrWhiteSpace(pending.BrowserId)
                 && sessions.ListActiveForBrowser(pending.UserId, pending.BrowserId).Count == 0;
-            if (closeBrowser
-                || string.Equals(dedicatedSessionId, pending.SessionId, StringComparison.Ordinal))
-            {
-                await SessionCookieAuthentication.SignOutAsync(context).ConfigureAwait(false);
-            }
+            // La cookie dedicada solo se limpia si su propia sesión ya no está activa.
+            // Cerrar la sesión SSO de A no debe borrar una cookie dedicada activa de B.
+            await SessionCookieAuthentication.SignOutIfInactiveAsync(context).ConfigureAwait(false);
 
             if (string.IsNullOrWhiteSpace(request.PostLogoutRedirectUri))
             {
