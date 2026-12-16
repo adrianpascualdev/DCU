@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -7,8 +8,12 @@ using G1.Identity.Mock;
 using G1.Identity.Mock.Abstractions;
 using G1.Identity.Mock.Fixtures;
 using G1.Identity.Mock.Models;
+using G1.Identity.Mock.Services;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using SessionSettings = G1.Identity.Mock.Settings.SessionOptions;
 
 namespace G1.Identity.ContractTests
 {
@@ -18,7 +23,6 @@ namespace G1.Identity.ContractTests
     public sealed class DedicatedSessionCookieTests
     {
         private const string MePath = "/api/v1/identity/me";
-        private const string IdentityScope = "openid%20identity.api";
 
         [Fact]
         public async Task ValidDedicatedSessionCookieReturnsCurrentIdentity()
@@ -121,14 +125,359 @@ namespace G1.Identity.ContractTests
                 cancellationToken,
                 timeProvider: time,
                 mapCurrentIdentity: true);
-            var issued = await IssueTokensAsync(host.Client, cancellationToken);
-            Assert.Equal(HttpStatusCode.OK, (await host.Client.GetAsync(MePath, cancellationToken)).StatusCode);
+            var cookies = new CookieContainer();
+            using var browser = host.CreateClient(cookies);
+            var issued = await IssueTokensAsync(browser, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, (await browser.GetAsync(MePath, cancellationToken)).StatusCode);
 
             time.Advance(TimeSpan.FromMinutes(31));
 
-            using var response = await host.Client.GetAsync(MePath, cancellationToken);
+            using var response = await browser.GetAsync(MePath, cancellationToken);
             Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            Assert.True(HasDeletedDedicatedCookie(response));
+            Assert.Null(GetCookieOrNull(cookies, browser.BaseAddress!, Constants.SessionCookie.Name));
             Assert.False(string.IsNullOrWhiteSpace(issued.SessionId));
+        }
+
+        [Fact]
+        public async Task DedicatedCookieIsNotReissuedOnMeOrRefresh()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken, mapCurrentIdentity: true);
+            var cookies = new CookieContainer();
+            using var browser = host.CreateClient(cookies);
+            var issued = await IssueTokensAsync(browser, cancellationToken);
+            Assert.False(string.IsNullOrWhiteSpace(issued.RefreshToken));
+
+            var before = GetCookieObject(cookies, browser.BaseAddress!, Constants.SessionCookie.Name);
+            Assert.True(before.Secure);
+            Assert.True(before.HttpOnly);
+
+            for (var index = 0; index < 2; index++)
+            {
+                using var me = await browser.GetAsync(MePath, cancellationToken);
+                Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+                AssertNoDedicatedSetCookie(me);
+            }
+
+            using var refresh = await browser.PostAsync(
+                "/connect/token",
+                new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["grant_type"] = "refresh_token",
+                    ["client_id"] = MockClients.ClientId,
+                    ["refresh_token"] = issued.RefreshToken!,
+                }),
+                cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
+            AssertNoDedicatedSetCookie(refresh);
+
+            var after = GetCookieObject(cookies, browser.BaseAddress!, Constants.SessionCookie.Name);
+            Assert.Equal(before.Value, after.Value);
+            Assert.Equal(before.Expires, after.Expires);
+        }
+
+        [Fact]
+        public async Task DedicatedCookieIsSessionScopedAndRespectsIdleAndAbsoluteBounds()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(
+                cancellationToken,
+                timeProvider: time,
+                mapCurrentIdentity: true);
+            var cookies = new CookieContainer();
+            using var browser = host.CreateClient(cookies);
+            var issued = await IssueTokensAsync(browser, cancellationToken);
+
+            var session = host.Services.GetRequiredService<ISessionService>()
+                .ListActive("usr_admin_club")
+                .Single(candidate => candidate.SessionId == issued.SessionId);
+            var cookie = GetCookieObject(cookies, browser.BaseAddress!, Constants.SessionCookie.Name);
+            Assert.Equal(DateTime.MinValue, cookie.Expires);
+            Assert.True(session.ExpiresAt > session.CreatedAt);
+            Assert.True(session.AbsoluteExpiresAt > session.ExpiresAt);
+            Assert.InRange((session.ExpiresAt - session.CreatedAt).TotalMinutes, 29.0, 31.0);
+            Assert.InRange((session.AbsoluteExpiresAt - session.CreatedAt).TotalHours, 11.9, 12.1);
+        }
+
+        [Fact]
+        public async Task AbsoluteExpiryRejectsContinuousActivityWithoutRenewingTheCookie()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(
+                cancellationToken,
+                timeProvider: time,
+                mapCurrentIdentity: true);
+            var cookies = new CookieContainer();
+            using var browser = host.CreateClient(cookies);
+            var issued = await IssueTokensAsync(browser, cancellationToken);
+            var sessions = host.Services.GetRequiredService<ISessionService>();
+            var before = GetCookieObject(cookies, browser.BaseAddress!, Constants.SessionCookie.Name);
+
+            for (var index = 0; index < 35; index++)
+            {
+                time.Advance(TimeSpan.FromMinutes(20));
+                Assert.True(sessions.Touch(issued.SessionId));
+            }
+
+            using (var active = await browser.GetAsync(MePath, cancellationToken))
+            {
+                Assert.Equal(HttpStatusCode.OK, active.StatusCode);
+                AssertNoDedicatedSetCookie(active);
+            }
+
+            Assert.Equal(before.Expires, GetCookieObject(cookies, browser.BaseAddress!, Constants.SessionCookie.Name).Expires);
+
+            time.Advance(TimeSpan.FromMinutes(20));
+            using var expired = await browser.GetAsync(MePath, cancellationToken);
+            Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
+            AssertNoDedicatedSetCookie(expired);
+        }
+
+        [Fact]
+        public async Task RevokingOneSessionKeepsDedicatedCookieForAnotherActiveSession()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken, mapCurrentIdentity: true);
+            var cookies = new CookieContainer();
+            using var browser = host.CreateClient(cookies);
+            var first = await IssueTokensAsync(browser, cancellationToken);
+            var second = await IssueTokensAsync(browser, cancellationToken);
+            Assert.NotEqual(first.SessionId, second.SessionId);
+            using (var me = await browser.GetAsync(MePath, cancellationToken))
+            {
+                using var body = JsonDocument.Parse(await me.Content.ReadAsStringAsync(cancellationToken));
+                Assert.Equal(second.SessionId, body.RootElement.GetProperty("sessionId").GetString());
+            }
+
+            RemoveCookie(cookies, browser, Constants.Antiforgery.SessionCookieName);
+            using (var request = new HttpRequestMessage(
+                HttpMethod.Delete,
+                $"/api/v1/identity/sessions/{Uri.EscapeDataString(first.SessionId)}"))
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", first.AccessToken);
+                using var revoked = await browser.SendAsync(request, cancellationToken);
+                Assert.Equal(HttpStatusCode.NoContent, revoked.StatusCode);
+                AssertNoDedicatedSetCookie(revoked);
+            }
+
+            Assert.NotNull(GetCookieOrNull(cookies, browser.BaseAddress!, Constants.SessionCookie.Name));
+            using (var me = await browser.GetAsync(MePath, cancellationToken))
+            {
+                Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+                using var body = JsonDocument.Parse(await me.Content.ReadAsStringAsync(cancellationToken));
+                Assert.Equal(second.SessionId, body.RootElement.GetProperty("sessionId").GetString());
+            }
+
+            using (var request = new HttpRequestMessage(
+                HttpMethod.Delete,
+                $"/api/v1/identity/sessions/{Uri.EscapeDataString(second.SessionId)}"))
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", second.AccessToken);
+                using var revoked = await browser.SendAsync(request, cancellationToken);
+                Assert.Equal(HttpStatusCode.NoContent, revoked.StatusCode);
+                Assert.True(HasDeletedDedicatedCookie(revoked));
+            }
+
+            Assert.Null(GetCookieOrNull(cookies, browser.BaseAddress!, Constants.SessionCookie.Name));
+            using var after = await browser.GetAsync(MePath, cancellationToken);
+            Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
+        }
+
+        [Fact]
+        public async Task RevokeAllKeepsDedicatedCookieWhileItsSessionIsTheCurrentOne()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken, mapCurrentIdentity: true);
+            var cookies = new CookieContainer();
+            using var browser = host.CreateClient(cookies);
+            var first = await IssueTokensAsync(browser, cancellationToken);
+            var second = await IssueTokensAsync(browser, cancellationToken);
+            Assert.NotEqual(first.SessionId, second.SessionId);
+            RemoveCookie(cookies, browser, Constants.Antiforgery.SessionCookieName);
+
+            using (var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/identity/sessions/revoke-all")
+            {
+                Content = JsonContent.Create(new { keepCurrentSession = true }),
+            })
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", second.AccessToken);
+                using var revoked = await browser.SendAsync(request, cancellationToken);
+                Assert.Equal(HttpStatusCode.NoContent, revoked.StatusCode);
+                AssertNoDedicatedSetCookie(revoked);
+            }
+
+            Assert.NotNull(GetCookieOrNull(cookies, browser.BaseAddress!, Constants.SessionCookie.Name));
+            using (var me = await browser.GetAsync(MePath, cancellationToken))
+            {
+                Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+                using var body = JsonDocument.Parse(await me.Content.ReadAsStringAsync(cancellationToken));
+                Assert.Equal(second.SessionId, body.RootElement.GetProperty("sessionId").GetString());
+            }
+
+            using (var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/identity/sessions/revoke-all")
+            {
+                Content = JsonContent.Create(new { keepCurrentSession = false }),
+            })
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", second.AccessToken);
+                using var revoked = await browser.SendAsync(request, cancellationToken);
+                Assert.Equal(HttpStatusCode.NoContent, revoked.StatusCode);
+                Assert.True(HasDeletedDedicatedCookie(revoked));
+            }
+
+            Assert.Null(GetCookieOrNull(cookies, browser.BaseAddress!, Constants.SessionCookie.Name));
+            using var after = await browser.GetAsync(MePath, cancellationToken);
+            Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
+        }
+
+        [Fact]
+        public async Task RevokeAllKeepingCurrentClearsDedicatedCookieForTheRevokedOtherSession()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken, mapCurrentIdentity: true);
+            var cookies = new CookieContainer();
+            using var browser = host.CreateClient(cookies);
+            var first = await IssueTokensAsync(browser, cancellationToken);
+            var second = await IssueTokensAsync(browser, cancellationToken);
+            Assert.NotEqual(first.SessionId, second.SessionId);
+            RemoveCookie(cookies, browser, Constants.Antiforgery.SessionCookieName);
+
+            using (var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/identity/sessions/revoke-all")
+            {
+                Content = JsonContent.Create(new { keepCurrentSession = true }),
+            })
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", first.AccessToken);
+                using var revoked = await browser.SendAsync(request, cancellationToken);
+                Assert.Equal(HttpStatusCode.NoContent, revoked.StatusCode);
+                Assert.True(HasDeletedDedicatedCookie(revoked));
+            }
+
+            Assert.Null(GetCookieOrNull(cookies, browser.BaseAddress!, Constants.SessionCookie.Name));
+            using var after = await browser.GetAsync(MePath, cancellationToken);
+            Assert.Equal(HttpStatusCode.Unauthorized, after.StatusCode);
+        }
+
+        [Fact]
+        public async Task RevokeAllDoesNotClearAnotherUsersActiveDedicatedCookie()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken, mapCurrentIdentity: true);
+            var browserCookies = new CookieContainer();
+            using var browser = host.CreateClient(browserCookies);
+            var browserSession = await IssueTokensAsync(browser, cancellationToken, "coach.ana");
+            using var otherBrowser = host.CreateClient();
+            var otherSession = await IssueTokensAsync(otherBrowser, cancellationToken, "admin.club");
+            RemoveCookie(browserCookies, browser, Constants.Antiforgery.SessionCookieName);
+
+            using (var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/identity/sessions/revoke-all")
+            {
+                Content = JsonContent.Create(new { keepCurrentSession = false }),
+            })
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", otherSession.AccessToken);
+                using var revoked = await browser.SendAsync(request, cancellationToken);
+                Assert.Equal(HttpStatusCode.NoContent, revoked.StatusCode);
+                AssertNoDedicatedSetCookie(revoked);
+            }
+
+            Assert.NotNull(GetCookieOrNull(browserCookies, browser.BaseAddress!, Constants.SessionCookie.Name));
+            using var me = await browser.GetAsync(MePath, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+            using var body = JsonDocument.Parse(await me.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal("usr_coach_ana", body.RootElement.GetProperty("userId").GetString());
+            Assert.Equal(browserSession.SessionId, body.RootElement.GetProperty("sessionId").GetString());
+        }
+
+        [Fact]
+        public async Task SameUserSessionsAreIsolatedAcrossBrowsers()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken, mapCurrentIdentity: true);
+            var firstCookies = new CookieContainer();
+            using var firstBrowser = host.CreateClient(firstCookies);
+            var first = await IssueTokensAsync(firstBrowser, cancellationToken);
+            var secondCookies = new CookieContainer();
+            using var secondBrowser = host.CreateClient(secondCookies);
+            var second = await IssueTokensAsync(secondBrowser, cancellationToken);
+            Assert.NotEqual(first.SessionId, second.SessionId);
+
+            var snapshots = host.Services.GetRequiredService<ISessionService>().ListActive("usr_admin_club");
+            var firstSnapshot = snapshots.Single(candidate => candidate.SessionId == first.SessionId);
+            var secondSnapshot = snapshots.Single(candidate => candidate.SessionId == second.SessionId);
+            Assert.NotNull(firstSnapshot.BrowserId);
+            Assert.NotNull(secondSnapshot.BrowserId);
+            Assert.NotEqual(firstSnapshot.BrowserId, secondSnapshot.BrowserId);
+
+            using var firstResponse = await firstBrowser.GetAsync(MePath, cancellationToken);
+            using var firstBody = JsonDocument.Parse(await firstResponse.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal(first.SessionId, firstBody.RootElement.GetProperty("sessionId").GetString());
+            using var secondResponse = await secondBrowser.GetAsync(MePath, cancellationToken);
+            using var secondBody = JsonDocument.Parse(await secondResponse.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal(second.SessionId, secondBody.RootElement.GetProperty("sessionId").GetString());
+        }
+
+        [Fact]
+        public async Task DedicatedCookieUsesSidNotBrowserIdOrLatestSession()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken, mapCurrentIdentity: true);
+            var cookies = new CookieContainer();
+            using var browser = host.CreateClient(cookies);
+            var first = await IssueTokensAsync(browser, cancellationToken);
+            var firstCookieValue = GetCookie(cookies, browser.BaseAddress!, Constants.SessionCookie.Name);
+            var second = await IssueTokensAsync(browser, cancellationToken);
+            var secondCookieValue = GetCookie(cookies, browser.BaseAddress!, Constants.SessionCookie.Name);
+            Assert.NotEqual(first.SessionId, second.SessionId);
+            Assert.NotEqual(firstCookieValue, secondCookieValue);
+
+            var snapshots = host.Services.GetRequiredService<ISessionService>().ListActive("usr_admin_club");
+            var firstSnapshot = snapshots.Single(candidate => candidate.SessionId == first.SessionId);
+            var secondSnapshot = snapshots.Single(candidate => candidate.SessionId == second.SessionId);
+            Assert.Equal(firstSnapshot.BrowserId, secondSnapshot.BrowserId);
+            Assert.NotNull(firstSnapshot.BrowserId);
+
+            SetCookie(cookies, browser, Constants.SessionCookie.Name, firstCookieValue);
+            using (var firstResponse = await browser.GetAsync(MePath, cancellationToken))
+            {
+                Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+                using var body = JsonDocument.Parse(await firstResponse.Content.ReadAsStringAsync(cancellationToken));
+                Assert.Equal(first.SessionId, body.RootElement.GetProperty("sessionId").GetString());
+            }
+
+            SetCookie(cookies, browser, Constants.SessionCookie.Name, secondCookieValue);
+            using (var secondResponse = await browser.GetAsync(MePath, cancellationToken))
+            {
+                Assert.Equal(HttpStatusCode.OK, secondResponse.StatusCode);
+                using var body = JsonDocument.Parse(await secondResponse.Content.ReadAsStringAsync(cancellationToken));
+                Assert.Equal(second.SessionId, body.RootElement.GetProperty("sessionId").GetString());
+            }
+        }
+
+        [Fact]
+        public async Task DedicatedCookieValidationDoesNotSearchByBrowserId()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(
+                cancellationToken,
+                mapCurrentIdentity: true,
+                configureServices: services =>
+                {
+                    services.RemoveAll<ISessionService>();
+                    services.AddSingleton<ISessionService>(provider => new BrowserLookupForbiddenSessionService(
+                        new SessionService(
+                            provider.GetRequiredService<IOptions<SessionSettings>>(),
+                            provider.GetRequiredService<TimeProvider>())));
+                });
+            var issued = await IssueTokensAsync(host.Client, cancellationToken);
+
+            using var response = await host.Client.GetAsync(MePath, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal(issued.SessionId, body.RootElement.GetProperty("sessionId").GetString());
         }
 
         [Fact]
@@ -274,8 +623,11 @@ namespace G1.Identity.ContractTests
         {
             const string verifier = "verificador-pkce-cookie-sesion-dedicada-123456789";
             var challenge = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+            var scope = string.Equals(clientId, MockClients.ClientId, StringComparison.Ordinal)
+                ? "openid%20identity.api%20offline_access"
+                : "openid%20identity.api";
             using var authorize = await client.GetAsync(
-                $"/connect/authorize?client_id={Uri.EscapeDataString(clientId)}&redirect_uri={Uri.EscapeDataString(redirectUri)}&response_type=code&scope={IdentityScope}&nonce=cookie-session-nonce&code_challenge={challenge}&code_challenge_method=S256",
+                $"/connect/authorize?client_id={Uri.EscapeDataString(clientId)}&redirect_uri={Uri.EscapeDataString(redirectUri)}&response_type=code&scope={scope}&nonce=cookie-session-nonce&code_challenge={challenge}&code_challenge_method=S256",
                 cancellationToken);
             var target = Resolve(client, authorize.Headers.Location);
             if (string.Equals(target.AbsolutePath, "/connect/authorize", StringComparison.Ordinal))
@@ -305,20 +657,19 @@ namespace G1.Identity.ContractTests
                 target = Resolve(client, selection.Headers.Location);
             }
 
-            if (!string.Equals(target.AbsolutePath, "/connect/authorize", StringComparison.Ordinal))
+            if (string.Equals(target.AbsolutePath, "/connect/authorize", StringComparison.Ordinal))
             {
-                throw new InvalidOperationException("La autorización no volvió al endpoint esperado.");
+                using var completedAuthorization = await client.GetAsync(target, cancellationToken);
+                Assert.Equal(HttpStatusCode.Redirect, completedAuthorization.StatusCode);
+                target = Resolve(client, completedAuthorization.Headers.Location);
             }
 
-            using var completedAuthorization = await client.GetAsync(target, cancellationToken);
-            Assert.Equal(HttpStatusCode.Redirect, completedAuthorization.StatusCode);
-            var callback = Resolve(client, completedAuthorization.Headers.Location);
-            if (!string.Equals(callback.GetLeftPart(UriPartial.Path), redirectUri, StringComparison.Ordinal))
+            if (!string.Equals(target.GetLeftPart(UriPartial.Path), redirectUri, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException("La autorización no devolvió el callback registrado.");
             }
 
-            var code = QueryHelpers.ParseQuery(callback.Query)["code"].ToString();
+            var code = QueryHelpers.ParseQuery(target.Query)["code"].ToString();
             using var tokenResponse = await client.PostAsync(
                 "/connect/token",
                 new FormUrlEncodedContent(new Dictionary<string, string>
@@ -338,7 +689,10 @@ namespace G1.Identity.ContractTests
                 tokens.RootElement.GetProperty("access_token").GetString()
                     ?? throw new InvalidOperationException("La respuesta no incluyó access_token."),
                 idToken,
-                ReadSessionId(idToken));
+                ReadSessionId(idToken),
+                tokens.RootElement.TryGetProperty("refresh_token", out var refreshToken)
+                    ? refreshToken.GetString()
+                    : null);
         }
 
         private static Uri Resolve(HttpClient client, Uri? location)
@@ -364,11 +718,43 @@ namespace G1.Identity.ContractTests
             GetCookieOrNull(cookies, baseAddress, name)
             ?? throw new InvalidOperationException($"No se encontró la cookie {name}.");
 
+        private static Cookie GetCookieObject(CookieContainer cookies, Uri baseAddress, string name) =>
+            cookies.GetCookies(baseAddress)
+                .Cast<Cookie>()
+                .FirstOrDefault(cookie => string.Equals(cookie.Name, name, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException($"No se encontró la cookie {name}.");
+
         private static string? GetCookieOrNull(CookieContainer cookies, Uri baseAddress, string name) =>
             cookies.GetCookies(baseAddress)
                 .Cast<Cookie>()
                 .FirstOrDefault(cookie => string.Equals(cookie.Name, name, StringComparison.Ordinal))
                 ?.Value;
+
+        private static void RemoveCookie(CookieContainer cookies, HttpClient client, string name) =>
+            cookies.SetCookies(
+                client.BaseAddress!,
+                $"{name}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT");
+
+        private static void SetCookie(CookieContainer cookies, HttpClient client, string name, string value) =>
+            cookies.SetCookies(
+                client.BaseAddress!,
+                $"{name}={value}; path=/; secure; httponly");
+
+        private static void AssertNoDedicatedSetCookie(HttpResponseMessage response)
+        {
+            if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
+            {
+                Assert.DoesNotContain(
+                    cookies,
+                    cookie => cookie.StartsWith(Constants.SessionCookie.Name + "=", StringComparison.Ordinal));
+            }
+        }
+
+        private static bool HasDeletedDedicatedCookie(HttpResponseMessage response) =>
+            response.Headers.TryGetValues("Set-Cookie", out var cookies)
+            && cookies.Any(cookie =>
+                cookie.StartsWith(Constants.SessionCookie.Name + "=", StringComparison.Ordinal)
+                && cookie.Contains("expires=Thu, 01 Jan 1970", StringComparison.OrdinalIgnoreCase));
 
         private static string ExtractAttribute(string html, string attribute)
         {
@@ -412,7 +798,52 @@ namespace G1.Identity.ContractTests
         private sealed record IssuedTokens(
             string AccessToken,
             string IdToken,
-            string SessionId);
+            string SessionId,
+            string? RefreshToken);
+
+        private sealed class BrowserLookupForbiddenSessionService : ISessionService
+        {
+            private readonly ISessionService _inner;
+
+            internal BrowserLookupForbiddenSessionService(ISessionService inner) => _inner = inner;
+
+            public SessionSnapshot Create(
+                string sessionId,
+                string userId,
+                string clientId,
+                IReadOnlyList<string> authenticationMethods,
+                string deviceLabel,
+                string? browserId = null) =>
+                _inner.Create(sessionId, userId, clientId, authenticationMethods, deviceLabel, browserId);
+
+            public IReadOnlyList<SessionSnapshot> ListActive(string userId) => _inner.ListActive(userId);
+
+            public IReadOnlyList<SessionSnapshot> ListActiveForBrowser(string userId, string browserId) =>
+                throw new InvalidOperationException("La validación de la cookie dedicada no debe resolver sesiones por browser_id.");
+
+            public bool IsSessionOwnedByBrowser(string userId, string browserId, string sessionId) =>
+                throw new InvalidOperationException("La validación de la cookie dedicada no debe resolver sesiones por browser_id.");
+
+            public SessionMutationResult RevokeForBrowser(string userId, string browserId, string sessionId, string reason) =>
+                throw new InvalidOperationException("La validación de la cookie dedicada no debe resolver sesiones por browser_id.");
+
+            public bool Touch(string sessionId) => _inner.Touch(sessionId);
+
+            public SessionMutationResult Revoke(string userId, string sessionId, string reason) =>
+                _inner.Revoke(userId, sessionId, reason);
+
+            public int RevokeAll(string userId, string currentSessionId, bool keepCurrentSession, string reason) =>
+                _inner.RevokeAll(userId, currentSessionId, keepCurrentSession, reason);
+
+            public bool LinkRefreshToken(string sessionId, string tokenId) =>
+                _inner.LinkRefreshToken(sessionId, tokenId);
+
+            public bool RotateRefreshToken(string sessionId, string previousTokenId, string nextTokenId) =>
+                _inner.RotateRefreshToken(sessionId, previousTokenId, nextTokenId);
+
+            public bool IsRefreshTokenActive(string sessionId, string tokenId) =>
+                _inner.IsRefreshTokenActive(sessionId, tokenId);
+        }
 
         private sealed class MutableTimeProvider : TimeProvider
         {

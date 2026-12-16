@@ -32,8 +32,11 @@ namespace G1.Identity.Mock.Auth
                 options.Cookie.SameSite = SameSiteMode.Lax;
                 options.Cookie.Path = "/";
                 options.Cookie.IsEssential = true;
+                // La sesión del servidor es la autoridad de expiración. La cookie no se
+                // renueva en cada petición ni desliza su vigencia: se emite con la
+                // expiración absoluta de la sesión y se valida contra el almacén real.
                 options.ExpireTimeSpan = TimeSpan.FromHours(12);
-                options.SlidingExpiration = true;
+                options.SlidingExpiration = false;
                 options.Events = new CookieAuthenticationEvents
                 {
                     OnValidatePrincipal = ValidatePrincipalAsync,
@@ -81,15 +84,19 @@ namespace G1.Identity.Mock.Auth
         }
 
         /// <summary>
-        /// Elimina la cookie dedicada cuando apunta a la sesión indicada.
+        /// Elimina la cookie dedicada solo cuando su sesión ya no está activa. Si la
+        /// cookie apunta a otra sesión concurrente que sigue viva, se conserva.
         /// </summary>
         /// <param name="context">Contexto HTTP.</param>
-        /// <param name="sessionId">Sesión que se acaba de revocar.</param>
-        /// <returns>Una tarea que completa el cierre.</returns>
-        internal static async Task SignOutIfSessionAsync(HttpContext context, string sessionId)
+        /// <returns>Una tarea que completa la comprobación y, si procede, el cierre.</returns>
+        internal static async Task SignOutIfInactiveAsync(HttpContext context)
         {
             ArgumentNullException.ThrowIfNull(context);
-            ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+
+            if (!context.Request.Cookies.ContainsKey(Constants.SessionCookie.Name))
+            {
+                return;
+            }
 
             var schemes = context.RequestServices.GetService<IAuthenticationSchemeProvider>();
             if (schemes is null
@@ -100,11 +107,20 @@ namespace G1.Identity.Mock.Auth
 
             var authentication = await context.AuthenticateAsync(Constants.SessionCookie.Scheme)
                 .ConfigureAwait(false);
-            if (authentication.Succeeded
-                && string.Equals(
-                    authentication.Principal?.FindFirst(Constants.Claims.SessionId)?.Value,
-                    sessionId,
-                    StringComparison.Ordinal))
+            if (!authentication.Succeeded || authentication.Principal is null)
+            {
+                // Un fallo de validación ya ha rechazado y borrado la cookie en OnValidatePrincipal.
+                return;
+            }
+
+            var userId = authentication.Principal.FindFirst(Constants.Claims.Subject)?.Value;
+            var sessionId = authentication.Principal.FindFirst(Constants.Claims.SessionId)?.Value;
+            var sessions = context.RequestServices.GetService<ISessionService>();
+            if (sessions is null
+                || string.IsNullOrWhiteSpace(userId)
+                || string.IsNullOrWhiteSpace(sessionId)
+                || !sessions.ListActive(userId).Any(session =>
+                    string.Equals(session.SessionId, sessionId, StringComparison.Ordinal)))
             {
                 await SignOutAsync(context).ConfigureAwait(false);
             }
@@ -154,8 +170,6 @@ namespace G1.Identity.Mock.Auth
                 await RejectAsync(context).ConfigureAwait(false);
                 return;
             }
-
-            context.ShouldRenew = true;
         }
 
         private static bool IsBoundToBrowser(SessionSnapshot session, ClaimsPrincipal principal)
