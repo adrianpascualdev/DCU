@@ -1,49 +1,51 @@
-# Conformidades del candidato final — registro
+# Conformidades y decisiones — G1 Identity 2.0.0
 
-- **Fecha**: 2026-12-14
-- **Candidato base publicado (checkpoint)**: `dev1/integracion-g1-2.0.0-final-evidence@693551d`
-- **Código heredado validado**: `4ed511b7cb9a2986274445b36312a0269fcaa976`
-- **Commit de implementación**: `1bbfa75fa487b36f6d6115e08aff218fda71d4bb`
-- **Rama de trabajo**: `dev1/integracion-g1-2.0.0-final-evidence`
-- **Estado global**: **candidato técnico en revisión; T083 abierta hasta la regresión definitiva. D-022 sin aceptación formal.**
+- **Fecha**: 2026-12-16
+- **Candidato de referencia**: `0c65e54` (`dev1/integracion-g1-2.0.0-final-evidence`)
+- **Rama local de integración**: `dev1/integracion-g1-2.0.0-definitiva`
+- **Commit de código validado**: `945eff7780e0bb3dfc1611344375530d96ddcebf`
+- **Validación**: [`validacion-integracion-definitiva.md`](./validacion-integracion-definitiva.md)
+- **Base común verificada**: `42cf501` (`origin/001-g1-identidad-contrato-mock`)
+- **Estado global**: integración local validada; **T083 abierta hasta el cierre formal de la regresión definitiva**, T090 sin declarar aceptación de D-022, T093 abierta. Sin publicar ni fusionar PRs.
 
-## Decisiones expresas de DEV2 (2026-12-14)
+## Conformidades expresamente comunicadas
 
-DEV2 revisó el candidato remoto `693551d` y comunicó:
-
-1. **Conformidad expresa** con el fix de logout y antiforgery `4ed511b`.
-2. **Conformidad** con el fixture de refresh `66a3c35`. Se conserva la versión integrada; no se duplica el parche de DEV2.
-3. **Conformidad** con el diseño C para `/me`: cookie de sesión dedicada de G1, vinculada explícitamente a un `sid` e independiente de la cookie SSO.
-4. **T083 sigue abierta** hasta la regresión definitiva.
-
-Estas conformidades no incluyen D-022/T090 ni el cierre de T083/T088/T089/T093.
-
-## Registro
-
-| Elemento | Responsable | Conformidad | Evidencia / solicitud |
+| Área | Responsable | Comunicación | Fecha |
 | --- | --- | --- | --- |
-| Candidato `3ba9b13` / código `4ed511b` | DEV1 | **CONFORME** (2026-12-13) | Build Release 0/0; ContractTests; Compatibility 8/8; E2E Chromium/Firefox |
-| `AddIdentityHostAuthentication()` en `TokenValidationTests`/`SelectorHostFixture` (`66a3c35`) | DEV2 | **CONFORME** (2026-12-14) | 19/19 refresh; 6/6 G1.Smart; 22/6/0 E2E. Se conserva la versión integrada. |
-| `RestoreLogoutConfirmationRequestHandler.cs` (antiforgery, `4ed511b`) | DEV2 | **CONFORME** (2026-12-14) | [`solicitud-revision-dev2-logout.md`](./solicitud-revision-dev2-logout.md); 21/21 logout; 423/422/1 ContractTests |
-| `/me` cookie-only: diseño C | DEV2 | **CONFORME al diseño** (2026-12-14) | Cookie dedicada `__Host-g1.api-session`; [`analisis-me-cookie-sid.md`](./analisis-me-cookie-sid.md) |
-| Implementación del diseño C | DEV1 | **CONFORME técnico** (2026-12-14) | `DedicatedSessionCookieTests` 11/11; matriz T083 A35 |
-| T083 34/34 contractual | DEV2 / DEV4 / DEV5 | **ABIERTA** hasta la regresión definitiva | [`evidencias/t083-34-34.txt`](./evidencias/t083-34-34.txt); [`scripts/validate-t083.sh`](../../scripts/validate-t083.sh) |
-| D-022 / T090 | DEV2 | **PENDIENTE de aceptación formal** | Prueba D-022 1/1; T090 abierta |
-| T088 / T089 | DEV4 | **PENDIENTE de cierre formal** | `AuthorizationTests` + `AuditTests` 32/32; `AuditTests` 2/2 |
-| T093 | DEV1 | **BLOQUEADA** | Depende de T083, T090 y de las conformidades anteriores |
+| Logout y antiforgery (`4ed511b`) | DEV2 | Conforme | 2026-12-14 / ratificado 2026-12-16 |
+| Diseño de cookie dedicada `__Host-g1.api-session` | DEV2 | Conforme | 2026-12-14 / ratificado 2026-12-16 |
+| Fixture de refresh `66a3c35` | DEV2 | Conforme; se conserva la versión integrada sin duplicar | 2026-12-14 |
+| `browser_id` y renovación de sesión | DEV3 | Conforme | 2026-12-16 |
+| Políticas y auditoría | DEV4 | Conforme | 2026-12-16 |
+| Integración técnica de PR30 | DEV5 | Conforme | 2026-12-16 |
+| D-022 / aceptación formal de T090 | DEV2/DEV4 | **No comunicada expresamente**; no se declara | — |
 
-## Decisiones que aún requieren confirmación
+## Revisión individual de tareas DEV4
 
-| Decisión | Responsable | Propuesta DEV1 | Estado |
+| Tarea | Evidencia revisada | Conformidad | Estado |
 | --- | --- | --- | --- |
-| Nombre público de la cookie dedicada `__Host-g1.api-session` y su reflejo documental/OpenAPI | DEV2 / DEV5 | Mantener el nombre interno y documentarlo; no cambiar `cookieAuth` del contrato en este paso | Pendiente de confirmación |
-| Renovación deslizante de la cookie dedicada frente a la expiración por inactividad del servidor | DEV2 / DEV3 | El servidor es la autoridad: cada petición valida la sesión y la cookie se renueva mientras la sesión siga activa | Pendiente de confirmación |
-| Revocación de la cookie dedicada al cerrar una sesión seleccionada en el logout SSO | DEV2 | Limpiar la cookie solo si apunta al `sid` revocado o si se cierra el último navegador | Pendiente de confirmación |
-| Tratamiento de `browser_id` como vínculo adicional de la cookie dedicada | DEV2 / DEV3 | Guardar el vínculo en la sesión y compararlo con el claim firmado; nunca resolver sesiones por `browser_id` | Pendiente de confirmación |
+| T088 | `PermissionPolicies.cs`, `AuthorizationTests` y matriz T083 | DEV4 conforme en políticas | Evidencia verde; no se declara cierre formal de la tarea |
+| T089 | `AuditService.cs`, `AuditTests` y eventos de logout/revocación | DEV4 conforme en auditoría | Evidencia verde; no se declara cierre formal de la tarea |
+| T090 | `AuthorizationTests`, `AuditTests` y prueba D-022 en `RefreshTokenFlowTests` | DEV4 conforme en políticas/auditoría; aceptación formal de D-022 no comunicada | **Abierta** |
+| T083 | Matriz T083 34/34 y regresión definitiva en `validacion-integracion-definitiva.md` | DEV2 mantiene cierre pendiente de regresión definitiva | **Abierta hasta cierre formal** |
+| T093 | Validación OpenAPI, oasdiff, NuGet y CI local; PR definitiva no abierta | No aplica todavía | **Abierta** |
+
+## Decisiones pendientes de coordinación
+
+| Decisión | Responsable | Propuesta / referencia |
+| --- | --- | --- |
+| Nombre de `__Host-g1.api-session` en OpenAPI sin romper `cookieAuth` | DEV2 / DEV5 | [`analisis-openapi-cookie-dedicada.md`](./analisis-openapi-cookie-dedicada.md). No se modifica contrato. |
+| `g2-web`: `identity.api` frente a `deportiva.api` | DEV2 | [`analisis-g2-web-scopes.md`](./analisis-g2-web-scopes.md). No se modifica contrato ni configuración. |
+| Aceptación formal de D-022 | DEV2 / DEV4 | T090 permanece abierta. |
+
+## Decisiones resueltas por conformidad
+
+- **Renovación de la cookie**: conforme DEV3; se elimina `ShouldRenew` en cada petición, `SlidingExpiration = false` y el servidor mantiene la autoridad de inactividad y absoluta.
+- **Limpieza de cookie en logout/revocación**: se limpia solo si la sesión de la cookie ya no está activa; se conservan sesiones concurrentes activas.
+- **`browser_id`**: conforme DEV3; se mantiene como claim firmado de comprobación y nunca como clave de búsqueda de sesiones.
 
 ## Reglas
 
-- Una celda `PENDIENTE` no equivale a conformidad ni a cierre.
-- No se modifica `tasks.md` en este trabajo.
-- No se publica la PR definitiva hasta que DEV2/DEV4/DEV5 completen sus revisiones.
-- La matriz reproducible 34/34 no sustituye la suite del repositorio.
+- No se declara conformidad no comunicada expresamente.
+- No se publica ni se fusiona ningún PR en este trabajo.
+- La matriz reproducible no sustituye la suite del repositorio; los recuentos se reportan por separado.

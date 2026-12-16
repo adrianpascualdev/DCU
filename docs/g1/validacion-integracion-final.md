@@ -1,5 +1,7 @@
 # Candidato integrado final G1 Identity 2.0.0 — validación DEV1
 
+> **Documento del candidato `0c65e54` (2026-12-14).** La integración local definitiva basada en la común `42cf501` y con PR17/PR30 actualizados se valida en [`validacion-integracion-definitiva.md`](./validacion-integracion-definitiva.md). Este documento se conserva como evidencia histórica del candidato previo.
+
 - **Fecha**: 2026-12-14
 - **Rama del candidato (checkpoint publicado)**: `dev1/integracion-g1-2.0.0-final-evidence@693551d`
 - **Rama de trabajo**: `dev1/integracion-g1-2.0.0-final-evidence`

@@ -1,8 +1,8 @@
 # `/me` con cookie — análisis y decisión de DEV2
 
-- **Fecha**: 2026-12-14
+- **Fecha**: 2026-12-14 · actualizado 2026-12-16
 - **Candidato base**: `dev1/integracion-g1-2.0.0-final-evidence@693551d`
-- **Estado**: **diseño C aceptado por DEV2 e implementado**. La cookie SSO no se modifica.
+- **Estado**: **diseño C aceptado por DEV2 e implementado**. Renovación y vínculo `browser_id` conformes por DEV3 (2026-12-16). La cookie SSO no se modifica.
 - **Contrato afectado**: FR-011, `getCurrentIdentity` de `openapi.v2.yaml` y `MIGRATION-v2.md`.
 
 ## 1. Requisito contractual
@@ -50,10 +50,11 @@ DEV2 revisó el candidato remoto `693551d` y aprobó una **cookie de sesión ded
 | Emisión | `src/G1.Identity.Mock/Endpoints/OidcEndpoints.cs` (`AuthorizeAsync`) | Tras `sessions.Create(...)`, se firma la cookie dedicada `__Host-g1.api-session` con `sub`, `sid` y el vínculo `browser_id` de la sesión. |
 | Validación | `src/G1.Identity.Mock/Auth/SessionCookieAuthentication.cs` (`OnValidatePrincipal`) | Se exige `sub` + `sid` con prefijo `ses_`; se busca **por `sid`** en `ISessionService`; se comprueba que la sesión está activa y que el `browser_id` firmado coincide con el de la sesión. |
 | Selección | `src/G1.Identity.Mock/BuilderExtensions.cs` | Con `Authorization` presente se valida Bearer, sin fallback; si no, cookie dedicada; si no, cookie SSO. La cookie SSO sola sigue rechazándose en `/me` por falta de `sid`. |
-| Cierre | `OidcEndpoints` y `SessionEndpoints` | Se elimina la cookie dedicada si apunta al `sid` revocado, al cerrar el último navegador o al revocar todas las sesiones. |
+| Cierre | `OidcEndpoints` y `SessionEndpoints` | Se elimina la cookie dedicada solo cuando su sesión deja de estar activa: logout, revocación individual o revoke-all. Si la cookie apunta a otra sesión concurrente activa, se conserva. |
+| Renovación | `SessionCookieAuthentication` | `ShouldRenew` no se activa y `SlidingExpiration = false`: no se reemite en cada `/me` ni en refresh OAuth. El ticket se emite con la expiración absoluta de la sesión y el servidor controla inactividad y absoluta. |
 | Almacén | `ISessionService` | Se reutiliza el almacén existente; no se crea un segundo almacén de sesiones. |
 
-Atributos de la cookie: `Secure` siempre, `HttpOnly`, `SameSite=Lax`, `Path=/`, prefijo `__Host-`. Sin tokens OAuth en almacenamiento del navegador.
+Atributos de la cookie: `Secure` siempre, `HttpOnly`, `SameSite=Lax`, `Path=/`, prefijo `__Host-`, ámbito de sesión del navegador. Sin tokens OAuth en almacenamiento del navegador.
 
 ### Garantías
 
@@ -72,23 +73,26 @@ Atributos de la cookie: `Secure` siempre, `HttpOnly`, `SameSite=Lax`, `Path=/`, 
 - Cookie SSO sin cookie dedicada → `401`.
 - Sesión revocada o expirada → `401`.
 - Cookie manipulada → `401`.
-- Aislamiento entre usuarios, navegadores y clientes OAuth.
+- Aislamiento entre usuarios, mismos usuarios en navegadores distintos, clientes OAuth y sesiones concurrentes del mismo navegador.
+- La validación no usa `ListActiveForBrowser` ni alguna búsqueda por `browser_id`.
+- Ausencia de reemisión en `/me` y refresh OAuth; límites de inactividad y absoluto.
+- Revocación individual y revoke-all conservan la cookie si su sesión sigue activa y la limpian si fue revocada.
 - Bearer inválido con cookie válida → `401` sin fallback.
 - Logout OIDC y revocación por API invalidan y limpian la cookie.
 
 La matriz T083 incorpora el caso obligatorio **A35** (cookie-only `/me` con `sid`) y pasa a **34/34**.
 
-## 6. Decisiones que necesitan confirmación
+## 6. Estado de las decisiones
 
-| Decisión | Responsable | Propuesta DEV1 |
+| Decisión | Responsable | Estado |
 | --- | --- | --- |
-| Reflejar `__Host-g1.api-session` en la documentación pública/OpenAPI | DEV2 / DEV5 | Documentarlo sin cambiar el esquema `cookieAuth` en este paso; el contrato declara cookie de sesión, no el nombre concreto. |
-| Renovación deslizante de la cookie vs. expiración por inactividad | DEV2 / DEV3 | El servidor es la autoridad; la cookie se renueva solo mientras la sesión siga activa. |
-| Limpieza en logout cuando se revoca otra sesión del mismo navegador | DEV2 | Limpiar solo si el `sid` revocado coincide con la cookie dedicada o si se cierra el último navegador. |
-| Vínculo `browser_id` en la cookie dedicada | DEV2 / DEV3 | Mantenerlo como comprobación adicional firmada, nunca como clave de búsqueda. |
+| Reflejar `__Host-g1.api-session` en la documentación pública/OpenAPI | DEV2 / DEV5 | **Pendiente de coordinación**; propuesta concreta en [`analisis-openapi-cookie-dedicada.md`](./analisis-openapi-cookie-dedicada.md). No se modificó el contrato. |
+| Renovación de la cookie vs. expiración por inactividad | DEV2 / DEV3 | **Conforme DEV3 (2026-12-16)**. Implementado sin reemisión por petición, con expiración absoluta del ticket y control de inactividad/absoluta en servidor. |
+| Limpieza en logout/revocación con sesiones concurrentes | DEV2 | Implementado: limpiar solo cuando la sesión de la cookie ya no está activa. |
+| Vínculo `browser_id` en la cookie dedicada | DEV2 / DEV3 | **Conforme DEV3 (2026-12-16)**. Comprobación firmada adicional; nunca clave de búsqueda. |
 
 ## 7. Impacto
 
 - **T083**: se conservan los 33 casos y se añade A35; la matriz queda **34/34**. T083 sigue abierta hasta la regresión definitiva.
-- **T093**: sigue bloqueada por T083 y por la aceptación formal de D-022.
+- **T093**: sigue abierta; no se cierra mientras queden dependencias y la PR definitiva no se abra.
 - **D-001**: la cookie de sesión sigue siendo un modo del contrato; este análisis no decide BFF/SPA.
