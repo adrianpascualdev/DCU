@@ -10,6 +10,7 @@
 - **DEV4**: `9ae72a64a847299accee24e9fa64cc416f149578`
 - **DEV3**: `5d0d4861e065cbb859949f32318ab93e54c9441e`
 - **Corrección logout OIDC**: `47d32447cddcbb0a797d0fe5e0291e3b4085cddf` (merge `fc53be67`)
+- **Commit de código de la integración final**: `a1fb7719c9c9db933cacc61041ffbc060f166fc9`
 - **SDK**: `10.0.405` · **runtime**: `10.0.16`
 - **Estado**: integración local validada, lista para publicación de la PR definitiva. No fusionada.
 

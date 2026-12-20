@@ -1,18 +1,20 @@
 # T083 — matriz HTTP 34/34 (evidencia reproducible)
 
-- Fecha: 2026-12-17
-- Rama local: `dev1/integracion-g1-2.0.0-definitiva`
+- Fecha: 2026-12-20
+- Rama: `dev1/integracion-g1-2.0.0-definitiva`
 - Base común: `42cf501aca50b5796cf21f0450e0fd9f2fbeb0de`
 - Candidato de referencia: `0c65e5461c5385018dae886cf519985fb7f54e96`
-- Corrección de logout integrada: `47d32447cddcbb0a797d0fe5e0291e3b4085cddf`
-- Commit de código integrado (merge): `fc53be675f070eb4042e41415358edbc83aec87a`
+- Corrección de logout integrada: `47d32447cddcbb0a797d0fe5e0291e3b4085cddf` (merge `fc53be6`)
+- Commit de código validado: `a1fb7719c9c9db933cacc61041ffbc060f166fc9`
 - SDK: `10.0.405` · runtime: `10.0.16`
 - Comando: `G1_T083_G3_SECRET=... G1_T083_G4_SECRET=... bash scripts/validate-t083.sh`
 - Host: `Development`, `https://localhost:7180`, tokens reales
 
 La matriz conserva los 33 casos originales y añade el caso obligatorio A35:
 `/me` solo con la cookie de sesión dedicada `__Host-g1.api-session` debe devolver
-`200` y un `sid`. No sustituye la suite del repositorio.
+`200` y un `sid`. No sustituye la suite del repositorio. El harness reinicia el
+flujo completo ante un 429 y no reutiliza `request_uri` consumidos; el rate
+limit del servidor permanece activo.
 
 Compilando el host en Release...
 Arrancando el host en https://localhost:7180 (Development)...
@@ -53,4 +55,4 @@ D34   GET  /api/v1/identity/me/delegations/usr_player_minor      401   401 OK
 A35   GET  /api/v1/identity/me                                   200   200 OK       
 
 Total: 34; correctos: 34; fallos: 0
-Cookie-only /me: esperado 200 con sid, real 200 (ses_fb666c1b40a942648ac2b9b94a61a70c)
+Cookie-only /me: esperado 200 con sid, real 200 (ses_e27b2a2ef34b46dea6562aee98e7170d)
