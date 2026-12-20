@@ -14,7 +14,7 @@ G1_T083_G3_SECRET=... G1_T083_G4_SECRET=... bash scripts/validate-t083.sh
 La matriz 34/34 es una validación HTTP reproducible con tokens reales. No sustituye la suite del repositorio:
 
 - `AuthorizationTests` + `AuditTests`: **32/32**.
-- `G1.Identity.ContractTests`: **447 total, 446 correctos, 1 omitido (T061, ejecutada aparte 1/1), 0 fallos**.
+- `G1.Identity.ContractTests`: **455 total, 454 correctos, 1 omitido (T061, ejecutada aparte 1/1), 0 fallos**.
 
 El caso A35 exige `/me` con la cookie dedicada `__Host-g1.api-session` y un `sid`
 válido. El diseño y las decisiones pendientes están en

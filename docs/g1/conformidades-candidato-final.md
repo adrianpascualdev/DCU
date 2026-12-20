@@ -5,7 +5,8 @@
 - **Rama local de integración**: `dev1/integracion-g1-2.0.0-definitiva`
 - **Base común verificada**: `42cf501` (`origin/001-g1-identidad-contrato-mock`)
 - **Corrección de logout OIDC integrada**: `47d3244` (merge `fc53be6`)
-- **Estado global**: integración local validada y preparada para publicación. Quedan pendientes la conformidad expresa de DEV2 sobre `47d3244`, el cierre conjunto DEV2/DEV4 de D-022 y los cierres formales de tareas.
+- **Correcciones de revisión**: `9096075ce5f7ae7a7a4957141cb9259c072bbd6f`
+- **Estado global**: correcciones de revisión sobre `661c02d` aplicadas y validadas localmente en `9096075`. DEV2/DEV5 dieron conformidad técnica sobre `661c02d`, sin declarar APPROVE definitivo. Quedan pendientes la nueva revisión de `9096075`, el cierre conjunto DEV2/DEV4 de D-022 y los cierres formales de tareas.
 
 ## Conformidades expresamente comunicadas
 
@@ -20,7 +21,9 @@
 | Scopes de `g2-web` | DEV2 | **Conforme**: exclusivamente `openid profile deportiva.api`, sin `identity.api` mientras D-019 siga pendiente | 2026-12-20 |
 | `cookieAuth` en OpenAPI | DEV2 | **Conforme**: representa `__Host-g1.api-session`; la cookie SSO se documenta por separado (`ssoCookie`) | 2026-12-20 |
 | Semántica de D-022 | DEV2 | **Conforme en semántica**; pendiente de cierre conjunto con DEV4 | 2026-12-20 |
-| Corrección de logout OIDC `47d3244` | DEV2 | **Revisión solicitada tras publicar la rama**; conformidad expresa pendiente | — |
+| Revisión técnica de `661c02d`: corrección logout `47d3244`, cookie dedicada, sesiones concurrentes/refresh/revocación, T083 34/34 y semántica D-022 | DEV2 | **Conformidad técnica**; no es APPROVE definitivo ni cierre formal de tareas | 2026-12-20 |
+| Revisión técnica de `661c02d`: integración `a1fce87`/`f790b19`, evidencias NVDA/E2E y validación frontend/compatibilidad/OAuth | DEV5 | **Conformidad técnica**; no es APPROVE definitivo ni cierre formal de tareas | 2026-12-20 |
+| Correcciones de revisión `9096075`: emisión de `email`/`email_verified` por scope, booleano en userinfo, scopes `g3-web`/`g4-web`, `offline_access` `invalid_scope` y alineación de registro | DEV2 / DEV5 | **Revisión solicitada**; conformidad pendiente | — |
 | D-022 / cierre formal T090 | DEV2 / DEV4 | **Pendiente de cierre conjunto**; no se declara cerrado | — |
 
 ## Decisiones de DEV2 aplicadas en el contrato 2.0.0 y la especificación
@@ -30,6 +33,23 @@
 - `openapi.v1.yaml` se conserva sin cambios como contrato histórico.
 - El cambio de nombre de cookie en `cookieAuth` se documenta como cambio incompatible de `oasdiff` (5 cambios intencionados), sin ocultarlo ni desactivar controles.
 - D-019 sigue abierta.
+
+## Correcciones de revisión aplicadas en `9096075`
+
+- `email` y `email_verified` solo se emiten con el scope `email` concedido en
+  access token, ID token, renovación y `/connect/userinfo`; sin el scope se
+  omiten también en refresh. `/connect/userinfo` devuelve `email_verified` como
+  booleano JSON. No se amplían scopes.
+- `openapi.v2.yaml` retira `email` de `g3-web` y `g4-web`; `g2-web` conserva
+  `openid profile deportiva.api` y D-019 sigue pendiente; `openapi.v1.yaml` no
+  se modifica. `ClientRegistryContractTests` valida contrato, configuración de
+  desarrollo/pruebas y registro OpenIddict de los cinco clientes intergrupales.
+- `offline_access` se rechaza con `invalid_scope` en los clientes web
+  intergrupales antes de la validación de permisos de grant de OpenIddict, sin
+  habilitar refresh ni modificar scopes de clientes.
+- Pruebas nuevas/actualizadas fallaban con `661c02d` y pasan con `9096075`;
+  validación completa registrada en
+  [`validacion-integracion-definitiva.md`](./validacion-integracion-definitiva.md).
 
 ## Revisión individual de tareas DEV4
 
@@ -48,6 +68,10 @@
 - **`browser_id`**: conforme DEV3; claim firmado de comprobación, nunca clave de búsqueda.
 - **Scopes `g2-web`**: decisión DEV2 2026-12-20; contrato/spec alineados.
 - **`cookieAuth` OpenAPI**: decisión DEV2 2026-12-20; `cookieAuth` = cookie dedicada, SSO separada.
+- **Claims de correo**: `email` y `email_verified` dependen del scope `email`
+  concedido; `/connect/userinfo` usa booleano JSON para `email_verified`.
+- **`offline_access` en clientes web intergrupales**: rechazo `invalid_scope`
+  antes de permisos de grant, sin ampliar scopes ni habilitar refresh.
 
 ## Reglas
 

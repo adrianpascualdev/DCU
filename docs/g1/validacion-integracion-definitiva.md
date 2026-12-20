@@ -11,8 +11,9 @@
 - **DEV3**: `5d0d4861e065cbb859949f32318ab93e54c9441e`
 - **Corrección logout OIDC**: `47d32447cddcbb0a797d0fe5e0291e3b4085cddf` (merge `fc53be67`)
 - **Commit de código de la integración final**: `a1fb7719c9c9db933cacc61041ffbc060f166fc9`
+- **Commit de correcciones de revisión**: `9096075ce5f7ae7a7a4957141cb9259c072bbd6f`
 - **SDK**: `10.0.405` · **runtime**: `10.0.16`
-- **Estado**: integración local validada, lista para publicación de la PR definitiva. No fusionada.
+- **Estado**: integración local validada tras atender las observaciones de DEV2/DEV5. No fusionada.
 
 ## 1. Integración y cambios de la fase final
 
@@ -41,18 +42,47 @@
   del servidor. En la ejecución final el host devolvió `429` dos veces y la
   matriz terminó 34/34 sin reutilizar `request_uri`.
 
+### 1.1 Correcciones de revisión sobre `661c02d` (`9096075`)
+
+- **Emisión por scopes**: `email` y `email_verified` solo se emiten en access
+  token, ID token, renovación y `/connect/userinfo` cuando se concede el scope
+  `email`; sin ese scope se retiran también al renovar y no se conceden scopes
+  nuevos. `/connect/userinfo` devuelve `email_verified` como booleano JSON, no
+  como cadena. Pruebas de regresión en `ClaimsTransformationTests`,
+  `TokenValidationTests`, `IntegrationAuthorizationTests` y
+  `RefreshTokenFlowTests`; las nuevas pruebas fallaban antes de la corrección.
+- **Contrato y registro de clientes**: `g3-web` y `g4-web` ya no declaran
+  `email` en `openapi.v2.yaml`; `g2-web` conserva `openid profile deportiva.api`
+  y D-019 sigue abierta; `openapi.v1.yaml` permanece intacto.
+  `ClientRegistryContractTests` alinea los cinco clientes intergrupales entre
+  contrato, `appsettings.Development.json`, `integrationclients.testing.json` y
+  registro OpenIddict, con scopes aprobados explícitos y conjuntos de clientes
+  exactos.
+- **`offline_access`**: el handler de integración se ejecuta antes de
+  `ValidateGrantTypePermissions` y responde `invalid_scope` a `offline_access`
+  (o a scopes de API no autorizados y ausentes) para `g2-web`, `g3-web` y
+  `g4-web`, sin ampliar permisos ni habilitar refresh. El runtime devolvía antes
+  `invalid_request`; el contrato y las pruebas quedan alineados con el
+  `invalid_scope` documentado.
+- **Documentación contractual**: `MIGRATION-v2.md`, `README.md` de contratos y
+  `quickstart.md` aclaran la emisión condicionada por scope y el booleano de
+  userinfo; el comentario de CI y `check-openapi-2.0.sh` conservan el control
+  estricto de los 5 cambios incompatibles intencionados.
+
 ## 2. Resultados reales de la validación definitiva
 
 | Comprobación | Resultado |
 | --- | --- |
 | Build Release | **0 avisos / 0 errores** |
-| `G1.Identity.ContractTests` completa | **447 total, 446 correctos, 1 omitido (T061), 0 fallos** |
+| `G1.Identity.ContractTests` completa | **455 total, 454 correctos, 1 omitido (T061), 0 fallos** |
 | `G1.Identity.CompatibilityTests` | **8/8** |
+| `ClaimsTransformationTests` + `IntegrationAuthorizationTests` + `ClientRegistryContractTests` | **29/29** |
+| `TokenValidationTests` + `RefreshTokenFlowTests` | **21/21** |
 | `LogoutFlowTests` | **21/21** |
 | `DedicatedSessionCookieTests` | **24/24** |
 | `SessionEndpointTests` | **7/7** |
 | `SessionTests` | **11/11** |
-| `RefreshTokenFlowTests` | **17/17** |
+| `RefreshTokenFlowTests` | **18/18** |
 | `SmartAuthenticationTests` | **6/6** |
 | `AuthorizationTests` + `AuditTests` | **32/32** |
 | D-022 (`PermissionRevocationKeepsIssuedJwtAndSessionButNewEmissionAndMeExcludePermission`) | **1/1** |
@@ -79,13 +109,16 @@ contabilizan como superadas por omisión.
   y contrato 2.0.0/especificación alineados.
 - **DEV2**: conformidades expresas en logout/antiforgery `4ed511b`, diseño de
   cookie dedicada, fixture refresh `66a3c35`, scopes `g2-web`, `cookieAuth` y
-  semántica D-022. Solicita publicar la rama para revisar `47d3244` y ejecutar
-  la regresión definitiva. **Pendiente**: conformidad expresa de la corrección
-  `47d3244` y cierre conjunto de D-022 con DEV4.
+  semántica D-022; revisión técnica conforme sobre `661c02d` en la corrección
+  `47d3244`, cookie dedicada, sesiones/refresh/revocación, T083 34/34 y
+  semántica D-022, sin declarar APPROVE definitivo. **Pendiente**: revisión de
+  las correcciones `9096075` y cierre conjunto de D-022 con DEV4.
 - **DEV3**: conformidad técnica en `browser_id` y renovación de sesión.
 - **DEV4**: conformidad técnica en políticas y auditoría.
-- **DEV5**: conformidad técnica e integración de `a1fce87`; T054 con evidencia
-  consolidada.
+- **DEV5**: conformidad técnica e integración de `a1fce87`/`f790b19`, con
+  revisión técnica conforme sobre `661c02d`, T054 consolidada y validación
+  frontend/compatibilidad/OAuth; no equivale a APPROVE definitivo. **Pendiente**:
+  revisión de las correcciones `9096075`.
 - **T090/D-022**: prueba técnica 1/1 y suite 447/446/1; falta cierre formal
   conjunto DEV2/DEV4. T090 sigue abierta.
 - **T083/T093**: T083 con matriz 34/34 y evidencia; T093 permanece abierta hasta

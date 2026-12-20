@@ -5,7 +5,7 @@
 - Base común: `42cf501aca50b5796cf21f0450e0fd9f2fbeb0de`
 - Candidato de referencia: `0c65e5461c5385018dae886cf519985fb7f54e96`
 - Corrección de logout integrada: `47d32447cddcbb0a797d0fe5e0291e3b4085cddf` (merge `fc53be6`)
-- Commit de código validado: `a1fb7719c9c9db933cacc61041ffbc060f166fc9`
+- Commit de correcciones validado: `9096075ce5f7ae7a7a4957141cb9259c072bbd6f`
 - SDK: `10.0.405` · runtime: `10.0.16`
 - Comando: `G1_T083_G3_SECRET=... G1_T083_G4_SECRET=... bash scripts/validate-t083.sh`
 - Host: `Development`, `https://localhost:7180`, tokens reales
@@ -55,4 +55,4 @@ D34   GET  /api/v1/identity/me/delegations/usr_player_minor      401   401 OK
 A35   GET  /api/v1/identity/me                                   200   200 OK       
 
 Total: 34; correctos: 34; fallos: 0
-Cookie-only /me: esperado 200 con sid, real 200 (ses_e27b2a2ef34b46dea6562aee98e7170d)
+Cookie-only /me: esperado 200 con sid, real 200 (ses_551d32dca41b4900af5cb77639a81e95)
