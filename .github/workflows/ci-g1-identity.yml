@@ -91,7 +91,7 @@ jobs:
       - name: Validar el contrato con Redocly
         run: npx --yes @redocly/cli@2.83.0 lint "$CONTRACT"
 
-      - name: Validar el contrato 2.0.0 propuesto
+      - name: Validar el contrato 2.0.0 vigente
         run: npx --yes @redocly/cli@2.83.0 lint "specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml"
 
       # oasdiff se fija por versión y checksum para que el resultado sea reproducible.
@@ -111,8 +111,8 @@ jobs:
           echo "$dir" >> "$GITHUB_PATH"
           "$dir/oasdiff" --version
 
-      # Los 4 cambios conocidos de 1.0.0→2.0.0 están documentados en
-      # specs/001-g1-identidad-contrato-mock/contracts/MIGRATION-v2.md.
+      # Los 5 cambios incompatibles intencionados de 1.0.0→2.0.0 están
+      # documentados en specs/001-g1-identidad-contrato-mock/contracts/MIGRATION-v2.md.
       # El paso no bloquea por esos cambios, pero sí ante errores de ejecución
       # o cambios inesperados. Validación local: bash scripts/check-openapi-2.0.sh
       - name: Comparar 1.0.0 con 2.0.0 (informativo)
@@ -207,7 +207,7 @@ jobs:
       - name: Validar el contrato con Redocly
         run: npx --yes @redocly/cli@2.83.0 lint "$CONTRACT"
 
-      - name: Validar el contrato 2.0.0 propuesto
+      - name: Validar el contrato 2.0.0 vigente
         run: npx --yes @redocly/cli@2.83.0 lint "specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml"
 
       - name: Instalar oasdiff 1.43.0 (versión fijada)

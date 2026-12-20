@@ -38,7 +38,7 @@ La verificación se realizó el 2026-11-11 consultando NuGet y ejecutando un spi
 
 | Componente | Versión | TFM o compatibilidad | Estado |
 | --- | --- | --- | --- |
-| .NET SDK | 10.0.404 | `net10.0` | Verificado en el entorno |
+| .NET SDK | 10.0.405 | `net10.0` | Verificado en el entorno |
 | C# | 14 | `net10.0` | Verificado por compilación |
 | `Microsoft.AspNetCore.Identity.EntityFrameworkCore` | 10.0.15 | `net10.0` | Verificado |
 | `Microsoft.EntityFrameworkCore.InMemory` | 10.0.15 | `net10.0` | Verificado |

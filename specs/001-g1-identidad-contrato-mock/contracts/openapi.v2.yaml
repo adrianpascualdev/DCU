@@ -13,11 +13,12 @@ info:
     status: Decisiones cerradas para iniciar implementación
   x-runtime-status:
     contract-version: 2.0.0
-    implemented-version: 1.0.0
+    implemented-version: 2.0.0
     note: >-
-      La implementación de referencia de esta rama sigue sirviendo el contrato 1.0.0.
-      La 2.0.0 es una propuesta contractual pendiente de implementación (T073-T093);
-      no se declara cumplida por el runtime hasta completar esas tareas.
+      El runtime de referencia de esta rama publica este contrato 2.0.0 en
+      `/openapi/v1.json` con las rutas `/api/v1/identity`. `openapi.v1.yaml` se
+      conserva como contrato histórico y no se modifica. Las conformidades
+      formales de tareas y decisiones siguen su curso independiente.
   x-route-version: v1
   x-breaking-changes: contracts/MIGRATION-v2.md
   description: |
@@ -26,7 +27,9 @@ info:
 
     Flujos y clientes:
     - Frontends (`g2-web`, `g3-web`, `g4-web`): clientes públicos con Authorization Code +
-      PKCE S256 y `token_endpoint_auth_method=none`.
+      PKCE S256 y `token_endpoint_auth_method=none`. `g2-web` solicita exclusivamente
+      `openid profile deportiva.api`; no puede solicitar `identity.api` mientras D-019
+      siga pendiente.
     - Backends (`g3-service`, `g4-service`): clientes confidenciales con Client Credentials.
       El secreto nunca llega al navegador.
     - Sin refresh tokens ni `offline_access` en esta versión.
@@ -92,7 +95,7 @@ x-oauth-clients:
     browser: true
     refreshTokens: false
     defaultAudience: deportiva-api
-    scopes: [openid, profile, email, identity.api, deportiva.api]
+    scopes: [openid, profile, deportiva.api]
     redirectUris: [https://localhost:5173/auth/callback]
     postLogoutRedirectUris: [https://localhost:5173/auth/logout-callback]
   - clientId: g3-web
@@ -104,7 +107,7 @@ x-oauth-clients:
     browser: true
     refreshTokens: false
     defaultAudience: socios-api
-    scopes: [openid, profile, email, identity.api, socios.api]
+    scopes: [openid, profile, identity.api, socios.api]
     redirectUris: [https://localhost:5173/auth/callback]
     postLogoutRedirectUris: [https://localhost:5173/auth/logout-callback]
   - clientId: g4-web
@@ -116,7 +119,7 @@ x-oauth-clients:
     browser: true
     refreshTokens: false
     defaultAudience: g4-api
-    scopes: [openid, profile, email, identity.api, g4.api]
+    scopes: [openid, profile, identity.api, g4.api]
     redirectUris: [https://localhost:5173/auth/callback]
     postLogoutRedirectUris: [https://localhost:5173/auth/logout-callback]
   - clientId: g3-service
@@ -308,9 +311,12 @@ paths:
             type: string
           example: openid profile socios.api
           description: |
-            `openid` obligatorio, `profile` y `email` opcionales y como máximo un scope de
-            recurso permitido al cliente (su API o `identity.api`). `offline_access` se
-            rechaza con `invalid_scope`.
+            `openid` obligatorio, `profile` opcional y como máximo un scope de recurso
+            permitido al cliente. `g2-web` solo puede solicitar `deportiva.api`; no se le
+            permite `identity.api` mientras D-019 siga pendiente. `g3-web` y `g4-web`
+            pueden solicitar `identity.api` en un flujo separado de su API de módulo.
+            `email` solo se admite si el cliente lo tiene registrado y una función lo
+            necesita. `offline_access` se rechaza con `invalid_scope`.
         - name: state
           in: query
           required: true
@@ -363,6 +369,13 @@ paths:
               schema:
                 type: string
                 const: no-store
+          x-success-example:
+            httpStatus: 302
+            headers:
+              Location: https://localhost:5173/auth/callback?code=codigo_ficticio&state=estado_opaco&iss=https%3A%2F%2Flocalhost%3A7180
+              Cache-Control: no-store
+            body: null
+            note: Código de autorización ficticio; el valor real se genera por operación.
         '400':
           $ref: '#/components/responses/OAuthBadRequest'
         '401':
@@ -453,9 +466,10 @@ paths:
       operationId: getUserInfo
       summary: Claims del usuario autenticado
       description: |
-        Devuelve solo los datos de la persona autenticada. Acepta cualquier access token de
-        usuario emitido por G1, sea cual sea su audiencia. Con `profile` incluye `name` y
-        `roles`; con `email`, `email` y `email_verified`. Un token de servicio responde 401.
+        Devuelve solo los datos propios de la persona autenticada. Acepta cualquier access token
+        de usuario emitido por G1, sea cual sea su audiencia. Con `profile` incluye `name`; con
+        `email`, `email` y `email_verified`. No devuelve roles ni datos de terceros. Un token de
+        servicio responde 401.
       security:
         - bearerAuth: []
       responses:
@@ -475,20 +489,71 @@ paths:
                   value:
                     sub: usr_01HXCOACHANA
                     name: Ana Entrenadora
-                    roles: [coach]
                     email: ana.entrenadora@example.test
                     email_verified: true
         '401':
-          description: Token ausente, caducado, inválido o de servicio.
+          description: Token ausente, caducado, inválido o de servicio. La cabecera Bearer comunica el error.
           headers:
             WWW-Authenticate:
               schema:
                 type: string
                 example: Bearer error="invalid_token"
-          content:
-            application/problem+json:
+          x-error-example:
+            httpStatus: 401
+            headers:
+              WWW-Authenticate: Bearer error="invalid_token"
+            body: null
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      tags: [OIDC]
+      operationId: postUserInfo
+      summary: Claims del usuario autenticado (POST)
+      description: |
+        Método POST equivalente a GET para clientes que usan el envío de token Bearer por
+        cabecera Authorization. Devuelve solo `sub` y `name`; con `email`, añade `email` y
+        `email_verified`. No devuelve roles ni datos de terceros. Un token de servicio responde 401.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+            example: {}
+      responses:
+        '200':
+          description: Claims OIDC del usuario autenticado.
+          headers:
+            Cache-Control:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInfoResponse'
+              examples:
+                default:
+                  value:
+                    sub: usr_01HXCOACHANA
+                    name: Ana Entrenadora
+                    email: ana.entrenadora@example.test
+                    email_verified: true
+        '401':
+          description: Token ausente, caducado, inválido o de servicio. La cabecera Bearer comunica el error.
+          headers:
+            WWW-Authenticate:
+              schema:
+                type: string
+                example: Bearer error="invalid_token"
+          x-error-example:
+            httpStatus: 401
+            headers:
+              WWW-Authenticate: Bearer error="invalid_token"
+            body: null
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -512,6 +577,10 @@ paths:
       responses:
         '200':
           description: Token revocado o ya inválido; respuesta vacía.
+          x-success-example:
+            httpStatus: 200
+            body: null
+            note: Respuesta vacía según RFC 7009.
         '400':
           $ref: '#/components/responses/OAuthBadRequest'
         '401':
@@ -558,8 +627,16 @@ paths:
               schema:
                 type: string
                 format: uri
+          x-success-example:
+            httpStatus: 302
+            headers:
+              Location: https://localhost:5173/auth/logout-callback?state=estado_logout
+            body: null
         '204':
           description: Sesión cerrada sin redirección.
+          x-success-example:
+            httpStatus: 204
+            body: null
         '400':
           $ref: '#/components/responses/OAuthBadRequest'
         '429':
@@ -583,8 +660,16 @@ paths:
               schema:
                 type: string
                 format: uri
+          x-success-example:
+            httpStatus: 302
+            headers:
+              Location: https://localhost:5173/auth/logout-callback?state=estado_logout
+            body: null
         '204':
           description: Sesión cerrada sin redirección.
+          x-success-example:
+            httpStatus: 204
+            body: null
         '400':
           $ref: '#/components/responses/OAuthBadRequest'
         '429':
@@ -765,8 +850,9 @@ paths:
       summary: Identidad y permisos efectivos
       description: |
         Devuelve la identidad de la persona autenticada, sus roles y los permisos de G1 del
-        token. Requiere una sesión de usuario (cookie o Bearer con audiencia `identity-api`);
-        un token de servicio responde 403.
+        token. Requiere una sesión de usuario (cookie dedicada `cookieAuth` o Bearer con
+        audiencia `identity-api`); la cookie SSO del selector no autentica por sí sola este
+        endpoint. Un token de servicio responde 403.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -947,6 +1033,10 @@ paths:
       responses:
         '204':
           description: Sesión revocada o ya revocada.
+          x-success-example:
+            httpStatus: 204
+            body: null
+            note: Operación idempotente; repetirla no cambia el resultado observable.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -976,6 +1066,10 @@ paths:
       responses:
         '204':
           description: Sesiones revocadas.
+          x-success-example:
+            httpStatus: 204
+            body: null
+            note: Con keepCurrentSession=true la sesión actual permanece activa.
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -997,6 +1091,10 @@ paths:
       responses:
         '204':
           description: Sesión cerrada.
+          x-success-example:
+            httpStatus: 204
+            body: null
+            note: Los access tokens ya emitidos siguen válidos hasta su exp.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '429':
@@ -1169,6 +1267,10 @@ paths:
       responses:
         '204':
           description: Fixtures restaurados.
+          x-success-example:
+            httpStatus: 204
+            body: null
+            note: Disponible solo en Development/Testing; sin token de reset en v2.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -1186,11 +1288,24 @@ components:
     cookieAuth:
       type: apiKey
       in: cookie
+      name: __Host-g1.api-session
+      description: >-
+        Cookie de sesión dedicada de la API, HttpOnly, Secure, SameSite=Lax con prefijo
+        __Host-. Se emite al completar la autorización, transporta `sub`, `sid` y el
+        vínculo `browser_id` firmado, y se valida contra el almacén de sesiones en cada
+        petición. Es independiente de la cookie SSO (`ssoCookie`), que no autentica por sí
+        sola los endpoints de usuario. Las escrituras requieren antiforgery. Si la
+        petición incluye Authorization se valida como Bearer sin fallback a cookie. D-001
+        sigue abierta y la 2.0.0 no la resuelve.
+    ssoCookie:
+      type: apiKey
+      in: cookie
       name: __Host-g1.session
       description: >-
-        Cookie de sesión HttpOnly, Secure y SameSite=Lax para los endpoints de usuario
-        existentes. Las escrituras requieren antiforgery. El acuerdo G1.md v1.1 no
-        elimina este transporte; D-001 sigue abierta y la 2.0.0 no la resuelve.
+        Cookie SSO del selector de personas, HttpOnly, Secure, SameSite=Lax con prefijo
+        __Host-. Vincula la persona seleccionada y el `browser_id` de los flujos de
+        selector/OIDC del navegador; se documenta separada de `cookieAuth` y no sustituye
+        a la cookie de sesión dedicada de la API.
     clientSecretBasic:
       type: http
       scheme: basic
@@ -2074,10 +2189,6 @@ components:
           pattern: '^usr_'
         name:
           type: string
-        roles:
-          type: array
-          items:
-            type: string
         email:
           type: string
           format: email

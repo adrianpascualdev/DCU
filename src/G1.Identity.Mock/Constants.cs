@@ -11,9 +11,11 @@ namespace G1.Identity.Mock
         internal static class Configuration
         {
             internal const string Identity = @"Identity";
+            internal const string OidcAuthority = @"OIDC_AUTHORITY";
             internal const string Lifetimes = @"Identity:Lifetimes";
             internal const string Session = @"Identity:Session";
             internal const string Cors = @"Identity:Cors";
+            internal const string IntegrationClients = @"Identity:IntegrationClients";
         }
 
         /// <summary>
@@ -200,10 +202,10 @@ namespace G1.Identity.Mock
             internal const string DocumentName = @"v1";
             internal const string SpecificationField = @"openapi";
             internal const string SpecificationVersion = @"3.1.0";
-            internal const string ApiVersion = @"1.0.0";
+            internal const string ApiVersion = @"2.0.0";
             internal const string CacheControl = @"no-cache";
             internal const string SwaggerRoutePrefix = @"swagger";
-            internal const string SwaggerTitle = @"G1 Identity API 1.0.0";
+            internal const string SwaggerTitle = @"G1 Identity API 2.0.0";
         }
 
         /// <summary>
@@ -298,6 +300,17 @@ namespace G1.Identity.Mock
         {
             internal const string CookieName = @"__Host-g1.antiforgery";
             internal const string SessionCookieName = @"__Host-g1.session";
+        }
+
+        /// <summary>
+        /// Cookie de sesión dedicada de la API, independiente de la cookie SSO.
+        /// </summary>
+        internal static class SessionCookie
+        {
+            internal const string Scheme = @"G1.Session";
+            internal const string Name = @"__Host-g1.api-session";
+            internal const string BrowserIdClaim = @"g1_browser_id";
+            internal const string SessionIdPrefix = @"ses_";
         }
     }
 }

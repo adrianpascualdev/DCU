@@ -56,7 +56,7 @@ La autorización se resuelve con códigos estables de rol y permiso; G1 no inter
 
 ## Technical Context
 
-**Language/Version**: C# 14 sobre .NET 10.0 (`net10.0`), SDK 10.0.404; TypeScript 5.x + React con Vite para el selector de personas; Node.js LTS solo como entorno de build del frontend.
+**Language/Version**: C# 14 sobre .NET 10.0 (`net10.0`), SDK 10.0.405; TypeScript 5.x + React con Vite para el selector de personas; Node.js LTS solo como entorno de build del frontend.
 
 **Primary Dependencies**:
 
@@ -90,7 +90,7 @@ La autorización se resuelve con códigos estables de rol y permiso; G1 no inter
 - Sin secretos, contraseñas fijas ni datos personales reales en el repositorio.
 - Este comando de planificación no genera código de aplicación: la implementación del mock se ejecutará solo tras la aprobación del plan y de las excepciones pendientes.
 
-**Scale/Scope**: 15 personas ficticias más 4 casos de token, 10 roles, 3 permisos de G1, 7 rutas OIDC/OAuth (8 operaciones), 9 rutas de identidad y 2 rutas de mock; 19 operaciones documentadas en 18 rutas, más la página del selector de personas. La **2.0.0 propuesta** añade 3 operaciones intergrupales (22 en total), 5 clientes intergrupales + `cli_mock_spa`, 4 audiencias y permisos de servicio explícitos.
+**Scale/Scope**: 15 personas ficticias más 4 casos de token, 10 roles, 3 permisos de G1, 7 rutas OIDC/OAuth (8 operaciones), 9 rutas de identidad y 2 rutas de mock; 19 operaciones documentadas en 18 rutas, más la página del selector de personas. La **2.0.0 vigente en la PR #41** añade 3 operaciones intergrupales y documenta el método POST ya soportado en UserInfo (23 operaciones en 21 rutas), 5 clientes intergrupales + `cli_mock_spa`, 4 audiencias y permisos de servicio explícitos. Las 19 operaciones de v1 se preservan como histórico.
 
 ## Constitution Check
 

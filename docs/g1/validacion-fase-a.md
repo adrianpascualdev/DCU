@@ -267,3 +267,81 @@ Release pasaron. La regresión sin las opciones de integración registró
 con `git archive`: el escaneo de secretos no encontró el directorio
 `.git` y falló. La suite de contrato completa pasó al repetirla en el
 checkout con Git.
+
+## 6. Trazabilidad SC consolidada (2026-12-12)
+
+> **Documento histórico del candidato `5a03e95`.** La trazabilidad vigente está en
+> [`quickstart.md`](../../specs/001-g1-identidad-contrato-mock/quickstart.md) (2026-12-13)
+> y [`validacion-integracion-final.md`](./validacion-integracion-final.md), con T083
+> **34/34** contractual, incluida la cookie de sesión dedicada A35.
+
+Estado sobre el candidato `dev1/integracion-g1-2.0.0@5a03e95` con SDK
+`10.0.405` y runtime `10.0.16`. **Ningún SC bloqueado por T083 se marca como
+cumplido.**
+
+| SC | Estado | Evidencia / bloqueo |
+| --- | --- | --- |
+| SC-001 | Parcial | Quickstart actualizado; falta recorrido cronometrado desde un clon |
+| SC-002 | Parcial | ContractTests 398/397/1; matriz 2.0.0 por operación pendiente |
+| SC-003 | Parcial | CompatibilityTests 8/8; proveedor real/Azure pendiente |
+| SC-004 | Bloqueado | T083: 8 desviaciones de estado HTTP |
+| SC-005 | Parcial | E2E aislado Chromium/Firefox; E2E OAuth real pendiente |
+| SC-006 | Cumplido | Redocly + oasdiff 4/4; T078/PR36 |
+| SC-007 | Bloqueado | `PerformanceTests` omitido; sin p95 |
+| SC-008 | Parcial | 6 pruebas de accesibilidad; 3 de error omitidas |
+| SC-009 | Cumplido | Escaneo de secretos en CI |
+| SC-010 | Parcial | Revocación/refresh en ContractTests; E2E real pendiente |
+| SC-011 | Parcial | Emisión correcta; `/me` acepta audiencias de módulo |
+| SC-012 | Parcial | Minimización validada; T083 en contactos |
+| SC-013 | Parcial | Cinco clientes validados; `cli_mock_spa` aislado de Production; retirada de secreto pendiente DEV2 |
+| SC-014 | Parcial | Una audiencia/scope por emisión; rechazo cruzado incompleto |
+| SC-015 | Cumplido | Permisos explícitos sin deducción por roles |
+| SC-016 | Parcial | Tres endpoints con esquema/auditoría; T083 en 401/403 |
+| SC-017 | Parcial | Servicio sin `sid`; `/me` 401 vs 403 |
+| SC-018 | Cumplido | `openapi.v1.yaml` + `openapi.v2.yaml`; T078 |
+
+La matriz detallada de T083 está en [`validacion-t083-integrada.md`](./validacion-t083-integrada.md).
+
+## 10. Trazabilidad SC actualizada (2026-12-20)
+
+- **Candidato validado**: `dev1/integracion-g1-2.0.0-definitiva@71173d4` (PR #41, sin fusionar).
+- **Quickstart limpio**: clon sin `bin`/`obj`/`node_modules`; SC-001 medido en **42 segundos**
+  desde el clon hasta el primer `GET /api/v1/identity/me` `200`.
+- **Evidencia detallada**: [`cierre-dev1-t093-t064-t065.md`](./cierre-dev1-t093-t064-t065.md).
+- **Resultados base**: Build Release 0 avisos/0 errores; ContractTests **467/466/1** (T061
+  ejecutada aparte **1/1**, p95 **1.650 ms**); Compatibility **8/8**; E2E Chromium y Firefox
+  **28/22/6/0** cada uno; `AuthorizationFlowSpecs` **6/6**; T083 **34/34**; Redocly v2/v1
+  válidos (6/5 avisos); `export-openapi.sh all` OK; oasdiff: **5 incompatibilidades intencionadas + 1 corrección contractual pre-publicación** de UserInfo; comprobación estricta de las seis diferencias documentadas.
+
+| SC | Estado | Evidencia real | Límite / seguimiento |
+| --- | --- | --- | --- |
+| SC-001 | **Cumplido localmente** | Quickstart completo desde clon limpio; `/me` `200` a los **42 s** (≤15 min) | Aceptación de consumidor G2/G3/G4 y conformidad formal externas |
+| SC-002 | **Contrato validado; matriz T052 abierta** | `openapi.v2.yaml`: 23/23 operaciones con ejemplos; `OpenApiDocumentTests` conserva las 19 operaciones v1 por método/ruta y enumera cuatro adiciones; ContractTests local DEV2 470/469/1 | T052 conserva la validación HTTP de éxito/error contra esquema por operación; esta rama aún no tiene CI remota. Evidencia: `validacion-dev2-t052-userinfo.md` |
+| SC-003 | **Cumplido localmente** | `CompatibilityTests` 8/8 y prueba de sustitución de proveedor/configuración | Proveedor real/Azure fuera del alcance local |
+| SC-004 | **Cumplido localmente** | T083 34/34 con tokens reales; `ContractResponseAssertions` contra `openapi.v2.yaml`; errores `application/problem+json` | Conformidad formal de DEV2/DEV4 pendiente |
+| SC-005 | **Cumplido en navegadores locales** | Chromium y Firefox 28/22/6/0; `AuthorizationFlowSpecs` 6/6 con host y callback HTTPS reales | La ejecución programada de esta rama en `main` no ha ocurrido (T056 abierta) |
+| SC-006 | **Cumplido** | Redocly v1/v2 válidos; oasdiff reconoce cinco incompatibilidades intencionadas y una corrección contractual de UserInfo; `openapi.v1.yaml` histórico intacto; runtime sirve 2.0.0 | Resultado actualizado en `validacion-dev2-t052-userinfo.md` |
+| SC-007 | **Cumplido localmente** | T061 1/1 con Bearer real: **p95 = 1.650 ms**, n=100, 5 calentamientos | Condiciones de host local; no es medición de producción |
+| SC-008 | **Cumplido localmente** | E2E con `G1_RUN_SELECTOR_ERROR_A11Y=1` en Chromium y Firefox (22 correctas/6 omitidas de Authorization por diseño); evidencias NVDA T054 consolidadas | Aceptación manual/formal de T054 sigue fuera de DEV1 |
+| SC-009 | **Cumplido** | Escaneo de secretos sin hallazgos en CI local y remota; `git grep` final sin coincidencias | — |
+| SC-010 | **Cumplido localmente** | Revocación de sesión/refresh y expiración/rotación en `RefreshTokenFlowTests`, `LogoutFlowTests` y `AuthorizationFlowSpecs` 6/6; `Fail`/reuse 400 `invalid_grant` | Medición de expiración de access token en consumidor externo no aplica al mock local |
+| SC-011 | **Cumplido localmente** | `TokenAudienceTests`, `IntegrationAuthorizationTests` y T083 validan audiencias `identity-api`, `deportiva-api`, `socios-api`, `g4-api` y rechazo cruzado | D-016 cerrada por acuerdo; aceptación formal de cada API consumidora externa |
+| SC-012 | **Cumplido localmente** | `/connect/userinfo` solo devuelve identidad propia y `email`/`email_verified` con scope; contactos solo por `POST /contacts/lookup` con permiso, consentimiento y T083 34/34 | Aceptación formal de DEV4/DEV5 sobre minimización |
+| SC-013 | **Cumplido localmente** | Cinco clientes intergrupales alineados en contrato/config/registro; `cli_mock_spa` aislado de Production y pruebas 8/8 de compatibilidad | Retirada formal de secretos/aceptación DEV2 fuera de este cierre |
+| SC-014 | **Cumplido localmente** | Una audiencia y un scope de recurso por token; `IntegrationAuthorizationTests` y T083; refresh deshabilitado en clientes web | Conformidad formal pendiente de DEV2 |
+| SC-015 | **Cumplido** | Permisos explícitos por audiencia sin deducción por roles; `AuthorizationTests` + `AuditTests` dentro de ContractTests 467/466/1 | — |
+| SC-016 | **Cumplido localmente** | Tres endpoints intergrupales con esquema, auditoría y minimización; T083 34/34; pruebas HTTP de contrato | Conformidad formal DEV3/DEV4/DEV5 pendiente |
+| SC-017 | **Cumplido localmente** | Tokens de servicio sin `sid`, rechazados en endpoints de usuario; cookie dedicada A35 validada; T083 34/34 | Aceptación formal de seguridad de DEV2/DEV4 |
+| SC-018 | **Cumplido** | `openapi.v1.yaml` histórico preservado y `openapi.v2.yaml` validado/publicado en runtime; Redocly y oasdiff con seis resultados documentados (cinco incompatibilidades intencionadas y una corrección de respuesta UserInfo) | Cierre formal de tareas/PR pendiente de revisión y merge |
+
+**Lectura:** SC-001, SC-005, SC-007 y SC-008 tienen evidencia local reproducible; los límites
+externos (aceptación de consumidores reales, revisión formal y ejecución programada de la rama
+en `main`) se mantienen explícitos y no se convierten en cumplidos por inferencia.
+
+### Addendum DEV2 — UserInfo y T052 (2026-12-20)
+
+La revisión `dev2/fix-userinfo-contract-t052-pr41`, basada en `fb83f3539ad6b1032b95306e1e573cde176f1dfc`, corrige la descripción v2 de UserInfo: roles son claims de tokens y `/me`, pero no hay requisito que ordene exponerlos en UserInfo; la v1 histórica ya no los declara. GET y POST están documentados y probados contra el mismo `UserInfoResponse`; POST usa formulario URL-encoded vacío y Bearer por `Authorization`. Los 401 de ambos verbos son sin cuerpo y con `WWW-Authenticate`.
+
+T052 se actualiza al contrato vigente v2 (23 operaciones): se conserva el crosswalk de las 19 operaciones de v1 por método/ruta, se agregan las tres operaciones intergrupales y POST UserInfo, y se mantiene `openapi.v1.yaml` intacto. Los cinco cambios incompatibles intencionados siguen documentados; `oasdiff` muestra además una sexta diferencia correctiva sobre el media type 401 de UserInfo, documentada como discrepancia previa contrato/runtime, sin cambio de runtime.
+
+Validaciones locales de esta rama: ContractTests **470/469/1**, CompatibilityTests **8/8**, grupos dirigidos DEV2 **93/93**, OpenAPI runtime/exportación OK, Redocly v2/v1 válido y oasdiff **6/6 diferencias documentadas**. T052 permanece `[ ]` porque aún no todas las respuestas HTTP de las 23 operaciones tienen aserción éxito/error contra esquema; la evidencia y los huecos están detallados en [`validacion-dev2-t052-userinfo.md`](./validacion-dev2-t052-userinfo.md).

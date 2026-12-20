@@ -1,9 +1,9 @@
-# Migración del contrato G1: 1.0.0 → 2.0.0 (propuesta)
+# Migración del contrato G1: 1.0.0 → 2.0.0
 
 - **Origen normativo**: [`docs/g1/G1.md`](../../../docs/g1/G1.md), versión 1.1 del 2 de diciembre de 2026.
 - **Contrato histórico**: [`openapi.v1.yaml`](./openapi.v1.yaml), `info.version=1.0.0`.
-- **Contrato propuesto**: [`openapi.v2.yaml`](./openapi.v2.yaml), `info.version=2.0.0`.
-- **Estado**: propuesta contractual. La implementación de referencia de esta rama sigue sirviendo el contrato 1.0.0 hasta completar T073–T093. No se declara cumplida por el runtime.
+- **Contrato vigente**: [`openapi.v2.yaml`](./openapi.v2.yaml), `info.version=2.0.0`.
+- **Estado**: el runtime de referencia publica el contrato 2.0.0 en `/openapi/v1.json`; `openapi.v1.yaml` se conserva como histórico 1.0.0. La publicación técnica no declara cerradas las conformidades formales de tareas y decisiones.
 - **Rutas**: se mantienen en `/api/v1/identity` porque G1.md las fija expresamente. La versión `2.0.0` es la del documento OpenAPI, no la de la ruta.
 
 ## Por qué es una versión mayor
@@ -19,14 +19,14 @@ La 2.0.0 no es solo aditiva: cambia el modelo de clientes, la audiencia de los t
 | `cli_mock_spa` | Cliente principal del mock | Fixture interno separado, solo `Development`/`Testing` | No es un cliente intergrupal; no debe usarse en G2/G3/G4 |
 | Refresh tokens | `offline_access` y `refresh_token` disponibles | Deshabilitados; no se emiten refresh tokens a frontends | Los consumidores deben renovar mediante un nuevo flujo interactivo; no hay canje silencioso |
 | Audiencias | `identity-api` provisional | `identity-api`, `deportiva-api`, `socios-api`, `g4-api`; una sola audiencia por access token | Cada API valida su audiencia y rechaza las demás |
-| Scopes | `identity.api` y scopes OIDC | `identity.api`, `deportiva.api`, `socios.api`, `g4.api`, un scope de recurso por token | Pedir dos scopes de recurso devuelve `invalid_scope` |
+| Scopes | `identity.api` y scopes OIDC | `identity.api`, `deportiva.api`, `socios.api`, `g4.api`, un scope de recurso por token. `g2-web` solo usa `openid profile deportiva.api` sin `identity.api` mientras D-019 siga pendiente; `g3-web` y `g4-web` no declaran `email` | Pedir dos scopes de recurso devuelve `invalid_scope`; `g2-web` no puede solicitar `identity.api`; `email` y `email_verified` solo se emiten con el scope `email` concedido y `/connect/userinfo` devuelve `email_verified` como booleano JSON |
 | Permisos | Matriz rol-permiso rellenaba `permissions` | Los roles no conceden permisos; `RolePermission` no se usa para el claim intergrupal | Los permisos son concesiones explícitas por audiencia |
 | Permisos de servicio | No definidos | `g3-service` e `g4-service` reciben solo los permisos de G1.md | No se emiten permisos de otra audiencia |
 | Códigos de error | `identity.*` en toda la API | Los endpoints existentes **conservan `identity.*`**; los tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `RATE_LIMITED` | Solo los consumidores de los tres endpoints nuevos deben usar la nueva familia; los existentes no cambian |
 | Catálogo de permisos | Incluía `identity.admin` | Se retira `identity.admin`; se añaden `identity.users.verify` e `identity.contacts.read` | `identity.admin` no aparece en G1.md, estaba reservado y no habilitaba ningún endpoint |
 | Catálogo de roles | 10 roles sin campos de propietario | Se conserva el esquema de la 1.0.0 (`code`, `label`, `description`, `assignable`); la distinción común/módulo se documenta en prosa | G1.md no define `kind` ni `ownerModule`; no se añaden campos no respaldados |
 | Personas del mock | Roles, permisos y estado | Añaden `verificationStatus`, `channels` y `delegations` para probar los contratos intergrupales | Solo afecta a fixtures de desarrollo/pruebas |
-| Cookie de sesión | `cookieAuth` admitida | Se conserva para los endpoints de usuario existentes; los contratos intergrupales usan Bearer | No se debilita la validación de sesión ni se cierra D-001 |
+| Cookie de sesión | `cookieAuth` con `name: __Host-g1.session` | `cookieAuth` representa la cookie dedicada `__Host-g1.api-session`; la cookie SSO `__Host-g1.session` se documenta separada como `ssoCookie` | Cambio incompatible de nombre de cookie en el esquema `cookieAuth`; los consumidores deben leer `__Host-g1.api-session` para endpoints de usuario. No se debilita la validación ni se cierra D-001; `openapi.v1.yaml` se conserva |
 | Contacto de terceros | No existía endpoint | `POST /api/v1/identity/contacts/lookup` para G4, solo canales verificados y consentidos | Cambia la decisión D-017: G1 pasa a ser fuente de contactos consentidos |
 
 ## Cambios aditivos
@@ -82,7 +82,7 @@ oasdiff breaking \
   specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
 ```
 
-Resultado: **4 cambios** detectables por la herramienta (3 errores y 1 aviso).
+Resultado actualizado: **6 diferencias** detectables por la herramienta (5 incompatibilidades aprobadas de la migración y 1 corrección de contrato/runtime previa a publicar la 2.0.0). La corrección adicional afecta a la descripción del error 401 de UserInfo; no cambia el runtime ni modifica el contrato histórico v1.
 
 | Regla | Cambio | Base en G1.md | Valoración |
 | --- | --- | --- | --- |
@@ -90,6 +90,10 @@ Resultado: **4 cambios** detectables por la herramienta (3 errores y 1 aviso).
 | `request-property-enum-value-removed` | Se retira `refresh_token` de `grant_type` | «`offline_access` queda deshabilitado en la primera versión. No se emiten refresh tokens a los frontends.» | Intencionado: los clientes intergrupales no renuevan con refresh |
 | `request-property-enum-value-removed` | Se retira `refresh_token` de `token_type_hint` en `/connect/revoke` | La misma regla anterior: no hay refresh tokens que revocar en los clientes intergrupales | Intencionado: se evita documentar una capacidad que el acuerdo no concede |
 | `request-property-removed` | Se retira el campo `refresh_token` de la petición de token | La misma regla anterior | Intencionado: la petición de token no acepta refresh |
+| `api-security-component-api-key-name-changed` | El esquema `cookieAuth` cambia de `name: __Host-g1.session` a `name: __Host-g1.api-session` | Decisión DEV2 del 2026-12-20: `cookieAuth` representa la cookie dedicada de la API; la cookie SSO se documenta separada como `ssoCookie` | Intencionado: el contrato 1.0.0 se conserva sin cambios; los consumidores de la 2.0.0 deben leer la cookie dedicada para endpoints de usuario |
+| `response-media-type-removed` | UserInfo GET 401 deja de anunciar `application/problem+json`; el runtime responde sin cuerpo y con `WWW-Authenticate: Bearer` | Comprobación HTTP de DEV2 en el host actual: GET y POST con bearer inválido devuelven 401, cabecera Bearer y cuerpo vacío | Corrección contractual previa a la publicación: se retira la promesa de un cuerpo ProblemDetails que el runtime no emite. `openapi.v1.yaml` permanece intacto; no se cambia comportamiento HTTP |
+
+Los cinco cambios anteriores son las incompatibilidades intencionadas de la versión mayor. Esta sexta diferencia es una corrección de contrato v2 frente al comportamiento real, no una nueva incompatibilidad de la API desplegada. `scripts/check-openapi-2.0.sh` espera las seis diferencias y falla ante cualquier otra.
 
 `oasdiff` **no detecta** los cambios semánticos de audiencia, permisos, clientes ni códigos de error, porque el documento 1.0.0 no los modelaba como esquemas. Por eso esta nota de migración es normativa y acompaña al diff automático.
 
@@ -105,7 +109,8 @@ Resultado: **4 cambios** detectables por la herramienta (3 errores y 1 aviso).
 
 ## Verificación
 
-- Redocly: `openapi.v2.yaml` válido, con los mismos avisos estructurales que la 1.0.0.
-- `oasdiff`: los 4 cambios anteriores, todos intencionados y documentados.
-- Las pruebas de contrato y E2E de esta rama siguen validando la 1.0.0 y no se han debilitado.
-- La implementación de la 2.0.0 queda repartida en T073–T093 y no se declara terminada en esta PR.
+- Redocly: `openapi.v2.yaml` válido, con los avisos estructurales preexistentes y el aviso documentado de `ssoCookie`; `openapi.v1.yaml` histórico sigue válido.
+- `oasdiff`: 6 diferencias conocidas (las cinco incompatibilidades intencionadas y la corrección pre-publicación del 401 de UserInfo); el control estricto exige exactamente estas seis y falla ante cualquier otra.
+- `scripts/export-openapi.sh all` comprueba el bundle 2.0.0, la copia incrustada, el documento servido en `/openapi/v1.json`, Swagger UI, ETag/304, CSP y la validez del histórico 1.0.0.
+- Las pruebas HTTP de contrato comparan el documento servido con `openapi.v2.yaml` y comprueban que sus 23 operaciones están enrutadas en el host real; las 19 operaciones de v1 mantienen correspondencia por método y ruta.
+- La publicación técnica de la 2.0.0 no sustituye las conformidades formales, la aceptación de T083/T093 ni el cierre de decisiones abiertas.

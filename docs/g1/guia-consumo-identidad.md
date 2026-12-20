@@ -2,55 +2,241 @@
 
 Para G2 (Gestión Deportiva), G3 (Socios y Cuotas) y G4 (Comunicaciones y
 Equipaciones). La fuente normativa del runtime actual es [OpenAPI 3.1, versión
-`1.0.0`][openapi]; la propuesta acordada es [OpenAPI 3.1, versión `2.0.0`][openapi2].
-Consulta las [reglas del contrato][contrato] y su [CHANGELOG][changelog].
+`2.0.0`][openapi2]; [OpenAPI 3.1, versión `1.0.0`][openapi] se conserva como
+contrato histórico. Consulta las [reglas del contrato][contrato] y su
+[CHANGELOG][changelog].
 
-> **Alcance contractual:** las secciones 1–14 describen el contrato `1.0.0`,
-> que es el que sirve el runtime actual de esta rama. El acuerdo de
-> integración [`G1.md` v1.1][g1] ya está incorporado a la especificación y al
-> contrato propuesto [`2.0.0`][openapi2]. El resumen siguiente recoge los cambios y
-> el estado de implementación; la 2.0.0 **no se declara desplegada** hasta
-> completar T073–T093.
+> **Alcance contractual:** el runtime de esta rama publica el contrato `2.0.0`
+> en `/openapi/v1.json` y Swagger UI, con clientes, G1.Smart, permisos
+> explícitos y los tres endpoints intergrupales. La matriz T083 vigente es
+> **34/34**, con la cookie de sesión dedicada A35; la aceptación formal y el
+> cierre de decisiones abiertas siguen su curso independiente. Las secciones
+> históricas de la `1.0.0` se conservan para consumidores existentes.
 
-## Resumen de la actualización 2.0.0 propuesta (G1.md v1.1)
+## Integración con el contrato 2.0.0 vigente
 
-> **Estado**: propuesta contractual. El runtime de esta rama sigue en 1.0.0.
-> No uses esta sección para asumir que los cinco clientes, las cuatro
-> audiencias o los tres endpoints ya están desplegados. La implementación se
-> reparte en T073–T093 de [`tasks.md`][tasks].
+> **Estado:** el contrato 2.0.0 está publicado por el runtime de referencia;
+> `openapi.v2.yaml` es la fuente normativa y `openapi.v1.yaml` permanece como
+> histórico. Las conformidades formales de tareas y decisiones no se sustituyen
+> por esta publicación técnica.
 
-### Clientes
+### Clientes públicos y confidenciales
 
-| Cliente | Tipo | Flujo | Callback | Refresh |
-| --- | --- | --- | --- | --- |
-| `g2-web` | Público | Authorization Code + PKCE S256 | `https://localhost:5173/auth/callback` | No |
-| `g3-web` | Público | Authorization Code + PKCE S256 | ídem | No |
-| `g4-web` | Público | Authorization Code + PKCE S256 | ídem | No |
-| `g3-service` | Confidencial | Client Credentials | — | No |
-| `g4-service` | Confidencial | Client Credentials | — | No |
+| Cliente | Tipo | Flujo | Origen de desarrollo | Callback | Refresh |
+| --- | --- | --- | --- | --- | --- |
+| `g2-web` | Público | Authorization Code + PKCE S256 | `https://localhost:5173` | `/auth/callback` | No |
+| `g3-web` | Público | Authorization Code + PKCE S256 | `https://localhost:5173` | `/auth/callback` | No |
+| `g4-web` | Público | Authorization Code + PKCE S256 | `https://localhost:5173` | `/auth/callback` | No |
+| `g3-service` | Confidencial | Client Credentials | Backend G3 | No aplica | No |
+| `g4-service` | Confidencial | Client Credentials | Backend G4 | No aplica | No |
 
-Los clientes web usan `token_endpoint_auth_method=none` y no tienen secreto.
-`cli_mock_spa` es un fixture interno del mock y no forma parte de los clientes
-intergrupales.
+Los tres frontends usan `token_endpoint_auth_method=none`, no tienen
+`client_secret` y se ejecutan por separado durante el desarrollo. El retorno
+posterior al logout es `https://localhost:5173/auth/logout-callback`. Las URI
+registradas son la combinación exacta de origen y ruta; no se admiten
+comodines.
 
-### Audiencias, scopes y permisos
+Los clientes de servicio son confidenciales, no se ejecutan en navegador y
+obtienen el secreto del gestor de secretos del entorno. `cli_mock_spa` sigue
+siendo un fixture interno de `Development`/`Testing`, con refresh tokens para
+las pruebas E2E históricas; **no es un cliente intergrupal** y no debe usarse
+en G2, G3 ni G4.
 
-| Recurso | Audiencia | Scope |
+### Parámetros de autorización y PKCE
+
+| Parámetro | Regla |
+| --- | --- |
+| `authorization_endpoint` y `token_endpoint` | Se obtienen del descubrimiento del emisor configurado; no se fijan en el código. |
+| `client_id` | El propio del módulo: `g2-web`, `g3-web` o `g4-web`. |
+| `response_type` | `code`. |
+| `redirect_uri` | `https://localhost:5173/auth/callback` en desarrollo; la misma registrada, sin parámetros ni comodines. |
+| `scope` | `openid profile` más un único scope de recurso permitido para ese cliente. |
+| `email` | Solo si una función concreta necesita el correo. |
+| `state` y `nonce` | Valores aleatorios nuevos por transacción; se validan en el callback. |
+| `code_challenge_method` | `S256`; `plain` se rechaza. |
+| `code_verifier` | Entre 43 y 128 caracteres; se conserva solo durante la transacción. |
+| `token_endpoint_auth_method` | `none` para los clientes web; sin secreto. |
+| `offline_access` y `refresh_token` | No se solicitan ni se aceptan para estos clientes. |
+| Scopes de recurso simultáneos | Un solo scope de recurso por token; dos devuelven `invalid_scope`. |
+
+El canje se hace una sola vez en `POST /connect/token` con
+`grant_type=authorization_code`, `client_id`, `code`, la misma `redirect_uri` y
+el `code_verifier`. El frontend no implementa el servidor OAuth: solo inicia el
+flujo, valida `state`/`nonce` con su biblioteca OIDC y usa el access token.
+
+### URLs, scopes y audiencias
+
+| Recurso | Audiencia exacta | Scope | Propietario |
+| --- | --- | --- | --- |
+| API de identidad G1 | `identity-api` | `identity.api` | G1 |
+| API deportiva G2 | `deportiva-api` | `deportiva.api` | G2 |
+| API de socios G3 | `socios-api` | `socios.api` | G3 |
+| API de G4 | `g4-api` | `g4.api` | G4 |
+
+Cada access token contiene **una sola audiencia**. Un token de `identity-api`
+no autoriza `deportiva-api`, `socios-api` ni `g4-api`. Cada API valida firma y
+JWKS, `iss`, `aud`, `exp`, `nbf`, scopes y permisos en servidor, y deniega por
+defecto. Los roles no conceden permisos: `permissions` solo contiene
+concesiones explícitas de la audiencia correspondiente. Si el módulo necesita
+`/me`, solicita un token con `identity.api` en un flujo distinto, si el
+cliente tiene ese scope registrado. Por decisión de DEV2 (2026-12-20),
+`g2-web` mantiene exclusivamente `openid profile deportiva.api` y no puede
+solicitar `identity.api` mientras D-019 siga pendiente; `g3-web` y `g4-web`
+sí pueden solicitar `identity.api` en un flujo separado. En la `2.0.0` las
+rutas de identidad siguen bajo `/api/v1/identity`.
+
+### Qué hace el navegador y qué hace el backend
+
+- **Navegador:** genera PKCE y `state`/`nonce`, redirige a autorización,
+  valida la respuesta, canjea el código si es un cliente público y conserva el
+  access token en memoria para llamar a su API. No guarda refresh tokens, no
+  usa `localStorage` ni `sessionStorage` para credenciales y no crea cookies
+  propias de token.
+- **Backend del módulo:** valida el Bearer, la audiencia y los permisos; aplica
+  sus propias reglas de negocio. Si el módulo usa un cliente de servicio, el
+  backend obtiene el token con Client Credentials y nunca lo envía al
+  navegador.
+- **G1:** autentica a la persona, emite el código y los tokens, publica
+  discovery/JWKS y aplica la sesión y los permisos. El selector de personas no
+  es un servidor OAuth ni decide la audiencia.
+
+La decisión BFF frente a SPA sigue abierta en [D-001][d001]. En una SPA el
+token vive en memoria y se renueva con una nueva autorización, sin refresh
+silencioso. En un BFF el canje y los tokens viven en el servidor y el
+navegador recibe una cookie de sesión; el registro que corresponda a ese
+diseño debe acordarse con G1. Los clientes de servicio no sustituyen al
+cliente de inicio de sesión.
+
+### Consentimiento, sesión, errores y logout
+
+- El selector de personas autentica fixtures del mock. G1 comprueba la
+  delegación y el consentimiento de contactos en sus propios endpoints;
+  la selección de una persona no acredita ninguno de los dos.
+- El selector mantiene la cookie SSO `__Host-g1.session` (`HttpOnly`, `Secure`,
+  `SameSite=Lax`). Los endpoints de usuario usan además la cookie de sesión
+  dedicada `__Host-g1.api-session`, vinculada a `sid`/`sub` y validada contra el
+  almacén de sesiones; es independiente de la SSO y no sustituye su `sid`. Las
+  escrituras con cookie requieren antiforgery. Los contratos intergrupales usan
+  Bearer y no aceptan un ID token como credencial de API.
+- Los tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`,
+  `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND`,
+  `RATE_LIMITED`. Los endpoints existentes conservan `identity.*`, incluido
+  `identity.internal_error`. Consulta la [nota de migración][migracion].
+- `GET`/`POST /connect/logout` cierra la sesión del proveedor. Si se envía
+  `post_logout_redirect_uri`, debe coincidir exactamente con la URI registrada.
+  `POST /api/v1/identity/logout` revoca la sesión de la API. Como no hay
+  refresh tokens para los clientes web, no hay canje silencioso que revocar.
+
+### Seguridad del almacenamiento
+
+El access token se mantiene solo en memoria durante la sesión de la pestaña.
+No se persiste en `localStorage`, `sessionStorage`, IndexedDB ni cookies
+legibles por JavaScript. Para PKCE por redirección, usa el almacén transitorio
+de la biblioteca OIDC: debe conservar `state`, `nonce` y el verifier hasta el
+callback y eliminarlos al completar, cancelar o caducar la transacción.
+Separa ese almacén del de tokens. El callback recibe el código en la query:
+exclúyela de los logs y retírala de la URL visible tras procesar el retorno.
+No pongas tokens en URLs, consola ni telemetría. Las cookies de sesión de G1
+son `HttpOnly` y las emite el servidor.
+
+### Transición desde el runtime 1.0.0
+
+| Área | Runtime histórico `1.0.0` | Runtime vigente `2.0.0` |
 | --- | --- | --- |
-| API de identidad G1 | `identity-api` | `identity.api` |
-| API deportiva G2 | `deportiva-api` | `deportiva.api` |
-| API de socios G3 | `socios-api` | `socios.api` |
-| API de G4 | `g4-api` | `g4.api` |
+| Cliente de ejemplo | `cli_mock_spa` | `g2-web`, `g3-web`, `g4-web` |
+| Refresh | `offline_access` y refresh rotativo | Sin refresh para frontends |
+| Audiencia | `identity-api` provisional | Una audiencia por token |
+| Permisos | Matriz rol-permiso en el mock | Concesiones de servicio por audiencia y permisos internos de usuario por asignación directa (`UserPermissionAssignment`, D-018); implementado y cubierto por pruebas |
+| Errores | Códigos `identity.*` | Códigos G1.md en los tres contratos nuevos; `identity.*` en los existentes |
+| Rutas | `/api/v1/identity` | Se mantienen |
 
-Cada access token tiene una sola audiencia. `g3-service` recibe
-`identity.users.verify` para `identity-api`. `g4-service` recibe
+Un consumidor debe fijar la versión del documento que genera y no mezclar
+clientes ni códigos de error entre `1.0.0` y `2.0.0`. Las pruebas históricas
+de `cli_mock_spa`, refresh rotativo y logout con antiforgery se conservan y no
+se reinterpretan como validación de los flujos intergrupales de la `2.0.0`.
+
+### Ejemplo mínimo sin secretos
+
+El siguiente ejemplo ilustra la configuración del navegador para `g2-web`. No
+incluye secretos ni tokens reales y no sustituye a una biblioteca OIDC
+probada.
+
+```typescript
+const g2Development = {
+    authority: 'https://localhost:7180',
+    clientId: 'g2-web',
+    redirectUri: 'https://localhost:5173/auth/callback',
+    postLogoutRedirectUri: 'https://localhost:5173/auth/logout-callback',
+    scope: 'openid profile deportiva.api',
+} as const;
+```
+
+Pasa esos valores a la biblioteca OIDC del módulo en desarrollo. Configura
+`response_type=code`, PKCE S256 y canje sin autenticación de cliente.
+La biblioteca comprueba `state` antes del canje y valida el ID token contra
+discovery (incluidos `nonce`, `iss` y `aud=g2-web`). La API deportiva
+comprueba `aud=deportiva-api` en el access token.
+
+Para el runtime vigente genera tipos desde `openapi.v2.yaml`; conserva
+`openapi.v1.yaml` solo si necesitas compatibilidad con el contrato histórico.
+No mezcles tipos de ambas versiones en el mismo cliente.
+
+### Estado en el selector de esta rama
+
+El selector no fija un `client_id`: recibe el contexto del host en `#root` y
+reenvía el identificador recibido en el POST nativo. Su código no contiene
+`cli_mock_spa`, `offline_access`, `refresh_token`, `client_secret` ni
+almacenamiento web de tokens. La prueba
+[`ModuleClientSelectorSpecs`][module-e2e] recorre `g2-web`, `g3-web` y
+`g4-web` contra el host de pruebas del selector y comprueba que el
+identificador llega intacto a `/connect/authorize`, sin pedir tokens y con
+almacenamiento vacío. Esa prueba **no** sustituye la verificación del registro
+de clientes, el canje real ni las evidencias de aceptación de la `2.0.0`.
+
+### Opción B: aplicaciones Azure independientes con SSO de G1
+
+Cada módulo despliega su frontend y su backend por separado. Los frontends
+usan una `Authority` común de G1, configurada por entorno
+(`Identity:Authority` u `OIDC_AUTHORITY`, según el consumidor). De discovery
+obtienen `issuer`, los endpoints OIDC y `jwks_uri`. Desde la red consumidora
+comprueba que discovery anuncia el emisor exacto y que el `jwks_uri` publicado
+es accesible por HTTPS con validación TLS, también detrás del proxy.
+
+Cada frontend conserva su propio `client_id`. Registra `redirect_uri` y
+`post_logout_redirect_uri` completos y exactos para el origen HTTPS y las
+rutas efectivas de esa aplicación. Configura CORS en G1 y en cada API con los
+orígenes HTTPS exactos autorizados (esquema, host y puerto), sin comodines ni
+rutas en el origen. Los dominios, certificados y registros deben venir de los
+propietarios del entorno.
+
+1. En un perfil de navegador limpio, inicia sesión en la aplicación A. G1
+   autentica a la persona y conserva su sesión mediante su propia cookie
+   `Secure` y `HttpOnly`. A recibe un código para su cliente, valida el callback
+   y canjea con su propio verifier PKCE.
+2. Abre B en el mismo perfil e inicia una nueva autorización mediante
+   navegación al mismo G1. Si la sesión de G1 sigue activa y la política no
+   requiere interacción (por ejemplo, consentimiento), no se repite el
+   inicio de sesión. B usa sus propios `state`, `nonce` y PKCE, y recibe un
+   código y tokens para su cliente y recurso. El SSO se apoya en la cookie de
+   G1 durante la navegación; A y B no comparten cookies de aplicación ni tokens.
+3. Al salir de A, limpia su estado local e inicia logout OIDC de G1 con el
+   retorno registrado de A. Completa la confirmación cuando el proveedor la
+   requiera. Comprueba que una nueva autorización desde B ya no reutiliza la
+   sesión de G1. Una sesión local de B o su access token ya emitido pueden
+   seguir activos: verifica su comportamiento según la política de B y la
+   vigencia del token, sin presumir cierre coordinado.
+
+La [matriz DEV5 de opción B][opcion-b] recoge las pruebas pendientes del
+despliegue. Esta guía no acredita SSO, CORS ni logout en Azure.
+
+### Permisos de servicio y endpoints intergrupales
+
+`g3-service` recibe `identity.users.verify` para `identity-api`. `g4-service` recibe
 `identity.contacts.read` para `identity-api`, `deportiva.scope.read` y
 `deportiva.integration.read` para `deportiva-api`, y
 `socios.quota.status.read`, `socios.events.read` y
 `socios.recipients.resolve` para `socios-api`. Los roles no conceden permisos
 y `RolePermission` no rellena el claim `permissions`.
-
-### Endpoints
 
 | Operación | Token | Respuesta |
 | --- | --- | --- |
@@ -62,51 +248,24 @@ Los tres aplican auditoría y minimización. Contactos admite
 `purpose=club-notification` y entre 1 y 100 `userIds`; más de 100 devuelve
 `400 INVALID_REQUEST`.
 
-### Errores y migración
+## Runtime 2.0.0
 
-Los tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`,
-`FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND` y
-`RATE_LIMITED`. Los endpoints existentes conservan `identity.*`, incluido
-`identity.internal_error`; la 2.0.0 no publica `INTERNAL_ERROR` porque G1.md no
-lo enumera. La equivalencia y el impacto están en la
-[nota de migración][migracion]. Mientras el runtime siga en 1.0.0, devolverá
-los códigos antiguos también en los tres endpoints.
-
-### Qué no cambia
-
-- Las rutas siguen en `/api/v1/identity`; la versión `2.0.0` es la del
-  documento OpenAPI.
-- La cookie de sesión se conserva para los endpoints de usuario existentes;
-  D-001 sigue abierta.
-- `cli_mock_spa` se conserva como fixture interno.
-- La 1.0.0 permanece en [`openapi.v1.yaml`][openapi] como referencia histórica.
-
-### Qué debes hacer tú
-
-1. No empieces a integrar la 2.0.0 hasta que DEV1 confirme la disponibilidad
-   del runtime y la PR contractual esté revisada.
-2. Si vas a preparar el cliente, genera tipos desde [`openapi.v2.yaml`][openapi2]
-   en una rama de tu módulo, sin sustituir aún la 1.0.0.
-3. Revisa tu mapeo de errores y tu configuración de audiencia.
-4. No solicites `offline_access` ni refresh tokens.
-5. Para servicio, lee el secreto de configuración externa; nunca lo incluyas
-   en el repositorio ni en el navegador.
-
-**Estado de la rama:** el host publica Swagger y el documento OpenAPI, y
-registra sesiones, logout de la API y catálogos. Dispone del montaje del
-selector y su POST; el arranque normal aún no registra el proveedor OIDC,
-la persistencia ni los endpoints de fixtures. `GET /api/v1/identity/me`,
-`GET /api/v1/identity/users/{userId}/summary` y
-`POST /api/v1/identity/users/lookup` están implementados en esta rama y
-cubiertos por las pruebas de contrato; la integración del host normal con un
-access token Bearer real sigue pendiente. Puedes generar el cliente ya;
-consulta la [matriz de pruebas][cobertura] y la
-[validación de fase A][validacion] para distinguir la cobertura de esta rama
-de las pruebas temporales con DEV2.
+**Estado de la rama:** el host publica Swagger y el documento OpenAPI `2.0.0` en
+`/openapi/v1.json`, con `openapi.v1.yaml` conservado como histórico, y registra
+sesiones, logout de la API, catálogos, OpenIddict, persistencia y los clientes
+intergrupales. En Development/Testing también registra el selector, los fixtures
+y `cli_mock_spa`; en Production no registra el cliente mock ni siembra fixtures.
+`GET /api/v1/identity/me`, `GET /api/v1/identity/users/{userId}/summary`,
+`POST /api/v1/identity/users/lookup` y los tres contratos intergrupales están
+implementados y cubiertos por las pruebas de contrato y la matriz T083 vigente
+**34/34** con tokens reales ([evidencia][t083-evidence]). El caso A35 cubre
+`/me` con la cookie de sesión dedicada; el diseño y las decisiones pendientes
+están en [`analisis-me-cookie-sid.md`][me-cookie]. Consulta la [matriz de pruebas][cobertura]
+y la [validación de fase A][validacion].
 
 ## Arranque local
 
-Desde la raíz del repositorio, con el SDK .NET `10.0.404`:
+Desde la raíz del repositorio, con el SDK .NET `10.0.405`:
 
 ```powershell
 dotnet dev-certs https --trust
@@ -127,14 +286,17 @@ académico es volátil y los datos se pierden al reiniciar ([ADR-0002][adr2]).
 
 ## Generar un cliente desde OpenAPI
 
-Fija la revisión de `openapi.v1.yaml` que consume tu módulo y la versión del
+Fija la revisión de `openapi.v2.yaml` que consume tu módulo y la versión del
 generador. Por ejemplo, con Node.js LTS, desde la raíz de tu proyecto
-TypeScript, copia allí el documento normativo y ejecuta:
+TypeScript, copia allí el documento normativo vigente y ejecuta:
 
 ```powershell
-npx --yes openapi-typescript@7.13.0 ./openapi.v1.yaml -o ./g1-identity.d.ts
+npx --yes openapi-typescript@7.13.0 ./openapi.v2.yaml -o ./g1-identity.d.ts
 npm install --save-exact openapi-fetch@0.17.0
 ```
+
+Si necesitas compatibilidad con el contrato histórico, usa `openapi.v1.yaml` de
+forma explícita y no mezcles tipos de ambas versiones.
 
 El primer comando genera los tipos de rutas, parámetros y respuestas. El
 segundo permite crear el cliente HTTP tipado; conserva el lockfile en el
@@ -163,7 +325,7 @@ OIDC, y no verifican por sí solos el JSON recibido.
 | --- | --- |
 | Emisor local | `https://localhost:7180` |
 | Descubrimiento | `GET /.well-known/openid-configuration`; comprueba que `issuer` coincida con el configurado y usa los endpoints y `jwks_uri` anunciados. |
-| Cliente del [quickstart][quickstart] | `cli_mock_spa`, cliente público registrado por el proveedor de DEV2 en el entorno temporal; no se registra en el arranque normal de esta rama. |
+| Cliente del [quickstart][quickstart] | `cli_mock_spa`, cliente público fixture. Se registra en Development/Testing y **no** en Production. |
 | URI de retorno del quickstart | `https://localhost:3000/callback`, para el ejemplo local; la URI usada debe coincidir exactamente con la registrada para el cliente. |
 | Scopes | `openid profile email identity.api` para el ejemplo; añade `offline_access` si necesitas refresh. Son los scopes de G1, no permisos de otros módulos. |
 | Flujo | `response_type=code` y `code_challenge_method=S256`; v1 no admite `plain`, flujo implícito, password grant ni `client_credentials` para identidad de usuario. |
@@ -198,25 +360,26 @@ OIDC, y no verifican por sí solos el JSON recibido.
 No aceptes un access token en G2, G3 o G4 solo por su firma ni por el scope
 `identity.api`. Cada API debe rechazarlo si no tiene esa audiencia
 explícitamente autorizada. La matriz definitiva sigue abierta en
-[D-016][d016]. El contrato contempla también `__Host-g1.session` (`HttpOnly`,
-`Secure`, `SameSite=Lax`); las escrituras con cookie requieren antiforgery.
-El ejemplo Bearer no decide BFF frente a SPA ([D-001][d001]).
+[D-016][d016]. En OpenAPI 2.0.0 `cookieAuth` representa la cookie de sesión
+dedicada `__Host-g1.api-session` (`HttpOnly`, `Secure`, `SameSite=Lax`), y la
+cookie SSO `__Host-g1.session` se documenta por separado como `ssoCookie`; la
+cookie SSO no autentica por sí sola los endpoints de usuario. Las escrituras con
+cookie requieren antiforgery. El ejemplo Bearer no decide BFF frente a SPA ([D-001][d001]).
 
 ### Sesión activa en `/me`, `/summary` y `/lookup`
 
 Los tres endpoints exigen una sesión activa, no solo un JWT con firma válida.
-Sin credencial, la API responde `401` con `identity.session.required`. Con una
-credencial presente pero sin `sid`, o con una sesión revocada, caducada, ajena
-o inexistente, responde `401` con `identity.session.invalid`. Si la sesión es
+Sin credencial, la API responde `401` con `identity.session.required`. Con la
+cookie SSO sola (sin la cookie dedicada ni `sid`), o con una sesión revocada,
+caducada, ajena o inexistente, responde `401` con `identity.session.invalid`. Si la sesión es
 válida pero falta el permiso exigido por `/summary` o `/lookup`, responde
 `403` con `identity.permission.denied`. `/me` no exige un permiso adicional.
 
 En OpenAPI, `/me` declara `Cache-Control: no-store` en el `200`; las pruebas
-de contrato verifican la cabecera en los tres endpoints, pero falta
-comprobarla en el host integrado. La comprobación de sesión se hace contra el
-almacén del host: un token de otro proveedor o un `sid` que no exista en ese
-almacén no basta. Las pruebas de contrato cubren estos casos; la repetición
-con el proveedor OIDC integrado sigue pendiente.
+de contrato verifican la cabecera en los tres endpoints. También se verificó
+en `/me` con el proveedor integrado temporal `80e6e8b`. La sesión se comprueba
+contra el almacén del host: un token de otro proveedor o un `sid` que no exista
+en ese almacén no basta. Queda repetirlo en la composición definitiva.
 
 ### Flujo verificado y aceptación pendiente de `/me`
 
@@ -228,16 +391,13 @@ entorno temporal. Con el proveedor en el puerto `7180` y el callback en el
 `form-action 'self'`. La composición temporal posterior pasó también entre
 orígenes al autorizar el destino de retorno validado.
 
-En la ejecución E2E registrada en la [validación de fase A][validacion]
-(1 de diciembre de 2026), el host temporal de DEV2 devolvió `404` con un
-Bearer real en `GET /api/v1/identity/me`; ese resultado es histórico y no
-describe el endpoint de esta rama. El endpoint está
-implementado y cubierto por las pruebas de contrato, pero la prueba E2E con
-un host que lo monte y comparta el almacén de sesiones sigue pendiente.
-Cuando se ejecute, usa el cliente del ejemplo anterior con un access token
-vigente y registra el `200` autenticado. Para SC-001, el recorrido desde un
-clon debe completarse en 15 minutos o menos. No registres códigos, tokens ni
-secretos.
+La [validación del candidato final][validacion-integrada] registra el host
+`dev1/integracion-g1-2.0.0-final@3ba9b13` (código `4ed511b`), el SDK `10.0.405`,
+el runtime `10.0.16` y el `/me` con Bearer real. La matriz T083 vigente es
+**34/34** ([evidencia][t083-evidence]), incluida la cookie de sesión dedicada A35
+([análisis][me-cookie]). Queda la aceptación formal. Para SC-001, el 2026-12-20 se
+midió el recorrido desde un clon limpio en **42 s** hasta el primer `/me` `200`
+([cierre DEV1][cierre-dev1]).
 
 ## Identidad, permisos y contacto
 
@@ -335,24 +495,34 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
 
 ## Validación pendiente
 
-- **DEV1:** revisión de exactitud contractual de esta guía (T058/FR-049) y
-  del CHANGELOG (T063/FR-050).
-- **DEV5:** ejecutar la prueba E2E de `/me` contra un host que monte el
-  endpoint y comparta el almacén de sesiones; registrar el `200`, el
-  `sessionId` y el `401 identity.session.invalid` tras el logout (T053).
+- **DEV1:** T064/T065/T093 técnicamente completadas y documentadas en
+  [`cierre-dev1-t093-t064-t065.md`](./cierre-dev1-t093-t064-t065.md); revisión
+  formal de la PR y aceptación externa de la guía/CHANGELOG siguen pendientes.
+- **DEV5:** repetir la prueba E2E de `/me` y el rechazo tras el logout en
+  la composición definitiva (T053/T092).
 - **G2, G3 o G4:** cuando el host integre el registro del cliente, OIDC,
   fixtures y `/me`, seguir la guía desde un clon y registrar un `200` de
   `/me` en 15 minutos o menos (SC-001). Falta además ejecutar con el host
   integrado las comprobaciones de audiencias, contacto y revocación.
-- **2.0.0 propuesta:** no se declara disponible hasta completar T073–T093.
-  La implementación de clientes, audiencias, permisos y endpoints debe
-  integrarse y probarse; esta guía solo describe el contrato acordado.
+- **2.0.0 vigente en runtime:** publicada en `/openapi/v1.json` con los cinco
+  clientes, la emisión y los tres endpoints intergrupales; la matriz T083 vigente
+  es **34/34**, incluida la cookie de sesión dedicada A35. Las conformidades
+  formales y determinadas decisiones siguen abiertas y no se declara por ello
+  un cierre administrativo completo.
+- **T056:** las ejecuciones programadas existentes en `main` corresponden a
+  `main@dac8e40`; no existe una ejecución programada de esta rama/PR y no se
+  declara superada por ello.
 
 [openapi]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
 [openapi2]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
-[g1]: G1.md
+[g1-v11]: G1.md
 [migracion]: ../../specs/001-g1-identidad-contrato-mock/contracts/MIGRATION-v2.md
-[tasks]: ../../specs/001-g1-identidad-contrato-mock/tasks.md
+[tasks-v2]: ../../specs/001-g1-identidad-contrato-mock/tasks.md
+[cierre-dev1]: ./cierre-dev1-t093-t064-t065.md
+[pr27]: https://github.com/adrianpascualdev/DCU/pull/27
+[module-e2e]: ../../tests/G1.Identity.E2E/ModuleClientSelectorSpecs.cs
+[oauth-composicion]: https://github.com/adrianpascualdev/DCU/blob/ff8c1621df111244301a35611f5466849382bf12/docs/g1/integracion-oauth-intergrupal.md#clientes-de-navegador
+[opcion-b]: validacion-dev5.md#opción-b-aceptación-en-azure
 [contrato]: ../../specs/001-g1-identidad-contrato-mock/contracts/README.md
 [changelog]: CHANGELOG-contrato.md
 [cobertura]: ../../tests/G1.Identity.ContractTests/README.md
@@ -361,6 +531,10 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
 [selector]: ../../src/G1.Identity.Mock.Ui/README.md
 [e2e]: ../../tests/G1.Identity.E2E/README.md#flujo-oauth-con-proveedor-externo-t053t070
 [validacion]: validacion-fase-a.md
+[validacion-integrada]: validacion-integracion-final.md
+[validacion-dev5]: validacion-dev5.md
+[t083-evidence]: evidencias/t083-34-34.txt
+[me-cookie]: analisis-me-cookie-sid.md
 [spec]: ../../specs/001-g1-identidad-contrato-mock/spec.md#55-superficie-del-contrato
 [d001]: ../decisions/pending-decisions.md#d-001-bff-con-cookies-o-spa-pública-con-tokens
 [d003]: ../decisions/pending-decisions.md#d-003-ámbitos-de-rol-y-propiedad-de-los-ámbitos

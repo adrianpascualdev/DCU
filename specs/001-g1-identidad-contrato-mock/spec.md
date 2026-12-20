@@ -369,7 +369,7 @@ Como responsable de G2, G3 o G4, quiero un contrato estable de clientes, audienc
 - **NFR-007**: El contrato DEBE validar contra OpenAPI 3.1 y DEBE poder consumirse con herramientas estándar de generación de clientes.
 - **NFR-008**: Las pruebas de contrato DEBEN completarse en menos de 5 minutos y las E2E en menos de 10 minutos en un entorno de CI estándar.
 - **NFR-009**: Los logs DEBEN ser estructurados, incluir `correlationId` y no DEBEN contener tokens, contraseñas ni datos personales innecesarios.
-- **NFR-010**: El mock DEBE funcionar en Linux y Windows con el SDK .NET 10.0.404 y Node.js LTS.
+- **NFR-010**: El mock DEBE funcionar en Linux y Windows con el SDK .NET 10.0.405 y Node.js LTS.
 - **NFR-011**: Los secretos de `g3-service` y `g4-service` DEBEN provenir del gestor de secretos del entorno, rotarse y no aparecer nunca en el repositorio, en logs ni en el navegador.
 - **NFR-012**: Los tres contratos intergrupales DEBEN aplicar minimización de datos y auditoría; las respuestas no DEBEN incluir campos no documentados ni datos de otra audiencia.
 
@@ -459,7 +459,7 @@ En la **1.0.0** no se publica ningún endpoint de contacto de terceros: `/connec
 | `g3-service` | Confidencial | Client Credentials | `identity-api` | `identity.api` | No |
 | `g4-service` | Confidencial | Client Credentials | `identity-api`, `deportiva-api`, `socios-api` | `identity.api`, `deportiva.api`, `socios.api` | No |
 
-Cada access token tiene una sola audiencia. Los clientes web pueden solicitar además `identity.api` cuando necesiten un endpoint de identidad de G1, pero no pueden combinar dos scopes de recurso en el mismo token. `cli_mock_spa` es un fixture interno y no forma parte de esta tabla.
+Cada access token tiene una sola audiencia. `g2-web` mantiene exclusivamente `openid profile deportiva.api` y no puede solicitar `identity.api` mientras D-019 siga pendiente. `g3-web` y `g4-web` pueden solicitar `identity.api` en un flujo separado cuando necesiten un endpoint de identidad de G1, pero ningún cliente web puede combinar dos scopes de recurso en el mismo token. `cli_mock_spa` es un fixture interno y no forma parte de esta tabla.
 
 **Permisos de servicio exactos**:
 
@@ -720,7 +720,7 @@ Los detalles de versión, compatibilidad y limitaciones están en `docs/g1/diagn
 - Los consumidores usan bibliotecas OIDC estándar y no implementan criptografía propia.
 - El mock se ejecuta solo en desarrollo y pruebas; nunca se expone en producción.
 - Los datos de las personas son ficticios y no representan personas reales.
-- El entorno de desarrollo dispone de .NET SDK 10.0.404, Node.js LTS y acceso a NuGet y npm.
+- El entorno de desarrollo dispone de .NET SDK 10.0.405, Node.js LTS y acceso a NuGet y npm.
 - La fase B se especificará antes de implementarse; esta especificación no autoriza a escribir el servidor real.
 - La constitución sigue vigente. La excepción de persistencia de ADR-0002 quedó ratificada por equipo G1 el 2026-11-25 para el alcance académico; cualquier uso con datos reales exige antes la persistencia relacional y su propia decisión.
 - El contrato puede evolucionar; los cambios incompatibles siguen la política de versionado.
@@ -752,7 +752,7 @@ Las decisiones se registran también en `docs/decisions/pending-decisions.md`. L
 | D-016 | Audiencias definitivas por API | Un token para `identity-api` no debe aceptarse por defecto en G2/G3/G4 | Resuelta por G1.md v1.1: `identity-api`, `deportiva-api`, `socios-api`, `g4-api`; una por token; validar `aud` en cada API | Implementación T073–T093 |
 | D-017 | Fuente de los datos de contacto para comunicaciones de G4 | G4 necesita correo o teléfono, pero G1 no debe convertirse en directorio | Sustituida por G1.md v1.1: `POST /contacts/lookup` con permiso de servicio, consentimiento y minimización; G4 no conserva copias | Implementación T073–T093 |
 | D-018 | Modelo de permisos internos de usuario | G1.md separa roles y permisos; falta el modelo explícito | `UserPermissionAssignment` o equivalente, separado de `RolePermission`, auditado y deny-by-default | DEV2/DEV3/DEV4 |
-| D-019 | Token `identity-api` para delegación desde backends de módulo | El backend recibe un token de su audiencia, no de `identity-api` | Acordar segundo flujo interactivo o intercambio; no relajar `aud` | G1/G2/G3 |
+| D-019 | Token `identity-api` para delegación desde backends de módulo | El backend recibe un token de su audiencia, no de `identity-api` | Acordar segundo flujo interactivo o intercambio; no relajar `aud`. Mientras siga pendiente, `g2-web` no solicita `identity.api` | G1/G2/G3 |
 | D-020 | Propiedad de contactos, tutor-menor, licencias, seguros y expediente federativo | G1.md amplía el alcance; la constitución atribuye parte a G2 | Confirmar reparto y, si contradice un MUST, enmendar la constitución antes de implementar | Responsable del proyecto/G1/G2 |
 | D-021 | Modelo y ciclo de vida del consentimiento de contactos | El endpoint solo devuelve canales consentidos; falta cómo se registra y revoca | Consentimiento por canal y propósito, con fecha, revocación, auditoría y regla para menores | DEV3/DEV4 |
 | D-022 | Revocación de permisos internos de usuario | Un JWT ya emitido conserva claims hasta `exp`; no se debe prometer revocación inmediata | Nuevas emisiones y `/me` reflejan asignaciones vigentes; JWT anterior hasta `exp`; sesiones de G1 intactas; sin introspección ni mecanismo distribuido | G1/DEV2/DEV4 |
@@ -766,7 +766,7 @@ D-002, D-003, D-004, D-005 y D-017 quedaron cerradas para la fase A en el alcanc
 - Aprobación de esta especificación. ADR-0002 quedó ratificado por equipo G1 el 2026-11-25 para el alcance académico, por lo que no bloquea la implementación del mock de fase A. ADR-0001 bloquea la arquitectura de la fase B, pero no impide el mock de fase A con OpenIddict como motor temporal.
 - Ratificación de D-001 (transporte definitivo), D-004 (valores de producción) y D-005 (revocación de access tokens) antes de la fase B; D-002 y D-003 quedan aprobadas para la fase A, con la verificación de ámbitos de D-003 en la fase C.
 - Implementación de la 2.0.0 propuesta (T073–T093) y cierre de D-018 (permisos internos), D-019 (token de delegación), D-020 (propiedad de datos ampliada) y D-021 (consentimiento de contactos) antes de declarar la integración completa.
-- Disponibilidad de .NET SDK 10.0.404 y de los paquetes verificados.
+- Disponibilidad de .NET SDK 10.0.405 y de los paquetes verificados.
 - Coordinación con G2, G3 y G4 para la validación del catálogo provisional y la matriz de audiencias.
 - Coordinación con G3 para el contrato de datos de contacto que consume G4 (D-017).
 - Definición de la matriz de permisos por parte de G1 con los propietarios de módulo.

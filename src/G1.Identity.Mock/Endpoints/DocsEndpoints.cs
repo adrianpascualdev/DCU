@@ -52,6 +52,8 @@ namespace G1.Identity.Mock.Endpoints
             CancellationToken cancellationToken)
         {
             var provider = context.RequestServices.GetRequiredService<ContractDocumentProvider>();
+            var document = await provider.GetDocumentAsync(cancellationToken).ConfigureAwait(false);
+            ContractDocumentInvariants.Verify(document);
             var json = OpenApiDocumentWriter.Write(await provider.GetJsonAsync(cancellationToken).ConfigureAwait(false));
             var etag = OpenApiDocumentWriter.ComputeETag(json);
 

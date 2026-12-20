@@ -18,7 +18,7 @@ namespace G1.Identity.ContractTests
         {
             Assert.Equal(expectedStatus, response.StatusCode);
 
-            using var reader = new StreamReader(Path.Combine(AppContext.BaseDirectory, @"openapi.v1.yaml"));
+            using var reader = new StreamReader(Path.Combine(AppContext.BaseDirectory, @"openapi.v2.yaml"));
             var yaml = new YamlStream();
             yaml.Load(reader);
             var contract = (YamlMappingNode)yaml.Documents.Single().RootNode;

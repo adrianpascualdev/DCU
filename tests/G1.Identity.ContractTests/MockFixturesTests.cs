@@ -734,20 +734,12 @@ namespace G1.Identity.ContractTests
                 [@"Identity:Cors:AllowedOrigins:0"] = @"https://localhost:3000",
             });
 
-            builder.Configure();
-            builder.Services.AddIdentityPersistence($@"MockFixturesTests_{Guid.NewGuid():N}");
+            builder.Configure().ConfigureIdentityHost(services => services.AddIdentityPersistence($@"MockFixturesTests_{Guid.NewGuid():N}"));
             builder.WebHost.UseUrls(@"http://127.0.0.1:0");
 
             var app = builder.Build();
 
-            using (var scope = app.Services.CreateScope())
-            {
-                var dbContext = scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
-                await dbContext.Database.EnsureCreatedAsync(cancellationToken);
-                await SeedData.EnsureSeedDataAsync(dbContext, cancellationToken);
-            }
-
-            app.UseMiddlewares();
+            await app.UseMiddlewaresAsync(cancellationToken);
             app.MapMockPersonaEndpoints();
             await app.StartAsync(cancellationToken);
 

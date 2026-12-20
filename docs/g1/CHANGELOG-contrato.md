@@ -60,6 +60,14 @@ cumplida por el runtime.
 - La autenticación por cookie para los endpoints de usuario existentes, junto
   con Bearer. G1.md no elimina ese transporte y D-001 sigue abierta; no se
   debilitan las validaciones de sesión.
+- `g2-web` mantiene exclusivamente `openid profile deportiva.api` y no puede
+  solicitar `identity.api` mientras D-019 siga pendiente (decisión DEV2 del
+  2026-12-20).
+- El contrato histórico `openapi.v1.yaml` se conserva sin cambios. En la
+  `2.0.0`, `cookieAuth` representa la cookie dedicada
+  `__Host-g1.api-session` y la cookie SSO `__Host-g1.session` se documenta
+  separada como `ssoCookie`. El cambio de nombre de cookie en `cookieAuth` es
+  incompatible respecto a `1.0.0` y queda registrado en `MIGRATION-v2.md`.
 
 ### Eliminado
 

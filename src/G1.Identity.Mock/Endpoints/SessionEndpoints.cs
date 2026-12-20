@@ -1,6 +1,7 @@
 using System.Text.Json;
 
 using G1.Identity.Mock.Abstractions;
+using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Exceptions;
 using G1.Identity.Mock.Extensions;
 using G1.Identity.Mock.Filters;
@@ -109,6 +110,7 @@ namespace G1.Identity.Mock.Endpoints
                 RecordRevocation(auditService, context, userId, sessionId);
             }
 
+            await SessionCookieAuthentication.SignOutIfInactiveAsync(context).ConfigureAwait(false);
             context.Response.StatusCode = StatusCodes.Status204NoContent;
         }
 
@@ -149,6 +151,8 @@ namespace G1.Identity.Mock.Endpoints
                 RecordRevocation(auditService, context, userId, @"all_sessions");
             }
 
+            await SessionCookieAuthentication.SignOutIfInactiveAsync(context).ConfigureAwait(false);
+
             context.Response.StatusCode = StatusCodes.Status204NoContent;
         }
 
@@ -178,6 +182,7 @@ namespace G1.Identity.Mock.Endpoints
                 auditService.Record(Constants.AuditEvents.TokenRevoked, userId, currentSessionId, @"success", correlationId);
             }
 
+            await SessionCookieAuthentication.SignOutIfInactiveAsync(context).ConfigureAwait(false);
             context.Response.StatusCode = StatusCodes.Status204NoContent;
         }
 

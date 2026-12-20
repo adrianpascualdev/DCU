@@ -1,11 +1,11 @@
-# Contrato de identidad G1 — versión 2.0.0 (propuesta)
+# Contrato de identidad G1 — versión 2.0.0
 
 - **Propietario**: equipo G1 (Infraestructura).
 - **Consumidores**: G2 (Gestión Deportiva), G3 (Socios y Cuotas) y G4 (Comunicaciones y Equipaciones).
 - **Base normativa**: acuerdo de integración [`docs/g1/G1.md`](../../../docs/g1/G1.md), versión 1.1 del 2 de diciembre de 2026. Si el contrato y el acuerdo no coinciden, manda el acuerdo y se corrige el contrato.
-- **Estado**: **propuesta contractual 2.0.0**. La implementación de referencia de esta rama sigue sirviendo el contrato [`openapi.v1.yaml`](./openapi.v1.yaml) (1.0.0) hasta completar T073–T093. No se declara cumplida por el runtime.
-- **Documento normativo propuesto**: [`openapi.v2.yaml`](./openapi.v2.yaml), OpenAPI 3.1.
-- **Contrato histórico**: [`openapi.v1.yaml`](./openapi.v1.yaml), `info.version=1.0.0`.
+- **Estado**: **contrato vigente 2.0.0**. El runtime de referencia publica [`openapi.v2.yaml`](./openapi.v2.yaml) en `/openapi/v1.json` y Swagger UI; la publicación técnica no sustituye las conformidades formales ni el cierre de tareas.
+- **Documento normativo vigente**: [`openapi.v2.yaml`](./openapi.v2.yaml), OpenAPI 3.1.
+- **Contrato histórico**: [`openapi.v1.yaml`](./openapi.v1.yaml), `info.version=1.0.0`, conservado sin cambios para trazabilidad.
 - **Migración**: [`MIGRATION-v2.md`](./MIGRATION-v2.md).
 - **Guía de consumo**: [`docs/g1/guia-consumo-identidad.md`](../../../docs/g1/guia-consumo-identidad.md).
 - **Cambios**: [`docs/g1/CHANGELOG-contrato.md`](../../../docs/g1/CHANGELOG-contrato.md).
@@ -112,11 +112,13 @@ Los errores OAuth de `/connect/*` usan el formato estándar (`invalid_request`, 
 
 ## 7. Claims
 
-**Access token de usuario**: `iss`, `aud` (una), `sub` (`userId`), `client_id`, `scope`, `exp`, `iat`, `nbf`, `jti`, `sid`, `name`, `roles`, `permissions`, `email_verified`, `phone_verified`.
+**Access token de usuario**: `iss`, `aud` (una), `sub` (`userId`), `client_id`, `scope`, `exp`, `iat`, `nbf`, `jti`, `sid`, `name`, `roles`, `permissions`, `phone_verified`; con el scope `email` concedido, además `email` y `email_verified`.
 
 **Access token de servicio**: `iss`, `aud` (una), `sub` (el `client_id`; no representa a una persona), `client_id`, `scope`, `exp`, `iat`, `nbf`, `jti`, `permissions`. Sin `sid` ni `roles`.
 
-**ID token**: `iss`, `aud` (el `client_id`), `sub`, `exp`, `iat`, `auth_time`, `nonce`, `amr`, `sid`; con `profile`, `name` y `roles`; con `email`, `email` y `email_verified`. No se acepta como bearer de API.
+**ID token**: `iss`, `aud` (el `client_id`), `sub`, `exp`, `iat`, `auth_time`, `nonce`, `amr`, `sid`; con `profile`, `name` y `roles`; con `email` concedido, además `email` y `email_verified`. No se acepta como bearer de API.
+
+**UserInfo GET/POST**: `sub` y `name`; con `email` concedido, también `email` y `email_verified` (boolean JSON). No devuelve `roles`, aunque los roles sigan siendo claims de los tokens, ni datos de terceros. Los módulos que necesitan roles consumen el access token o `/me` según su contrato.
 
 Los roles y permisos son una fotografía del momento de emisión. La ventana máxima es la vida del access token.
 
@@ -136,6 +138,8 @@ Los roles y permisos son una fotografía del momento de emisión. La ventana má
 
 ## 10. Verificación
 
-- `openapi.v1.yaml` sigue siendo el contrato que valida la implementación actual y las pruebas de contrato/E2E.
-- `openapi.v2.yaml` se valida con Redocly y se compara con `oasdiff` contra la 1.0.0. Los cambios incompatibles están documentados en `MIGRATION-v2.md`.
-- La implementación de la 2.0.0 queda repartida en T073–T093. No se declara terminada ni se debilitan las pruebas de la 1.0.0 para simular una validación de runtime que aún no existe.
+- `openapi.v2.yaml` es el contrato vigente publicado en runtime y se valida contra el documento servido, las rutas reales y las pruebas HTTP de contrato/E2E.
+- `openapi.v1.yaml` se conserva como referencia histórica 1.0.0 sin cambios; sus pruebas específicas permanecen.
+- Redocly valida ambas versiones y `oasdiff` compara 1.0.0→2.0.0 con los cinco cambios incompatibles intencionados documentados en `MIGRATION-v2.md`.
+- `scripts/export-openapi.sh` regenera y comprueba la copia incrustada 2.0.0, valida el histórico 1.0.0 y verifica el documento servido por HTTP, Swagger UI, ETag/304 y CSP.
+- La publicación técnica de la 2.0.0 no declara por sí sola conformidades formales ni cierra tareas o decisiones.
