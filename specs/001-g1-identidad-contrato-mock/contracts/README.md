@@ -118,6 +118,8 @@ Los errores OAuth de `/connect/*` usan el formato estándar (`invalid_request`, 
 
 **ID token**: `iss`, `aud` (el `client_id`), `sub`, `exp`, `iat`, `auth_time`, `nonce`, `amr`, `sid`; con `profile`, `name` y `roles`; con `email` concedido, además `email` y `email_verified`. No se acepta como bearer de API.
 
+**UserInfo GET/POST**: `sub` y `name`; con `email` concedido, también `email` y `email_verified` (boolean JSON). No devuelve `roles`, aunque los roles sigan siendo claims de los tokens, ni datos de terceros. Los módulos que necesitan roles consumen el access token o `/me` según su contrato.
+
 Los roles y permisos son una fotografía del momento de emisión. La ventana máxima es la vida del access token.
 
 ## 8. Cabeceras y CORS

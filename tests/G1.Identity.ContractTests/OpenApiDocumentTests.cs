@@ -128,9 +128,61 @@ namespace G1.Identity.ContractTests
             Assert.Contains(@"SSO", Scalar(sso, @"description"), StringComparison.Ordinal);
         }
 
+        [Fact]
+        public void HistoricalV1OperationsRemainAvailableInCurrentV2Contract()
+        {
+            var historical = LoadContract(@"openapi.v1.yaml");
+            var current = LoadContract(@"openapi.v2.yaml");
+            var historicalOperations = GetOperationKeys(historical);
+            var currentOperations = GetOperationKeys(current);
+
+            Assert.Equal(19, historicalOperations.Count);
+            Assert.Equal(23, currentOperations.Count);
+            Assert.All(historicalOperations, operation => Assert.Contains(operation, currentOperations));
+            Assert.Equal(
+                new[]
+                {
+                    @"GET /api/v1/identity/me/delegations/{subjectUserId}",
+                    @"GET /api/v1/identity/users/{userId}/verification",
+                    @"POST /api/v1/identity/contacts/lookup",
+                    @"POST /connect/userinfo",
+                },
+                currentOperations.Except(historicalOperations, StringComparer.Ordinal)
+                    .OrderBy(operation => operation, StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public void CurrentUserInfoContractDocumentsOnlyClaimsExposedByRuntimeForBothVerbs()
+        {
+            var contract = LoadContract(@"openapi.v2.yaml");
+            var paths = Map(contract, @"paths");
+            var userInfo = Map(paths[@"/connect/userinfo"]);
+            Assert.Equal([@"get", @"post"], userInfo.Keys.OrderBy(method => method, StringComparer.Ordinal).ToArray());
+            var postRequestBody = Map(userInfo[@"post"], @"requestBody");
+            Assert.Equal(@"true", Scalar(postRequestBody, @"required"));
+            Assert.True(Map(postRequestBody, @"content").ContainsKey(@"application/x-www-form-urlencoded"));
+
+            foreach (var method in new[] { @"get", @"post" })
+            {
+                var operation = Map(userInfo[method]);
+                Assert.Contains(@"No devuelve roles", Scalar(operation, @"description"), StringComparison.OrdinalIgnoreCase);
+                var responses = Map(operation, @"responses");
+                var success = Map(responses, @"200");
+                var content = Map(success, @"content");
+                var jsonContent = Map(content, @"application/json");
+                var schemaReference = Scalar(Map(jsonContent, @"schema"), @"$ref");
+                Assert.Equal(@"#/components/schemas/UserInfoResponse", schemaReference);
+                var schemas = Map(contract, @"components", @"schemas");
+                Assert.False(Map(schemas[@"UserInfoResponse"]).ContainsKey(@"roles"));
+                var examples = Map(jsonContent, @"examples");
+                var example = Map(examples, @"default");
+                Assert.False(Map(example, @"value").ContainsKey(@"roles"));
+            }
+        }
+
         [Theory]
         [InlineData(@"openapi.v1.yaml", 19)]
-        [InlineData(@"openapi.v2.yaml", 22)]
+        [InlineData(@"openapi.v2.yaml", 23)]
         public void AllContractOperationsHaveSuccessAndErrorExamples(string fileName, int expectedOperations)
         {
             var contract = LoadContract(fileName);
@@ -191,6 +243,15 @@ namespace G1.Identity.ContractTests
             Assert.All(emptyResponses, response => Assert.True(
                 Map(response.Value).ContainsKey(@"x-success-example"),
                 $@"La respuesta {response.Key} sin cuerpo debe conservar x-success-example."));
+        }
+
+        private static HashSet<string> GetOperationKeys(YamlMappingNode contract)
+        {
+            return Map(contract, @"paths")
+                .SelectMany(path => Map(path.Value)
+                    .Where(method => HttpMethods.Contains(method.Key, StringComparer.OrdinalIgnoreCase))
+                    .Select(method => $"{method.Key.ToUpperInvariant()} {path.Key}"))
+                .ToHashSet(StringComparer.Ordinal);
         }
 
         private static YamlMappingNode LoadContract(string fileName)
@@ -261,7 +322,7 @@ namespace G1.Identity.ContractTests
         private static bool HasExample(YamlNode response)
         {
             var map = Map(response);
-            if (map.ContainsKey(@"x-success-example"))
+            if (map.ContainsKey(@"x-success-example") || map.ContainsKey(@"x-error-example"))
             {
                 return true;
             }

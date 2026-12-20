@@ -92,9 +92,9 @@ namespace G1.Identity.Mock.OpenApi
                 }
             }
 
-            if (operations.Count != 22)
+            if (operations.Count != 23)
             {
-                throw new InvalidOperationException($@"El documento publicado debe contener 22 operaciones; se encontraron {operations.Count}.");
+                throw new InvalidOperationException($@"El documento publicado debe contener 23 operaciones; se encontraron {operations.Count}.");
             }
 
             foreach (var operation in operations)
@@ -154,7 +154,8 @@ namespace G1.Identity.Mock.OpenApi
 
         private static bool HasExample(IOpenApiResponse response)
         {
-            if (response.Extensions?.ContainsKey(@"x-success-example") == true)
+            if (response.Extensions?.ContainsKey(@"x-success-example") == true
+                || response.Extensions?.ContainsKey(@"x-error-example") == true)
             {
                 return true;
             }

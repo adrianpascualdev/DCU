@@ -99,7 +99,7 @@ PYTHON
 }
 
 validate_current_document() {
-    validate_document "$1" "2.0.0" 21 30 22 6
+    validate_document "$1" "2.0.0" 21 30 23 6
 }
 
 validate_historical_document() {

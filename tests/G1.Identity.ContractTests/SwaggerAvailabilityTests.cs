@@ -111,7 +111,7 @@ namespace G1.Identity.ContractTests
             Assert.Equal(@"G1 Identity API 2.0.0", Constants.OpenApi.SwaggerTitle);
             Assert.Equal(6, document[@"tags"]?.AsArray().Count);
             Assert.Equal(21, document[@"paths"]?.AsObject().Count);
-            Assert.Equal(22, ExtractJsonOperations(document).Count);
+            Assert.Equal(23, ExtractJsonOperations(document).Count);
             Assert.Equal(30, document[@"components"]?[@"schemas"]?.AsObject().Count);
             Assert.Equal(
                 @"__Host-g1.api-session",
@@ -175,7 +175,7 @@ namespace G1.Identity.ContractTests
             var document = JsonNode.Parse(await documentResponse.Content.ReadAsStringAsync(cancellationToken))?.AsObject()
                 ?? throw new InvalidOperationException(@"El documento publicado no es un objeto JSON.");
             var operations = ExtractJsonOperations(document).Keys.ToArray();
-            Assert.Equal(22, operations.Length);
+            Assert.Equal(23, operations.Length);
 
             foreach (var operation in operations)
             {
@@ -186,7 +186,11 @@ namespace G1.Identity.ContractTests
                     .Replace(@"{sessionId}", @"ses_contract_probe", StringComparison.Ordinal)
                     .Replace(@"{subjectUserId}", @"usr_player_minor", StringComparison.Ordinal);
                 using var request = new HttpRequestMessage(new HttpMethod(method), path);
-                if (method is @"POST" or @"PUT" or @"PATCH")
+                if (operation is @"POST /connect/userinfo")
+                {
+                    request.Content = new FormUrlEncodedContent(new Dictionary<string, string>());
+                }
+                else if (method is @"POST" or @"PUT" or @"PATCH")
                 {
                     request.Content = new StringContent(@"{}", Encoding.UTF8, @"application/json");
                 }

@@ -231,6 +231,76 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
+        public async Task UserInfoGetAndPostMatchTheContractWithoutRoles()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await OidcHost.CreateAsync(cancellationToken);
+            var tokens = await IssueTokensForScopesAsync(
+                host.Client,
+                "openid profile email identity.api",
+                cancellationToken);
+
+            using var getRequest = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo");
+            getRequest.Headers.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+            using var getResponse = await host.Client.SendAsync(getRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                getResponse,
+                "/connect/userinfo",
+                "get",
+                HttpStatusCode.OK,
+                cancellationToken);
+            using var getBody = JsonDocument.Parse(await getResponse.Content.ReadAsStringAsync(cancellationToken));
+            Assert.False(getBody.RootElement.TryGetProperty("roles", out _));
+
+            using var postRequest = new HttpRequestMessage(HttpMethod.Post, "/connect/userinfo")
+            {
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>()),
+            };
+            postRequest.Headers.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+            using var postResponse = await host.Client.SendAsync(postRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                postResponse,
+                "/connect/userinfo",
+                "post",
+                HttpStatusCode.OK,
+                cancellationToken);
+            using var postBody = JsonDocument.Parse(await postResponse.Content.ReadAsStringAsync(cancellationToken));
+            Assert.False(postBody.RootElement.TryGetProperty("roles", out _));
+            Assert.Equal(getBody.RootElement.GetRawText(), postBody.RootElement.GetRawText());
+
+            using var invalidGetRequest = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo");
+            invalidGetRequest.Headers.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "invalid-token");
+            using var invalidGetResponse = await host.Client.SendAsync(invalidGetRequest, cancellationToken);
+            Assert.Empty(await invalidGetResponse.Content.ReadAsByteArrayAsync(cancellationToken));
+            Assert.NotEmpty(invalidGetResponse.Headers.WwwAuthenticate);
+            await ContractResponseAssertions.MatchesAsync(
+                invalidGetResponse,
+                "/connect/userinfo",
+                "get",
+                HttpStatusCode.Unauthorized,
+                cancellationToken);
+
+            using var invalidPostRequest = new HttpRequestMessage(HttpMethod.Post, "/connect/userinfo")
+            {
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>()),
+            };
+            invalidPostRequest.Headers.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "invalid-token");
+            using var invalidPostResponse = await host.Client.SendAsync(invalidPostRequest, cancellationToken);
+            Assert.Empty(await invalidPostResponse.Content.ReadAsByteArrayAsync(cancellationToken));
+            Assert.NotEmpty(invalidPostResponse.Headers.WwwAuthenticate);
+            await ContractResponseAssertions.MatchesAsync(
+                invalidPostResponse,
+                "/connect/userinfo",
+                "post",
+                HttpStatusCode.Unauthorized,
+                cancellationToken);
+        }
+
+        [Fact]
         public async Task UserInfoSerializesFalseEmailVerifiedAsBoolean()
         {
             var cancellationToken = TestContext.Current.CancellationToken;

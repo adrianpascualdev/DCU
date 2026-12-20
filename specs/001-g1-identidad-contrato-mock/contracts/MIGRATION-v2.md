@@ -82,7 +82,7 @@ oasdiff breaking \
   specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
 ```
 
-Resultado: **5 cambios** detectables por la herramienta (4 errores y 1 aviso).
+Resultado actualizado: **6 diferencias** detectables por la herramienta (5 incompatibilidades aprobadas de la migración y 1 corrección de contrato/runtime previa a publicar la 2.0.0). La corrección adicional afecta a la descripción del error 401 de UserInfo; no cambia el runtime ni modifica el contrato histórico v1.
 
 | Regla | Cambio | Base en G1.md | Valoración |
 | --- | --- | --- | --- |
@@ -91,6 +91,9 @@ Resultado: **5 cambios** detectables por la herramienta (4 errores y 1 aviso).
 | `request-property-enum-value-removed` | Se retira `refresh_token` de `token_type_hint` en `/connect/revoke` | La misma regla anterior: no hay refresh tokens que revocar en los clientes intergrupales | Intencionado: se evita documentar una capacidad que el acuerdo no concede |
 | `request-property-removed` | Se retira el campo `refresh_token` de la petición de token | La misma regla anterior | Intencionado: la petición de token no acepta refresh |
 | `api-security-component-api-key-name-changed` | El esquema `cookieAuth` cambia de `name: __Host-g1.session` a `name: __Host-g1.api-session` | Decisión DEV2 del 2026-12-20: `cookieAuth` representa la cookie dedicada de la API; la cookie SSO se documenta separada como `ssoCookie` | Intencionado: el contrato 1.0.0 se conserva sin cambios; los consumidores de la 2.0.0 deben leer la cookie dedicada para endpoints de usuario |
+| `response-media-type-removed` | UserInfo GET 401 deja de anunciar `application/problem+json`; el runtime responde sin cuerpo y con `WWW-Authenticate: Bearer` | Comprobación HTTP de DEV2 en el host actual: GET y POST con bearer inválido devuelven 401, cabecera Bearer y cuerpo vacío | Corrección contractual previa a la publicación: se retira la promesa de un cuerpo ProblemDetails que el runtime no emite. `openapi.v1.yaml` permanece intacto; no se cambia comportamiento HTTP |
+
+Los cinco cambios anteriores son las incompatibilidades intencionadas de la versión mayor. Esta sexta diferencia es una corrección de contrato v2 frente al comportamiento real, no una nueva incompatibilidad de la API desplegada. `scripts/check-openapi-2.0.sh` espera las seis diferencias y falla ante cualquier otra.
 
 `oasdiff` **no detecta** los cambios semánticos de audiencia, permisos, clientes ni códigos de error, porque el documento 1.0.0 no los modelaba como esquemas. Por eso esta nota de migración es normativa y acompaña al diff automático.
 
@@ -107,7 +110,7 @@ Resultado: **5 cambios** detectables por la herramienta (4 errores y 1 aviso).
 ## Verificación
 
 - Redocly: `openapi.v2.yaml` válido, con los avisos estructurales preexistentes y el aviso documentado de `ssoCookie`; `openapi.v1.yaml` histórico sigue válido.
-- `oasdiff`: los 5 cambios anteriores, todos intencionados y documentados; el control estricto de CI exige exactamente esos cinco.
+- `oasdiff`: 6 diferencias conocidas (las cinco incompatibilidades intencionadas y la corrección pre-publicación del 401 de UserInfo); el control estricto exige exactamente estas seis y falla ante cualquier otra.
 - `scripts/export-openapi.sh all` comprueba el bundle 2.0.0, la copia incrustada, el documento servido en `/openapi/v1.json`, Swagger UI, ETag/304, CSP y la validez del histórico 1.0.0.
-- Las pruebas HTTP de contrato comparan el documento servido con `openapi.v2.yaml` y comprueban que sus 22 operaciones están enrutadas en el host real.
+- Las pruebas HTTP de contrato comparan el documento servido con `openapi.v2.yaml` y comprueban que sus 23 operaciones están enrutadas en el host real; las 19 operaciones de v1 mantienen correspondencia por método y ruta.
 - La publicación técnica de la 2.0.0 no sustituye las conformidades formales, la aceptación de T083/T093 ni el cierre de decisiones abiertas.

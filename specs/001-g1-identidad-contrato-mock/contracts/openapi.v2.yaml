@@ -466,9 +466,10 @@ paths:
       operationId: getUserInfo
       summary: Claims del usuario autenticado
       description: |
-        Devuelve solo los datos de la persona autenticada. Acepta cualquier access token de
-        usuario emitido por G1, sea cual sea su audiencia. Con `profile` incluye `name` y
-        `roles`; con `email`, `email` y `email_verified`. Un token de servicio responde 401.
+        Devuelve solo los datos propios de la persona autenticada. Acepta cualquier access token
+        de usuario emitido por G1, sea cual sea su audiencia. Con `profile` incluye `name`; con
+        `email`, `email` y `email_verified`. No devuelve roles ni datos de terceros. Un token de
+        servicio responde 401.
       security:
         - bearerAuth: []
       responses:
@@ -488,20 +489,71 @@ paths:
                   value:
                     sub: usr_01HXCOACHANA
                     name: Ana Entrenadora
-                    roles: [coach]
                     email: ana.entrenadora@example.test
                     email_verified: true
         '401':
-          description: Token ausente, caducado, inválido o de servicio.
+          description: Token ausente, caducado, inválido o de servicio. La cabecera Bearer comunica el error.
           headers:
             WWW-Authenticate:
               schema:
                 type: string
                 example: Bearer error="invalid_token"
-          content:
-            application/problem+json:
+          x-error-example:
+            httpStatus: 401
+            headers:
+              WWW-Authenticate: Bearer error="invalid_token"
+            body: null
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    post:
+      tags: [OIDC]
+      operationId: postUserInfo
+      summary: Claims del usuario autenticado (POST)
+      description: |
+        Método POST equivalente a GET para clientes que usan el envío de token Bearer por
+        cabecera Authorization. Devuelve solo `sub` y `name`; con `email`, añade `email` y
+        `email_verified`. No devuelve roles ni datos de terceros. Un token de servicio responde 401.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+            example: {}
+      responses:
+        '200':
+          description: Claims OIDC del usuario autenticado.
+          headers:
+            Cache-Control:
               schema:
-                $ref: '#/components/schemas/ProblemDetails'
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInfoResponse'
+              examples:
+                default:
+                  value:
+                    sub: usr_01HXCOACHANA
+                    name: Ana Entrenadora
+                    email: ana.entrenadora@example.test
+                    email_verified: true
+        '401':
+          description: Token ausente, caducado, inválido o de servicio. La cabecera Bearer comunica el error.
+          headers:
+            WWW-Authenticate:
+              schema:
+                type: string
+                example: Bearer error="invalid_token"
+          x-error-example:
+            httpStatus: 401
+            headers:
+              WWW-Authenticate: Bearer error="invalid_token"
+            body: null
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
@@ -2137,10 +2189,6 @@ components:
           pattern: '^usr_'
         name:
           type: string
-        roles:
-          type: array
-          items:
-            type: string
         email:
           type: string
           format: email
