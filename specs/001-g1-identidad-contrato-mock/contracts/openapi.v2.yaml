@@ -106,7 +106,7 @@ x-oauth-clients:
     browser: true
     refreshTokens: false
     defaultAudience: socios-api
-    scopes: [openid, profile, email, identity.api, socios.api]
+    scopes: [openid, profile, identity.api, socios.api]
     redirectUris: [https://localhost:5173/auth/callback]
     postLogoutRedirectUris: [https://localhost:5173/auth/logout-callback]
   - clientId: g4-web
@@ -118,7 +118,7 @@ x-oauth-clients:
     browser: true
     refreshTokens: false
     defaultAudience: g4-api
-    scopes: [openid, profile, email, identity.api, g4.api]
+    scopes: [openid, profile, identity.api, g4.api]
     redirectUris: [https://localhost:5173/auth/callback]
     postLogoutRedirectUris: [https://localhost:5173/auth/logout-callback]
   - clientId: g3-service

@@ -81,7 +81,7 @@ namespace Microsoft.Extensions.DependencyInjection
                     .AddEventHandler(
                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ValidateAuthorizationRequestContext>()
                             .UseScopedHandler<ValidateIntegrationAuthorizationScopesHandler>()
-                            .SetOrder(OpenIddictServerHandlers.Authentication.ValidateScopePermissions.Descriptor.Order + 500)
+                            .SetOrder(OpenIddictServerHandlers.Authentication.ValidateGrantTypePermissions.Descriptor.Order - 500)
                             .Build())
                     .AddEventHandler(
                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ValidateTokenRequestContext>()

@@ -1,3 +1,6 @@
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using OpenIddict.Abstractions;
 using YamlDotNet.RepresentationModel;
 
 namespace G1.Identity.ContractTests
@@ -182,6 +185,125 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
+        public async Task AllIntergroupClientsMatchContractConfigurationAndRuntimeRegistry()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var contract = LoadContract();
+            var clients = LoadClients(contract)
+                .Where(pair => !(Map(pair.Value).TryGetValue(@"intergroup", out var intergroup)
+                    && Scalar(intergroup) == @"false"))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+            Assert.Equal(5, clients.Count);
+
+            var development = (
+                Web: LoadConfiguredClients(@"appsettings.Development.json", @"WebClients"),
+                Service: LoadConfiguredClients(@"appsettings.Development.json", @"ServiceClients"));
+            var testing = (
+                Web: LoadConfiguredClients(@"integrationclients.testing.json", @"WebClients"),
+                Service: LoadConfiguredClients(@"integrationclients.testing.json", @"ServiceClients"));
+            var expectedClientIds = clients.Keys.OrderBy(clientId => clientId, StringComparer.Ordinal).ToArray();
+            Assert.Equal(
+                expectedClientIds,
+                development.Web.Keys.Concat(development.Service.Keys).OrderBy(clientId => clientId, StringComparer.Ordinal).ToArray());
+            Assert.Equal(
+                expectedClientIds,
+                testing.Web.Keys.Concat(testing.Service.Keys).OrderBy(clientId => clientId, StringComparer.Ordinal).ToArray());
+
+            var approvedWebScopes = new Dictionary<string, string[]>(StringComparer.Ordinal)
+            {
+                [@"g2-web"] = [@"openid", @"profile", @"deportiva.api"],
+                [@"g3-web"] = [@"openid", @"profile", @"identity.api", @"socios.api"],
+                [@"g4-web"] = [@"openid", @"profile", @"identity.api", @"g4.api"],
+            };
+
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(
+                cancellationToken,
+                configuration: new Dictionary<string, string?>
+                {
+                    [@"Identity:IntegrationClients:ServiceClients:0:ClientSecret"] = @"test-only-g3-registry-secret",
+                    [@"Identity:IntegrationClients:ServiceClients:1:ClientSecret"] = @"test-only-g4-registry-secret",
+                });
+            using var scope = host.Services.CreateScope();
+            var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+
+            foreach (var (clientId, client) in clients)
+            {
+                var contractType = Scalar(client, @"type");
+                var contractScopes = Sequence(client, @"scopes").Select(Scalar).ToArray();
+                var resourceScopes = contractScopes
+                    .Where(scopeName => scopeName is not (@"openid" or @"profile" or @"email"))
+                    .OrderBy(scopeName => scopeName, StringComparer.Ordinal)
+                    .ToArray();
+
+                var isWeb = string.Equals(contractType, @"public", StringComparison.Ordinal);
+                if (isWeb)
+                {
+                    Assert.Equal(approvedWebScopes[clientId], contractScopes);
+                    Assert.DoesNotContain(@"email", contractScopes);
+                    Assert.DoesNotContain(@"offline_access", contractScopes);
+                }
+
+                var devConfig = (isWeb ? development.Web : development.Service)[clientId];
+                var testConfig = (isWeb ? testing.Web : testing.Service)[clientId];
+                Assert.Equal(resourceScopes, devConfig.Scopes.OrderBy(scopeName => scopeName, StringComparer.Ordinal).ToArray());
+                Assert.Equal(resourceScopes, testConfig.Scopes.OrderBy(scopeName => scopeName, StringComparer.Ordinal).ToArray());
+
+                if (isWeb)
+                {
+                    var redirectUri = Scalar(Assert.Single(Sequence(client, @"redirectUris")));
+                    var postLogoutRedirectUri = Scalar(Assert.Single(Sequence(client, @"postLogoutRedirectUris")));
+                    Assert.Equal(redirectUri, devConfig.RedirectUri);
+                    Assert.Equal(postLogoutRedirectUri, devConfig.PostLogoutRedirectUri);
+                    Assert.Equal(redirectUri, testConfig.RedirectUri);
+                    Assert.Equal(postLogoutRedirectUri, testConfig.PostLogoutRedirectUri);
+                }
+
+                var application = await applications.FindByClientIdAsync(clientId, cancellationToken);
+                Assert.NotNull(application);
+                Assert.Equal(contractType, await applications.GetClientTypeAsync(application, cancellationToken));
+                var permissions = await applications.GetPermissionsAsync(application, cancellationToken);
+                var expectedScopePermissions = new List<string>();
+                if (contractScopes.Contains(@"profile", StringComparer.Ordinal))
+                {
+                    expectedScopePermissions.Add(OpenIddictConstants.Permissions.Scopes.Profile);
+                }
+
+                if (contractScopes.Contains(@"email", StringComparer.Ordinal))
+                {
+                    expectedScopePermissions.Add(OpenIddictConstants.Permissions.Scopes.Email);
+                }
+
+                expectedScopePermissions.AddRange(
+                    resourceScopes.Select(scopeName => OpenIddictConstants.Permissions.Prefixes.Scope + scopeName));
+                Assert.Equal(
+                    expectedScopePermissions.OrderBy(permission => permission, StringComparer.Ordinal).ToArray(),
+                    permissions
+                        .Where(permission => permission.StartsWith(OpenIddictConstants.Permissions.Prefixes.Scope, StringComparison.Ordinal))
+                        .OrderBy(permission => permission, StringComparer.Ordinal)
+                        .ToArray());
+
+                if (isWeb)
+                {
+                    Assert.Contains(OpenIddictConstants.Permissions.GrantTypes.AuthorizationCode, permissions);
+                    Assert.DoesNotContain(OpenIddictConstants.Permissions.GrantTypes.ClientCredentials, permissions);
+                    Assert.Equal(
+                        Scalar(Assert.Single(Sequence(client, @"redirectUris"))),
+                        Assert.Single(await applications.GetRedirectUrisAsync(application, cancellationToken)).ToString());
+                    Assert.Equal(
+                        Scalar(Assert.Single(Sequence(client, @"postLogoutRedirectUris"))),
+                        Assert.Single(await applications.GetPostLogoutRedirectUrisAsync(application, cancellationToken)).ToString());
+                }
+                else
+                {
+                    Assert.Contains(OpenIddictConstants.Permissions.GrantTypes.ClientCredentials, permissions);
+                    Assert.DoesNotContain(OpenIddictConstants.Permissions.GrantTypes.AuthorizationCode, permissions);
+                    Assert.Empty(await applications.GetRedirectUrisAsync(application, cancellationToken));
+                    Assert.Empty(await applications.GetPostLogoutRedirectUrisAsync(application, cancellationToken));
+                }
+            }
+        }
+
+        [Fact]
         public void InternalFixtureIsNotAnIntergroupClient()
         {
             var clients = LoadClients();
@@ -203,6 +325,26 @@ namespace G1.Identity.ContractTests
             Assert.False(value.Contains('*', StringComparison.Ordinal));
             Assert.True(string.IsNullOrEmpty(uri.Query), $@"La URI de {clientId} no debe incluir query.");
             Assert.True(string.IsNullOrEmpty(uri.Fragment), $@"La URI de {clientId} no debe incluir fragment.");
+        }
+
+        private static IReadOnlyDictionary<string, ConfiguredClient> LoadConfiguredClients(
+            string fileName,
+            string sectionName)
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, fileName);
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            return document.RootElement
+                .GetProperty(@"Identity")
+                .GetProperty(@"IntegrationClients")
+                .GetProperty(sectionName)
+                .EnumerateArray()
+                .ToDictionary(
+                    element => element.GetProperty(@"ClientId").GetString()!,
+                    element => new ConfiguredClient(
+                        element.GetProperty(@"Scopes").EnumerateArray().Select(scope => scope.GetString()!).ToArray(),
+                        element.TryGetProperty(@"RedirectUri", out var redirect) ? redirect.GetString() : null,
+                        element.TryGetProperty(@"PostLogoutRedirectUri", out var postLogout) ? postLogout.GetString() : null),
+                    StringComparer.Ordinal);
         }
 
         private static IReadOnlyDictionary<string, YamlNode> LoadClients(YamlNode? contract = null)
@@ -272,5 +414,10 @@ namespace G1.Identity.ContractTests
             return ((YamlScalarNode)node).Value
                 ?? throw new InvalidOperationException(@"El contrato contiene un escalar vacío.");
         }
+
+        private sealed record ConfiguredClient(
+            string[] Scopes,
+            string? RedirectUri,
+            string? PostLogoutRedirectUri);
     }
 }

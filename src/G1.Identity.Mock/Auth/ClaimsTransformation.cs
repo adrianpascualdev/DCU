@@ -85,6 +85,41 @@ namespace G1.Identity.Mock.Auth
         }
 
         /// <summary>
+        /// Indica si la identidad tiene concedido el scope OIDC <c>email</c>.
+        /// </summary>
+        /// <param name="principal">Principal OIDC con sus scopes concedidos.</param>
+        /// <returns><see langword="true"/> si el scope email está concedido.</returns>
+        internal static bool HasEmailScope(ClaimsPrincipal principal)
+        {
+            ArgumentNullException.ThrowIfNull(principal);
+            return principal.HasScope(OpenIddictConstants.Scopes.Email);
+        }
+
+        /// <summary>
+        /// Elimina email y email_verified cuando el scope email no fue concedido.
+        /// No readiciona claims ni amplía scopes.
+        /// </summary>
+        /// <param name="principal">Principal OIDC con sus scopes concedidos.</param>
+        internal static void ApplyScopeClaims(ClaimsPrincipal principal)
+        {
+            ArgumentNullException.ThrowIfNull(principal);
+            if (HasEmailScope(principal))
+            {
+                return;
+            }
+
+            foreach (var identity in principal.Identities)
+            {
+                foreach (var claim in identity.FindAll(OpenIddictConstants.Claims.Email)
+                             .Concat(identity.FindAll(OpenIddictConstants.Claims.EmailVerified))
+                             .ToArray())
+                {
+                    identity.RemoveClaim(claim);
+                }
+            }
+        }
+
+        /// <summary>
         /// Sustituye la fotografía de permisos al canjear un código o renovar un token de usuario.
         /// Solo el recurso de identidad puede recibir permisos internos del catálogo G1.
         /// </summary>

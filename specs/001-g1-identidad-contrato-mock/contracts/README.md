@@ -112,11 +112,11 @@ Los errores OAuth de `/connect/*` usan el formato estándar (`invalid_request`, 
 
 ## 7. Claims
 
-**Access token de usuario**: `iss`, `aud` (una), `sub` (`userId`), `client_id`, `scope`, `exp`, `iat`, `nbf`, `jti`, `sid`, `name`, `roles`, `permissions`, `email_verified`, `phone_verified`.
+**Access token de usuario**: `iss`, `aud` (una), `sub` (`userId`), `client_id`, `scope`, `exp`, `iat`, `nbf`, `jti`, `sid`, `name`, `roles`, `permissions`, `phone_verified`; con el scope `email` concedido, además `email` y `email_verified`.
 
 **Access token de servicio**: `iss`, `aud` (una), `sub` (el `client_id`; no representa a una persona), `client_id`, `scope`, `exp`, `iat`, `nbf`, `jti`, `permissions`. Sin `sid` ni `roles`.
 
-**ID token**: `iss`, `aud` (el `client_id`), `sub`, `exp`, `iat`, `auth_time`, `nonce`, `amr`, `sid`; con `profile`, `name` y `roles`; con `email`, `email` y `email_verified`. No se acepta como bearer de API.
+**ID token**: `iss`, `aud` (el `client_id`), `sub`, `exp`, `iat`, `auth_time`, `nonce`, `amr`, `sid`; con `profile`, `name` y `roles`; con `email` concedido, además `email` y `email_verified`. No se acepta como bearer de API.
 
 Los roles y permisos son una fotografía del momento de emisión. La ventana máxima es la vida del access token.
 

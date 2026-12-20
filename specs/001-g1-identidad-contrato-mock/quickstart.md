@@ -171,7 +171,7 @@ curl -sS -k -i "$ISSUER/api/v1/identity/me" -H "Authorization: Bearer token.inva
 curl -sS -k "$ISSUER/connect/userinfo" -H "Authorization: Bearer $ACCESS_TOKEN" | jq
 ```
 
-Resultado esperado: solo `sub`, `name`, `email` y `email_verified` del usuario autenticado. No existe endpoint de contacto de terceros; cualquier intento de obtener contacto ajeno devuelve `404` de ruta.
+Resultado esperado: solo `sub` y `name` del usuario autenticado y, si el token tiene concedido el scope `email`, `email` y `email_verified` como booleano JSON. No existe endpoint de contacto de terceros; cualquier intento de obtener contacto ajeno devuelve `404` de ruta.
 
 ## 7. Sesiones, logout y revocación
 

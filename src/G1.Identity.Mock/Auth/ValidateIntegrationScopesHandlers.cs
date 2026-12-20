@@ -65,6 +65,7 @@ namespace G1.Identity.Mock.Auth
 
             if (apiScopes.Any(scope => !IntegrationClients.IsAllowedWebApiScope(clientId, scope)))
             {
+                error = OpenIddictConstants.Errors.InvalidRequest;
                 description = "El cliente no está autorizado a solicitar uno de los scopes de API indicados.";
                 return true;
             }

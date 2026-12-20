@@ -109,6 +109,7 @@ namespace G1.Identity.Mock.Endpoints
                 "Navegador",
                 browserId);
             principal.SetScopes(request.GetScopes());
+            ClaimsTransformation.ApplyScopeClaims(principal);
             if (IntegrationClients.IsAgreementWebClient(clientId))
             {
                 if (!IntegrationClients.TryResolveAudience(clientId, request.GetScopes(), out var audience))
@@ -182,6 +183,7 @@ namespace G1.Identity.Mock.Endpoints
 
             await ClaimsTransformation.RefreshUserPermissionsAsync(
                 authentication.Principal, database, assignments, cancellationToken);
+            ClaimsTransformation.ApplyScopeClaims(authentication.Principal);
 
             return TypedResults.SignIn(
                 authentication.Principal,
@@ -224,11 +226,14 @@ namespace G1.Identity.Mock.Endpoints
             }
 
             var principal = authentication.Principal;
-            var response = new Dictionary<string, string>(StringComparer.Ordinal);
+            var response = new Dictionary<string, object>(StringComparer.Ordinal);
             AddClaim(principal, response, OpenIddictConstants.Claims.Subject);
             AddClaim(principal, response, OpenIddictConstants.Claims.Name);
-            AddClaim(principal, response, OpenIddictConstants.Claims.Email);
-            AddClaim(principal, response, OpenIddictConstants.Claims.EmailVerified);
+            if (ClaimsTransformation.HasEmailScope(principal))
+            {
+                AddClaim(principal, response, OpenIddictConstants.Claims.Email);
+                AddBooleanClaim(principal, response, OpenIddictConstants.Claims.EmailVerified);
+            }
 
             return TypedResults.Json(response);
         }
@@ -496,12 +501,21 @@ namespace G1.Identity.Mock.Endpoints
             return TypedResults.Forbid(authenticationSchemes: [OpenIddictServerAspNetCoreDefaults.AuthenticationScheme]);
         }
 
-        private static void AddClaim(ClaimsPrincipal source, IDictionary<string, string> destination, string type)
+        private static void AddClaim(ClaimsPrincipal source, IDictionary<string, object> destination, string type)
         {
             var claim = source.FindFirst(type);
             if (claim is not null)
             {
                 destination[type] = claim.Value;
+            }
+        }
+
+        private static void AddBooleanClaim(ClaimsPrincipal source, IDictionary<string, object> destination, string type)
+        {
+            var claim = source.FindFirst(type);
+            if (claim is not null && bool.TryParse(claim.Value, out var value))
+            {
+                destination[type] = value;
             }
         }
     }

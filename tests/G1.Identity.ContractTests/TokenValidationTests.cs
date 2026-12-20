@@ -138,9 +138,69 @@ namespace G1.Identity.ContractTests
             Assert.Equal(HttpStatusCode.OK, userInfoResponse.StatusCode);
             using var userInfo = JsonDocument.Parse(await userInfoResponse.Content.ReadAsStringAsync(cancellationToken));
             Assert.Equal("usr_admin_club", userInfo.RootElement.GetProperty("sub").GetString());
-            Assert.Equal("true", userInfo.RootElement.GetProperty("email_verified").GetString());
+            Assert.Equal(JsonValueKind.True, userInfo.RootElement.GetProperty("email_verified").ValueKind);
+            Assert.True(userInfo.RootElement.GetProperty("email_verified").GetBoolean());
             Assert.False(userInfo.RootElement.TryGetProperty("phone_verified", out _));
             Assert.False(userInfo.RootElement.TryGetProperty("phone_number_verified", out _));
+        }
+
+        [Fact]
+        public async Task EmailScopeControlsEmailClaimsAndUserInfoReturnsJsonBoolean()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await OidcHost.CreateAsync(cancellationToken);
+
+            var granted = await IssueTokensForScopesAsync(
+                host.Client,
+                "openid profile email identity.api",
+                cancellationToken);
+            var grantedAccess = ReadJwtPayload(granted.AccessToken);
+            var grantedIdentity = ReadJwtPayload(granted.IdToken);
+            Assert.Equal("admin@mock.g1.com", grantedIdentity.GetProperty("email").GetString());
+            Assert.Equal("true", grantedIdentity.GetProperty("email_verified").GetString());
+            Assert.Equal("admin@mock.g1.com", grantedAccess.GetProperty("email").GetString());
+            Assert.Equal("true", grantedAccess.GetProperty("email_verified").GetString());
+
+            using (var userInfoRequest = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo"))
+            {
+                userInfoRequest.Headers.Authorization =
+                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", granted.AccessToken);
+                using var userInfoResponse = await host.Client.SendAsync(userInfoRequest, cancellationToken);
+                Assert.Equal(HttpStatusCode.OK, userInfoResponse.StatusCode);
+                using var userInfo = JsonDocument.Parse(await userInfoResponse.Content.ReadAsStringAsync(cancellationToken));
+                Assert.Equal("admin@mock.g1.com", userInfo.RootElement.GetProperty("email").GetString());
+                Assert.Equal(JsonValueKind.True, userInfo.RootElement.GetProperty("email_verified").ValueKind);
+                Assert.True(userInfo.RootElement.GetProperty("email_verified").GetBoolean());
+            }
+
+            using var withoutEmailClient = host.CreateClient();
+            var withoutEmail = await IssueTokensForScopesAsync(
+                withoutEmailClient,
+                "openid profile identity.api",
+                cancellationToken);
+            var withoutAccess = ReadJwtPayload(withoutEmail.AccessToken);
+            var withoutIdentity = ReadJwtPayload(withoutEmail.IdToken);
+            Assert.False(withoutAccess.TryGetProperty("email", out _));
+            Assert.False(withoutAccess.TryGetProperty("email_verified", out _));
+            Assert.False(withoutIdentity.TryGetProperty("email", out _));
+            Assert.False(withoutIdentity.TryGetProperty("email_verified", out _));
+            Assert.Equal("usr_admin_club", withoutAccess.GetProperty("sub").GetString());
+            Assert.True(withoutAccess.TryGetProperty("sid", out _));
+            Assert.True(withoutAccess.TryGetProperty("role", out _));
+            Assert.True(withoutAccess.TryGetProperty("permissions", out _));
+            Assert.True(withoutIdentity.TryGetProperty("nonce", out _));
+            Assert.True(withoutIdentity.TryGetProperty("auth_time", out _));
+
+            using var absentUserInfoRequest = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo");
+            absentUserInfoRequest.Headers.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", withoutEmail.AccessToken);
+            using var absentUserInfoResponse = await withoutEmailClient.SendAsync(absentUserInfoRequest, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, absentUserInfoResponse.StatusCode);
+            using var absentUserInfo = JsonDocument.Parse(await absentUserInfoResponse.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal("usr_admin_club", absentUserInfo.RootElement.GetProperty("sub").GetString());
+            Assert.True(absentUserInfo.RootElement.TryGetProperty("name", out _));
+            Assert.False(absentUserInfo.RootElement.TryGetProperty("email", out _));
+            Assert.False(absentUserInfo.RootElement.TryGetProperty("email_verified", out _));
         }
 
         [Fact]
@@ -203,6 +263,62 @@ namespace G1.Identity.ContractTests
         internal static string CreateS256Challenge(string verifier)
         {
             return WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+        }
+
+        private static async Task<(string AccessToken, string IdToken)> IssueTokensForScopesAsync(
+            HttpClient client,
+            string scopes,
+            CancellationToken cancellationToken)
+        {
+            const string verifier = "verificador-pkce-seguro-para-scopes-123456789012345";
+            var challenge = CreateS256Challenge(verifier);
+            using var authorize = await client.GetAsync(
+                $"/connect/authorize?client_id={MockClients.ClientId}&redirect_uri={Uri.EscapeDataString(MockClients.RedirectUri)}&response_type=code&scope={Uri.EscapeDataString(scopes)}&state=scopes-state&nonce=scopes-nonce&code_challenge={challenge}&code_challenge_method=S256",
+                cancellationToken);
+            using var selectorRedirect = await client.GetAsync(authorize.Headers.Location!.OriginalString, cancellationToken);
+            var selector = new Uri(client.BaseAddress!, selectorRedirect.Headers.Location!);
+            var query = QueryHelpers.ParseQuery(selector.Query);
+            using var selectorPage = await client.GetAsync(selector.PathAndQuery, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, selectorPage.StatusCode);
+            var page = await selectorPage.Content.ReadAsStringAsync(cancellationToken);
+            var antiforgery = ExtractAttribute(page, "data-antiforgery");
+            using var selection = await client.PostAsync(
+                "/identity/select-persona",
+                new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["requestUri"] = query["requestUri"].ToString(),
+                    ["clientId"] = MockClients.ClientId,
+                    ["personaKey"] = "admin.club",
+                    ["__RequestVerificationToken"] = antiforgery,
+                }),
+                cancellationToken);
+            Assert.Equal(HttpStatusCode.SeeOther, selection.StatusCode);
+            using var callback = await client.GetAsync(selection.Headers.Location!.OriginalString, cancellationToken);
+            Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+            var code = QueryHelpers.ParseQuery(callback.Headers.Location!.Query)["code"].ToString();
+            using var tokenResponse = await client.PostAsync(
+                "/connect/token",
+                new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["grant_type"] = "authorization_code",
+                    ["client_id"] = MockClients.ClientId,
+                    ["code"] = code,
+                    ["redirect_uri"] = MockClients.RedirectUri,
+                    ["code_verifier"] = verifier,
+                }),
+                cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, tokenResponse.StatusCode);
+            using var tokens = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync(cancellationToken));
+            return (
+                tokens.RootElement.GetProperty("access_token").GetString()!,
+                tokens.RootElement.GetProperty("id_token").GetString()!);
+        }
+
+        private static JsonElement ReadJwtPayload(string token)
+        {
+            var parts = token.Split('.');
+            Assert.Equal(3, parts.Length);
+            return JsonDocument.Parse(WebEncoders.Base64UrlDecode(parts[1])).RootElement.Clone();
         }
 
         private static string ExtractAttribute(string html, string attribute)

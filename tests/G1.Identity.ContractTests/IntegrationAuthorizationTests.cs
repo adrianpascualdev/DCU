@@ -78,6 +78,47 @@ namespace G1.Identity.ContractTests
         }
 
         [Theory]
+        [InlineData(IntegrationClients.G2WebClientId, IntegrationClients.DeportivaApiScope)]
+        [InlineData(IntegrationClients.G3WebClientId, IntegrationClients.SociosApiScope)]
+        [InlineData(IntegrationClients.G4WebClientId, IntegrationClients.G4ApiScope)]
+        public async Task TokensAndUserInfoOmitEmailClaimsWhenEmailScopeIsNotGranted(
+            string clientId,
+            string apiScope)
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken);
+            var responseBody = await IssueTokensAsync(
+                host.Client,
+                clientId,
+                $"openid profile {apiScope}",
+                cancellationToken);
+            using var tokens = JsonDocument.Parse(responseBody);
+            var accessToken = tokens.RootElement.GetProperty("access_token").GetString()!;
+            var idToken = tokens.RootElement.GetProperty("id_token").GetString()!;
+            var access = ReadJwtPayload(accessToken);
+            var identity = ReadJwtPayload(idToken);
+
+            Assert.Equal("usr_admin_club", access.GetProperty("sub").GetString());
+            Assert.Equal("usr_admin_club", identity.GetProperty("sub").GetString());
+            Assert.True(access.TryGetProperty("sid", out _));
+            Assert.True(identity.TryGetProperty("sid", out _));
+            Assert.False(access.TryGetProperty("email", out _));
+            Assert.False(access.TryGetProperty("email_verified", out _));
+            Assert.False(identity.TryGetProperty("email", out _));
+            Assert.False(identity.TryGetProperty("email_verified", out _));
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo");
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+            using var userInfoResponse = await host.Client.SendAsync(request, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, userInfoResponse.StatusCode);
+            using var userInfo = JsonDocument.Parse(await userInfoResponse.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal("usr_admin_club", userInfo.RootElement.GetProperty("sub").GetString());
+            Assert.True(userInfo.RootElement.TryGetProperty("name", out _));
+            Assert.False(userInfo.RootElement.TryGetProperty("email", out _));
+            Assert.False(userInfo.RootElement.TryGetProperty("email_verified", out _));
+        }
+
+        [Theory]
         [InlineData(
             IntegrationClients.G3WebClientId,
             "openid profile socios.api identity.api",
@@ -97,7 +138,15 @@ namespace G1.Identity.ContractTests
         [InlineData(
             IntegrationClients.G2WebClientId,
             "openid profile deportiva.api offline_access",
-            OpenIddictConstants.Errors.InvalidRequest)]
+            OpenIddictConstants.Errors.InvalidScope)]
+        [InlineData(
+            IntegrationClients.G3WebClientId,
+            "openid profile socios.api offline_access",
+            OpenIddictConstants.Errors.InvalidScope)]
+        [InlineData(
+            IntegrationClients.G4WebClientId,
+            "openid profile g4.api offline_access",
+            OpenIddictConstants.Errors.InvalidScope)]
         [InlineData(
             IntegrationClients.G2WebClientId,
             "openid profile",
@@ -205,6 +254,13 @@ namespace G1.Identity.ContractTests
                 await jwksResponse.Content.ReadAsStringAsync(cancellationToken))
                 .GetSigningKeys()
                 .ToArray();
+        }
+
+        private static JsonElement ReadJwtPayload(string token)
+        {
+            var parts = token.Split('.');
+            Assert.Equal(3, parts.Length);
+            return JsonDocument.Parse(WebEncoders.Base64UrlDecode(parts[1])).RootElement.Clone();
         }
 
         private static string ExtractAttribute(string html, string attribute)

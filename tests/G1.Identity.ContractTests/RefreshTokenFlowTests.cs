@@ -308,9 +308,63 @@ namespace G1.Identity.ContractTests
             Assert.Equal(originalIdentity.GetProperty("sid").GetString(), renewedIdentity.GetProperty("sid").GetString());
             Assert.Equal(originalIdentity.GetProperty("sub").GetString(), renewedIdentity.GetProperty("sub").GetString());
             Assert.Equal(originalIdentity.GetProperty("auth_time").GetInt64(), renewedIdentity.GetProperty("auth_time").GetInt64());
+            Assert.Equal(before.GetProperty("email_verified").GetString(), after.GetProperty("email_verified").GetString());
+            Assert.Equal(before.GetProperty("email").GetString(), after.GetProperty("email").GetString());
+            Assert.Equal(originalIdentity.GetProperty("email_verified").GetString(), renewedIdentity.GetProperty("email_verified").GetString());
+            Assert.Equal(originalIdentity.GetProperty("email").GetString(), renewedIdentity.GetProperty("email").GetString());
             Assert.NotEqual(before.GetProperty("jti").GetString(), after.GetProperty("jti").GetString());
             Assert.Equal(before.GetProperty("aud").GetString(), after.GetProperty("aud").GetString());
             Assert.Equal("openid profile email identity.api offline_access", body.RootElement.GetProperty("scope").GetString());
+        }
+
+        [Fact]
+        public async Task RefreshWithoutEmailScopeKeepsEmailClaimsAbsentAndPreservesMandatoryClaimsAndDirectPermissions()
+        {
+            const string scopes = "openid profile identity.api offline_access";
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(cancellationToken);
+            using var initialResponse = await IssueTokenResponseAsync(
+                host,
+                host.Client,
+                cancellationToken,
+                scope: scopes);
+            Assert.Equal(HttpStatusCode.OK, initialResponse.StatusCode);
+            using var initialBody = JsonDocument.Parse(await initialResponse.Content.ReadAsStringAsync(cancellationToken));
+            var initialAccess = ReadJwtPayload(initialBody.RootElement.GetProperty("access_token").GetString()!);
+            var initialIdentity = ReadJwtPayload(initialBody.RootElement.GetProperty("id_token").GetString()!);
+            Assert.Equal(scopes, initialBody.RootElement.GetProperty("scope").GetString());
+            Assert.False(initialAccess.TryGetProperty("email", out _));
+            Assert.False(initialAccess.TryGetProperty("email_verified", out _));
+            Assert.False(initialIdentity.TryGetProperty("email", out _));
+            Assert.False(initialIdentity.TryGetProperty("email_verified", out _));
+            Assert.Equal("usr_admin_club", initialAccess.GetProperty("sub").GetString());
+            Assert.Equal("usr_admin_club", initialIdentity.GetProperty("sub").GetString());
+            Assert.True(initialAccess.TryGetProperty("sid", out _));
+            Assert.True(initialAccess.TryGetProperty("role", out _));
+            Assert.Contains(Constants.Permissions.IdentityAdmin, ReadPermissions(initialAccess));
+            Assert.True(initialIdentity.TryGetProperty("auth_time", out _));
+            var refreshToken = initialBody.RootElement.GetProperty("refresh_token").GetString()!;
+
+            using var renewal = await RenewAsync(host, refreshToken, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, renewal.StatusCode);
+            using var renewedBody = JsonDocument.Parse(await renewal.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal(scopes, renewedBody.RootElement.GetProperty("scope").GetString());
+            var renewedAccess = ReadJwtPayload(renewedBody.RootElement.GetProperty("access_token").GetString()!);
+            var renewedIdentity = ReadJwtPayload(renewedBody.RootElement.GetProperty("id_token").GetString()!);
+            Assert.False(renewedAccess.TryGetProperty("email", out _));
+            Assert.False(renewedAccess.TryGetProperty("email_verified", out _));
+            Assert.False(renewedIdentity.TryGetProperty("email", out _));
+            Assert.False(renewedIdentity.TryGetProperty("email_verified", out _));
+            Assert.Equal("usr_admin_club", renewedAccess.GetProperty("sub").GetString());
+            Assert.Equal("usr_admin_club", renewedIdentity.GetProperty("sub").GetString());
+            Assert.Equal(initialAccess.GetProperty("sid").GetString(), renewedAccess.GetProperty("sid").GetString());
+            Assert.Equal(initialIdentity.GetProperty("sid").GetString(), renewedIdentity.GetProperty("sid").GetString());
+            Assert.True(renewedAccess.TryGetProperty("role", out _));
+            Assert.Contains(Constants.Permissions.IdentityAdmin, ReadPermissions(renewedAccess));
+            Assert.NotEqual(
+                initialAccess.GetProperty("jti").GetString(),
+                renewedAccess.GetProperty("jti").GetString());
+            Assert.True(renewedIdentity.TryGetProperty("auth_time", out _));
         }
 
         [Fact]
@@ -626,12 +680,13 @@ namespace G1.Identity.ContractTests
             TokenValidationTests.OidcHost host,
             HttpClient client,
             CancellationToken cancellationToken,
-            Func<Task>? beforeCodeExchange = null)
+            Func<Task>? beforeCodeExchange = null,
+            string scope = "openid profile email identity.api offline_access")
         {
             const string verifier = "verificador-pkce-seguro-para-refresh-123456789";
             var challenge = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
             using var authorize = await client.GetAsync(
-                $"/connect/authorize?client_id={MockClients.ClientId}&redirect_uri={Uri.EscapeDataString(MockClients.RedirectUri)}&response_type=code&scope=openid%20profile%20email%20identity.api%20offline_access&code_challenge={challenge}&code_challenge_method=S256",
+                $"/connect/authorize?client_id={MockClients.ClientId}&redirect_uri={Uri.EscapeDataString(MockClients.RedirectUri)}&response_type=code&scope={Uri.EscapeDataString(scope)}&code_challenge={challenge}&code_challenge_method=S256",
                 cancellationToken);
             using var selectorRedirect = await client.GetAsync(authorize.Headers.Location!.OriginalString, cancellationToken);
             var selector = new Uri(client.BaseAddress!, selectorRedirect.Headers.Location!);
