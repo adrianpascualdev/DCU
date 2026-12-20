@@ -3,6 +3,7 @@
 - **Fecha**: 2026-12-20
 - **Base de revisión**: `specs/001-g1-identidad-contrato-mock/tasks.md` actualizado el 2026-12-20.
 - **Regla**: se distingue la finalización técnica con evidencia del cierre formal que requiera aceptación, revisión o merge; no se declara cerrado lo que no haya ocurrido.
+- **Actualización post-merge (2026-12-20)**: PR #41 fusionada en `cdd7250c61674171e673997872b2609ec02ac40a`; DEV4 aprobó formalmente `440c70c` y cerró T088, T089 y T090/D-022 conjuntamente con DEV2. T064, T065 y T093 quedan cerradas tras fusión y CI verde. Permanecen abiertas T052, T056 y T083 (aceptación formal de DEV2 pendiente).
 
 ## A. Completadas con evidencia y conformidad técnica (listas para cierre formal)
 
@@ -20,7 +21,7 @@ Evidencia principal:
 
 - `T064`: revisión final con `code-review`; hallazgo IMPORTANT de reconstrucción Release en `export-openapi.sh` corregido y riesgos residuales documentados.
 - `T065`: quickstart completo desde clon limpio; SC-001 **42 s** (≤15 min) y trazabilidad SC-001 a SC-018 en `docs/g1/validacion-fase-a.md`; incidencias de reproducibilidad corregidas.
-- `T093`: runtime publica OpenAPI 2.0.0 en `/openapi/v1.json` (21 rutas/23 operaciones verificadas por HTTP), `openapi.v1.yaml` histórico preservado, Redocly/oasdiff/seguridad/exportación en verde, PR #41 abierta sin fusionar.
+- `T093`: runtime publica OpenAPI 2.0.0 en `/openapi/v1.json` (21 rutas/23 operaciones verificadas por HTTP), `openapi.v1.yaml` histórico preservado, Redocly/oasdiff/seguridad/exportación en verde, PR #41 fusionada en `cdd7250` con CI remota verde.
 
 Evidencia conjunta: [`cierre-dev1-t093-t064-t065.md`](./cierre-dev1-t093-t064-t065.md). El cierre formal queda sujeto a CI remota final, revisión y aprobación de la PR.
 
@@ -37,7 +38,7 @@ Evidencia conjunta: [`cierre-dev1-t093-t064-t065.md`](./cierre-dev1-t093-t064-t0
 - `T060`: revisión formal de cabeceras/CORS/antiforgery/rate limit/CSP/logs por DEV4.
 - `T062`: revisión lingüística castellano/inglés y textos `.resx`/UI por DEV5.
 - `T083`: matriz 34/34 y regresión definitiva documentadas; DEV2 debe confirmar la aceptación formal tras revisar `47d3244` y la regresión publicada.
-- `T090`: **DEV2 conforme sobre D-022/T090** (semántica y prueba 1/1 registradas); T090 continúa abierta hasta su cierre formal con DEV4/equipo.
+- `T088`, `T089`, `T090`: cerradas formalmente por revisión APPROVED de DEV4 sobre `440c70c`; T090/D-022 conjuntamente con la conformidad de DEV2 registrada.
 
 ## D. Bloqueadas por dependencias externas
 
@@ -46,7 +47,7 @@ Evidencia conjunta: [`cierre-dev1-t093-t064-t065.md`](./cierre-dev1-t093-t064-t0
 ## Notas de cierre
 
 - `T054` cuenta con evidencia DEV5 y consolidación propia; su marcado en `tasks.md` queda para DEV5/equipo.
-- `T083` y `T090` no se cierran sin aceptación expresa de DEV2/DEV4.
-- `T064`, `T065` y `T093` se marcaron técnicamente completadas en `tasks.md`; su cierre formal en la PR queda pendiente de aprobación.
+- `T083` no se cierra sin aceptación formal expresa de DEV2.
+- `T064`, `T065` y `T093` quedan cerradas tras la fusión de PR #41 (`cdd7250`) y CI remota verde.
 - `T056` permanece abierta con el estado real documentado.
 - El runtime 2.0.0 está publicado técnicamente; no se declara por ello el cierre administrativo de todas las decisiones o tareas externas.
