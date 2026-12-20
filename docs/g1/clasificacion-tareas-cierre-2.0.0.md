@@ -20,7 +20,7 @@ Evidencia principal:
 
 - `T064`: revisión final con `code-review`; hallazgo IMPORTANT de reconstrucción Release en `export-openapi.sh` corregido y riesgos residuales documentados.
 - `T065`: quickstart completo desde clon limpio; SC-001 **42 s** (≤15 min) y trazabilidad SC-001 a SC-018 en `docs/g1/validacion-fase-a.md`; incidencias de reproducibilidad corregidas.
-- `T093`: runtime publica OpenAPI 2.0.0 en `/openapi/v1.json` (21 rutas/22 operaciones verificadas por HTTP), `openapi.v1.yaml` histórico preservado, Redocly/oasdiff/seguridad/exportación en verde, PR #41 abierta sin fusionar.
+- `T093`: runtime publica OpenAPI 2.0.0 en `/openapi/v1.json` (21 rutas/23 operaciones verificadas por HTTP), `openapi.v1.yaml` histórico preservado, Redocly/oasdiff/seguridad/exportación en verde, PR #41 abierta sin fusionar.
 
 Evidencia conjunta: [`cierre-dev1-t093-t064-t065.md`](./cierre-dev1-t093-t064-t065.md). El cierre formal queda sujeto a CI remota final, revisión y aprobación de la PR.
 
@@ -33,7 +33,7 @@ Evidencia conjunta: [`cierre-dev1-t093-t064-t065.md`](./cierre-dev1-t093-t064-t0
 ## C. Pendientes de aceptación funcional
 
 - `T034`: la casuística de tokens inválidos está cubierta en `EdgeCaseTokenTests`/`TokenValidationTests`, pero falta la aceptación formal del alcance literal de la tarea.
-- `T052`: matriz completa de las operaciones y respuestas de error en `tests/G1.Identity.ContractTests/README.md`; el documento identifica huecos de contrato (p. ej. paginación inválida) que requieren decisión de DEV4/DEV1.
+- `T052`: alcance actualizado a las 23 operaciones de `openapi.v2.yaml`; las 19 operaciones de v1 permanecen como histórico y se comprueba su correspondencia por método/ruta. Sigue abierta hasta que las respuestas HTTP de éxito/error de cada operación se validen contra el esquema en la matriz `tests/G1.Identity.ContractTests/README.md`; evidencia actual en `docs/g1/validacion-dev2-t052-userinfo.md`.
 - `T060`: revisión formal de cabeceras/CORS/antiforgery/rate limit/CSP/logs por DEV4.
 - `T062`: revisión lingüística castellano/inglés y textos `.resx`/UI por DEV5.
 - `T083`: matriz 34/34 y regresión definitiva documentadas; DEV2 debe confirmar la aceptación formal tras revisar `47d3244` y la regresión publicada.

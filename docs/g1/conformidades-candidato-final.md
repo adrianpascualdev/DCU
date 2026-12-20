@@ -32,7 +32,7 @@
 - `g2-web`: scopes `openid profile deportiva.api`, sin `email` ni `identity.api` mientras D-019 siga pendiente. Runtime y configuración de clientes ya lo excluían; se han alineado `spec.md`, `openapi.v2.yaml`, guía y pruebas.
 - `cookieAuth`: en `openapi.v2.yaml` representa la cookie de sesión dedicada `__Host-g1.api-session`; la cookie SSO `__Host-g1.session` se documenta por separado como `ssoCookie`.
 - `openapi.v1.yaml` se conserva sin cambios como contrato histórico.
-- El cambio de nombre de cookie en `cookieAuth` se documenta como cambio incompatible de `oasdiff` (5 cambios intencionados), sin ocultarlo ni desactivar controles.
+- Los cinco cambios incompatibles intencionados de la migración 1.0.0→2.0.0 siguen documentados y comprobados. La revisión DEV2 añadió una sexta diferencia detectada por `oasdiff`: corregir la respuesta 401 de UserInfo para reflejar el runtime sin cuerpo y con `WWW-Authenticate`; no cambia el runtime y `openapi.v1.yaml` permanece intacto.
 - D-019 sigue abierta.
 
 ## Correcciones de revisión aplicadas en `9096075`

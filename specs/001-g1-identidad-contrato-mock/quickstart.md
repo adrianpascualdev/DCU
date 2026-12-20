@@ -42,7 +42,7 @@ Resultado esperado:
 
 1. Abrir `https://localhost:7180/swagger`.
 2. Comprobar que carga el documento OpenAPI 3.1 vigente (`info.version=2.0.0`) y que aparecen las etiquetas `OIDC`, `Integration`, `Identity`, `Sessions`, `Catalog` y `Mock`.
-3. Abrir `https://localhost:7180/openapi/v1.json` y verificar `openapi: 3.1.0`, `info.version: 2.0.0`, 21 rutas y 22 operaciones.
+3. Abrir `https://localhost:7180/openapi/v1.json` y verificar `openapi: 3.1.0`, `info.version: 2.0.0`, 21 rutas y 23 operaciones.
 4. Comparar el documento con `specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml`; `openapi.v1.yaml` se conserva como referencia histórica 1.0.0.
 
 ```bash
@@ -173,6 +173,11 @@ curl -sS -k -i "$ISSUER/api/v1/identity/me" -H "Authorization: Bearer token.inva
 
 ```bash
 curl -sS -k "$ISSUER/connect/userinfo" -H "Authorization: Bearer $ACCESS_TOKEN" | jq
+
+# POST está soportado con formulario URL-encoded vacío y el mismo Bearer
+curl -sS -k -X POST "$ISSUER/connect/userinfo" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/x-www-form-urlencoded" --data '' | jq
 ```
 
 Resultado esperado: solo `sub` y `name` del usuario autenticado y, si el token tiene concedido el scope `email`, `email` y `email_verified` como booleano JSON. No existe endpoint de contacto de terceros; cualquier intento de obtener contacto ajeno devuelve `404` de ruta.
@@ -285,7 +290,7 @@ Resultado esperado: Redocly sin errores, copia/runtime 2.0.0 equivalentes al con
 | Criterio | Comprobación | Tareas que lo cubren |
 | --- | --- | --- |
 | SC-001 | Un consumidor completa la guía y obtiene `200` de `/me` en 15 minutos o menos. | T024, T058, T065 |
-| SC-002 | Las 19 operaciones tienen ejemplo de éxito (`examples` o `x-success-example`) y prueba de error; CI en verde. | T019, T052, T056 |
+| SC-002 | Las 23 operaciones del contrato vigente 2.0.0 tienen ejemplo de éxito (`examples` o `x-success-example`) y error documentado; la matriz de pruebas HTTP por esquema se sigue cerrando en T052. La 1.0.0 conserva sus 19 operaciones como histórico. | T019, T052, T056 |
 | SC-003 | Cambiar emisor, cliente y claves no requiere cambios en el código de negocio del consumidor (prueba de humo). | T072; T055 aporta la mitigación de proveedor |
 | SC-004 | Los errores devuelven el código y esquema documentados, sin trazas ni secretos. | T018, T033, T034, T068 |
 | SC-005 | El flujo Playwright pasa en Chromium en cada PR y en otro navegador en la ejecución programada. | T053, T056, T057 |

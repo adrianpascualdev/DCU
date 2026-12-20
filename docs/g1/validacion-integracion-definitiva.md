@@ -15,6 +15,8 @@
 - **SDK**: `10.0.405` · **runtime**: `10.0.16`
 - **Estado**: integración local validada tras atender las observaciones de DEV2/DEV5. No fusionada.
 
+> **Vigencia**: este informe conserva los recuentos y la comparación oasdiff del candidato indicado en sus commits (hasta `9096075`). La validación posterior de UserInfo, T052 y el alcance OpenAPI 2.0.0 de 23 operaciones está en [`validacion-dev2-t052-userinfo.md`](./validacion-dev2-t052-userinfo.md); no se reescriben aquí los resultados históricos.
+
 ## 1. Integración y cambios de la fase final
 
 - Rama creada sobre la común verificada `42cf501`; incluye el candidato

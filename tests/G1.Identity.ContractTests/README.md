@@ -1,8 +1,8 @@
 # Cobertura del contrato G1
 
-Matriz de las 19 operaciones declaradas en `contracts/openapi.v1.yaml`. Una operación solo se considera cerrada cuando dispone de un caso de éxito y uno de error validados contra el esquema. Las pruebas unitarias de servicio se registran como cobertura parcial, no como sustitución de la prueba HTTP contractual.
+La matriz vigente corresponde a las **23 operaciones de `contracts/openapi.v2.yaml`**. Las 19 operaciones de `openapi.v1.yaml` se conservan como histórico y su correspondencia por método/ruta se verifica en `OpenApiDocumentTests.HistoricalV1OperationsRemainAvailableInCurrentV2Contract`. La 2.0.0 añade tres operaciones intergrupales y documenta POST de UserInfo, ya soportado por el host. Una operación solo se cierra cuando tiene éxito y error validados contra el esquema; un ejemplo OpenAPI o una prueba unitaria no sustituye la aserción HTTP contractual.
 
-La actualización 2.0.0 añade tres operaciones intergrupales (`verifyUser`, `getDelegation`, `lookupContacts`). Su cobertura está en `IdentityEndpointsTests`, `ContactIsolationTests` y la matriz T083 de `docs/g1/validacion-t083-integrada.md`; la matriz vigente es **34/34**, con A35 para la cookie de sesión dedicada ([evidencia](../../docs/g1/evidencias/t083-34-34.txt)). T083 sigue abierta hasta la regresión definitiva y la aceptación formal.
+La matriz registra el estado real de cada respuesta. T052 permanece abierta hasta cubrir éxito y error contra el esquema para cada operación v2. La matriz HTTP T083 **34/34** es evidencia separada y no sustituye T052 ([evidencia](../../docs/g1/evidencias/t083-34-34.txt)); incluye A35 para la cookie de sesión dedicada.
 
 | Operación | Responsable | Éxito | Error | Estado local |
 | --- | --- | --- | --- | --- |
@@ -10,10 +10,14 @@ La actualización 2.0.0 añade tres operaciones intergrupales (`verifyUser`, `ge
 | `getJsonWebKeySet` | DEV2 | HTTP 200 + esquema | No definido en el contrato | Validada en `OpenIddictConfigurationTests`; JWKS consumido en `TokenValidationTests` |
 | `authorize` | DEV2 | HTTP 302/200 + esquema | HTTP 400 o redirección de error | Validada en `PkceFlowTests` e `IntegrationAuthorizationTests` |
 | `exchangeToken` | DEV2 | HTTP 200 + esquema | HTTP 400 `invalid_grant`/`invalid_client` | Validada en `PkceFlowTests`, `RefreshTokenFlowTests` y `ServiceClientCredentialsTests` |
-| `getUserInfo` | DEV2/DEV3 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en `TokenValidationTests` y `SmartAuthenticationTests` |
+| `getUserInfo` GET | DEV2/DEV3 | HTTP 200 + `UserInfoResponse` | HTTP 401 sin cuerpo + `WWW-Authenticate` | GET 200/401 validados contra v2 en `TokenValidationTests`; `roles` no se publica en UserInfo |
 | `revokeToken` | DEV2 | HTTP 200 sin cuerpo | HTTP 400 + esquema | Validada en `RefreshTokenFlowTests` y `LogoutFlowTests` |
 | `logoutOidc` GET | DEV2 | HTTP 200/302 + esquema | HTTP 400 + esquema | Validada en `LogoutFlowTests` |
 | `logoutOidcPost` POST | DEV2 | HTTP 204/302 + esquema | HTTP 400 + esquema | Validada en `LogoutFlowTests` |
+| `postUserInfo` POST | DEV2 | HTTP 200 + `UserInfoResponse` | HTTP 401 sin cuerpo + `WWW-Authenticate` | POST/GET equivalentes; 200/401 contrastados con `openapi.v2.yaml` en `TokenValidationTests` |
+| `verifyUser` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 400/401/403/404 + esquema | `IdentityEndpointsTests`; revisar cierre de cada error contra esquema para T052 |
+| `getDelegation` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 401/404 + esquema | `IdentityEndpointsTests`; revisar cierre de cada error contra esquema para T052 |
+| `lookupContacts` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 400/401/403 + esquema | `IdentityEndpointsTests` y `ContactIsolationTests`; revisar cierre de cada error contra esquema para T052 |
 | `getCurrentIdentity` | DEV3 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en `IdentityEndpointsTests`, `DedicatedSessionCookieTests` y matriz T083 34/34 (A35) |
 | `getUserSummary` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 401, 403 y 404 + esquema | Validada en `IdentityEndpointsTests` |
 | `lookupUsers` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 400, 401 y 403 + esquema | Validada en `IdentityEndpointsTests` |
@@ -37,7 +41,7 @@ El contrato ya incluye `x-success-example` con cuerpo `null` para:
 
 ## Cobertura transversal disponible
 
-`ContractResponseAssertions` compara respuestas HTTP de sesiones, catálogos e identidad con los esquemas del OpenAPI normativo, incluidos éxito y error. La rama de integración ejecuta **447 pruebas de contrato (446 correctas, 1 omitida, 0 fallos)** con OIDC, PKCE, refresh, logout (21/21), audiencias, G1.Smart, registro de clientes (9/9) y la cookie de sesión dedicada (24/24). La matriz HTTP T083 **34/34** es reproducible pero no sustituye esta suite; no se intercambian los recuentos. `AuthorizationTests` + `AuditTests` ejecutan **32/32**.
+`ContractResponseAssertions` compara respuestas HTTP de sesiones, catálogos, identidad y UserInfo con los esquemas de `openapi.v2.yaml`. En la revisión DEV2 sobre `fb83f35`, la suite Release ejecutó **470 pruebas: 469 correctas, 1 omitida (T061), 0 fallidas**. `G1.Identity.CompatibilityTests`: **8/8**. La matriz HTTP T083 **34/34** es evidencia separada y no sustituye esta suite. T052 continúa abierto mientras queden respuestas HTTP de la matriz sin validación de esquema.
 
 Pendiente de revisar con DEV1: `GET /sessions` devuelve 400 ante paginación inválida, pero el contrato no enumera esa respuesta. Los catálogos devuelven 304 con `If-None-Match`, también sin respuesta explícita en el contrato. No se cambia el OpenAPI desde DEV4.
 
