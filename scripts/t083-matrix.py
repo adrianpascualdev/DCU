@@ -52,6 +52,14 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class RateLimitedError(Exception):
+    """El host respondió 429; el flujo de autorización debe reiniciarse."""
+
+    def __init__(self, retry_after: int):
+        super().__init__(f"429 Too Many Requests (Retry-After={retry_after}s)")
+        self.retry_after = retry_after
+
+
 def opener_with_cookies() -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(
         NoRedirect(),
@@ -60,8 +68,13 @@ def opener_with_cookies() -> urllib.request.OpenerDirector:
     )
 
 
-def request(opener, method: str, url: str, *, form=None, body=None, headers=None):
-    """Ejecuta una petición y respeta el rate limit real del host."""
+def request(opener, method: str, url: str, *, form=None, body=None, headers=None, retry_on_rate_limit: bool = True):
+    """Ejecuta una petición respetando el rate limit real del host.
+
+    Las llamadas que consumen un request_uri de un solo uso pasan
+    retry_on_rate_limit=False: tras un 429 no se reintenta la misma petición,
+    sino que el flujo completo se reinicia con un request_uri nuevo.
+    """
     request_headers = dict(headers or {})
     data = None
     if form is not None:
@@ -72,7 +85,8 @@ def request(opener, method: str, url: str, *, form=None, body=None, headers=None
         request_headers["Content-Type"] = "application/json"
 
     prepared = urllib.request.Request(url, data=data, headers=request_headers, method=method)
-    for _ in range(12):
+    attempts = 12 if retry_on_rate_limit else 1
+    for attempt in range(attempts):
         try:
             return opener.open(prepared, timeout=30)
         except urllib.error.HTTPError as error:
@@ -80,7 +94,11 @@ def request(opener, method: str, url: str, *, form=None, body=None, headers=None
                 return error
             retry_after = error.headers.get("Retry-After")
             wait = int(retry_after) if retry_after and retry_after.isdigit() else 61
-            time.sleep(wait + 1)
+            error.close()
+            if not retry_on_rate_limit:
+                raise RateLimitedError(wait)
+            if attempt + 1 < attempts:
+                time.sleep(wait + 1)
     return opener.open(prepared, timeout=30)
 
 
@@ -92,6 +110,17 @@ def read_json(response):
 
 
 def web_token(client_id: str, scope: str, persona: str) -> dict:
+    for attempt in range(12):
+        try:
+            return _web_token_once(client_id, scope, persona)
+        except RateLimitedError as error:
+            if attempt == 11:
+                raise
+            time.sleep(error.retry_after + 1)
+    raise RuntimeError("No se pudo completar el flujo de autorización tras los reintentos.")
+
+
+def _web_token_once(client_id: str, scope: str, persona: str) -> dict:
     opener = opener_with_cookies()
     verifier = base64.urlsafe_b64encode(secrets.token_bytes(48)).rstrip(b"=").decode()
     challenge = base64.urlsafe_b64encode(
@@ -108,15 +137,15 @@ def web_token(client_id: str, scope: str, persona: str) -> dict:
             "state": secrets.token_urlsafe(8),
         }
     )
-    first = request(opener, "GET", f"{BASE}/connect/authorize?{query}")
+    first = request(opener, "GET", f"{BASE}/connect/authorize?{query}", retry_on_rate_limit=False)
     assert first.status == 302, (client_id, scope, "authorize", first.status)
-    second = request(opener, "GET", urllib.parse.urljoin(BASE + "/", first.headers["Location"]))
+    second = request(opener, "GET", urllib.parse.urljoin(BASE + "/", first.headers["Location"]), retry_on_rate_limit=False)
     assert second.status == 302, (client_id, scope, "step2", second.status)
     selector_url = urllib.parse.urljoin(BASE + "/", second.headers["Location"])
     selector_query = urllib.parse.parse_qs(urllib.parse.urlparse(selector_url).query)
     request_uri = selector_query["requestUri"][0]
     client_q = selector_query["clientId"][0]
-    page = request(opener, "GET", selector_url)
+    page = request(opener, "GET", selector_url, retry_on_rate_limit=False)
     assert page.status == 200, (client_id, "selector", page.status)
     page_html = page.read().decode("utf-8")
     match = re.search(r'data-antiforgery="([^"]+)"', page_html)
@@ -132,9 +161,10 @@ def web_token(client_id: str, scope: str, persona: str) -> dict:
             "personaKey": persona,
             "__RequestVerificationToken": antiforgery,
         },
+        retry_on_rate_limit=False,
     )
     assert selection.status == 303, (client_id, "select", selection.status)
-    final = request(opener, "GET", urllib.parse.urljoin(BASE + "/", selection.headers["Location"]))
+    final = request(opener, "GET", urllib.parse.urljoin(BASE + "/", selection.headers["Location"]), retry_on_rate_limit=False)
     assert final.status == 302, (client_id, "authorize-final", final.status)
     code = urllib.parse.parse_qs(urllib.parse.urlparse(final.headers["Location"]).query)["code"][0]
     token_response = request(
@@ -148,6 +178,7 @@ def web_token(client_id: str, scope: str, persona: str) -> dict:
             "redirect_uri": REDIRECT_URI,
             "code_verifier": verifier,
         },
+        retry_on_rate_limit=False,
     )
     assert token_response.status == 200, (client_id, "token", token_response.status)
     payload = read_json(token_response)

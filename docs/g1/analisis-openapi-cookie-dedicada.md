@@ -1,8 +1,7 @@
 # Documentación OpenAPI de la cookie dedicada `__Host-g1.api-session`
 
 - **Fecha**: 2026-12-16
-- **Estado**: **revisión realizada; contrato sin modificar** a la espera de
-  coordinación con DEV2/DEV5.
+- **Estado**: **confirmado por DEV2 (2026-12-20) e implementado en `openapi.v2.yaml`**: `cookieAuth` representa `__Host-g1.api-session` y la cookie SSO se documenta separada como `ssoCookie`. `openapi.v1.yaml` se conserva sin cambios como contrato histórico.
 - **Ámbito**: `specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml`,
   `openapi.v2.yaml`, copia runtime `src/G1.Identity.Mock/OpenApi/ContractDocument.json`
   y pruebas `OpenApiDocumentTests`.

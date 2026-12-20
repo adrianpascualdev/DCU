@@ -26,7 +26,9 @@ info:
 
     Flujos y clientes:
     - Frontends (`g2-web`, `g3-web`, `g4-web`): clientes públicos con Authorization Code +
-      PKCE S256 y `token_endpoint_auth_method=none`.
+      PKCE S256 y `token_endpoint_auth_method=none`. `g2-web` solicita exclusivamente
+      `openid profile deportiva.api`; no puede solicitar `identity.api` mientras D-019
+      siga pendiente.
     - Backends (`g3-service`, `g4-service`): clientes confidenciales con Client Credentials.
       El secreto nunca llega al navegador.
     - Sin refresh tokens ni `offline_access` en esta versión.
@@ -92,7 +94,7 @@ x-oauth-clients:
     browser: true
     refreshTokens: false
     defaultAudience: deportiva-api
-    scopes: [openid, profile, email, identity.api, deportiva.api]
+    scopes: [openid, profile, deportiva.api]
     redirectUris: [https://localhost:5173/auth/callback]
     postLogoutRedirectUris: [https://localhost:5173/auth/logout-callback]
   - clientId: g3-web
@@ -308,9 +310,12 @@ paths:
             type: string
           example: openid profile socios.api
           description: |
-            `openid` obligatorio, `profile` y `email` opcionales y como máximo un scope de
-            recurso permitido al cliente (su API o `identity.api`). `offline_access` se
-            rechaza con `invalid_scope`.
+            `openid` obligatorio, `profile` opcional y como máximo un scope de recurso
+            permitido al cliente. `g2-web` solo puede solicitar `deportiva.api`; no se le
+            permite `identity.api` mientras D-019 siga pendiente. `g3-web` y `g4-web`
+            pueden solicitar `identity.api` en un flujo separado de su API de módulo.
+            `email` solo se admite si el cliente lo tiene registrado y una función lo
+            necesita. `offline_access` se rechaza con `invalid_scope`.
         - name: state
           in: query
           required: true
@@ -765,8 +770,9 @@ paths:
       summary: Identidad y permisos efectivos
       description: |
         Devuelve la identidad de la persona autenticada, sus roles y los permisos de G1 del
-        token. Requiere una sesión de usuario (cookie o Bearer con audiencia `identity-api`);
-        un token de servicio responde 403.
+        token. Requiere una sesión de usuario (cookie dedicada `cookieAuth` o Bearer con
+        audiencia `identity-api`); la cookie SSO del selector no autentica por sí sola este
+        endpoint. Un token de servicio responde 403.
       security:
         - cookieAuth: []
         - bearerAuth: []
@@ -1186,11 +1192,24 @@ components:
     cookieAuth:
       type: apiKey
       in: cookie
+      name: __Host-g1.api-session
+      description: >-
+        Cookie de sesión dedicada de la API, HttpOnly, Secure, SameSite=Lax con prefijo
+        __Host-. Se emite al completar la autorización, transporta `sub`, `sid` y el
+        vínculo `browser_id` firmado, y se valida contra el almacén de sesiones en cada
+        petición. Es independiente de la cookie SSO (`ssoCookie`), que no autentica por sí
+        sola los endpoints de usuario. Las escrituras requieren antiforgery. Si la
+        petición incluye Authorization se valida como Bearer sin fallback a cookie. D-001
+        sigue abierta y la 2.0.0 no la resuelve.
+    ssoCookie:
+      type: apiKey
+      in: cookie
       name: __Host-g1.session
       description: >-
-        Cookie de sesión HttpOnly, Secure y SameSite=Lax para los endpoints de usuario
-        existentes. Las escrituras requieren antiforgery. El acuerdo G1.md v1.1 no
-        elimina este transporte; D-001 sigue abierta y la 2.0.0 no la resuelve.
+        Cookie SSO del selector de personas, HttpOnly, Secure, SameSite=Lax con prefijo
+        __Host-. Vincula la persona seleccionada y el `browser_id` de los flujos de
+        selector/OIDC del navegador; se documenta separada de `cookieAuth` y no sustituye
+        a la cookie de sesión dedicada de la API.
     clientSecretBasic:
       type: http
       scheme: basic

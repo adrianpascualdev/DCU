@@ -43,7 +43,7 @@ Reglas de los clientes web:
 - `email` no se solicita inicialmente; solo se habilitará si una función concreta lo necesita y el acuerdo se actualiza.
 - Cada petición de autorización debe incluir exactamente un scope de API permitido. No se pueden pedir `socios.api` y `identity.api` en el mismo token.
 - Un cliente que necesita APIs distintas solicita autorizaciones separadas y obtiene un token por API.
-- `g2-web` no puede solicitar `identity.api`.
+- `g2-web` no puede solicitar `identity.api`; mantiene exclusivamente `openid profile deportiva.api` mientras D-019 siga pendiente (decisión DEV2, 2026-12-20).
 
 ## Clientes de servicio
 

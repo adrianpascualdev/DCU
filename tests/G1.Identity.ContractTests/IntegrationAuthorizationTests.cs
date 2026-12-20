@@ -88,6 +88,10 @@ namespace G1.Identity.ContractTests
             OpenIddictConstants.Errors.InvalidRequest)]
         [InlineData(
             IntegrationClients.G2WebClientId,
+            "openid profile identity.api",
+            OpenIddictConstants.Errors.InvalidRequest)]
+        [InlineData(
+            IntegrationClients.G2WebClientId,
             "openid profile socios.api",
             OpenIddictConstants.Errors.InvalidRequest)]
         [InlineData(

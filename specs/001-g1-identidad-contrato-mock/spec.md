@@ -459,7 +459,7 @@ En la **1.0.0** no se publica ningún endpoint de contacto de terceros: `/connec
 | `g3-service` | Confidencial | Client Credentials | `identity-api` | `identity.api` | No |
 | `g4-service` | Confidencial | Client Credentials | `identity-api`, `deportiva-api`, `socios-api` | `identity.api`, `deportiva.api`, `socios.api` | No |
 
-Cada access token tiene una sola audiencia. Los clientes web pueden solicitar además `identity.api` cuando necesiten un endpoint de identidad de G1, pero no pueden combinar dos scopes de recurso en el mismo token. `cli_mock_spa` es un fixture interno y no forma parte de esta tabla.
+Cada access token tiene una sola audiencia. `g2-web` mantiene exclusivamente `openid profile deportiva.api` y no puede solicitar `identity.api` mientras D-019 siga pendiente. `g3-web` y `g4-web` pueden solicitar `identity.api` en un flujo separado cuando necesiten un endpoint de identidad de G1, pero ningún cliente web puede combinar dos scopes de recurso en el mismo token. `cli_mock_spa` es un fixture interno y no forma parte de esta tabla.
 
 **Permisos de servicio exactos**:
 
@@ -752,7 +752,7 @@ Las decisiones se registran también en `docs/decisions/pending-decisions.md`. L
 | D-016 | Audiencias definitivas por API | Un token para `identity-api` no debe aceptarse por defecto en G2/G3/G4 | Resuelta por G1.md v1.1: `identity-api`, `deportiva-api`, `socios-api`, `g4-api`; una por token; validar `aud` en cada API | Implementación T073–T093 |
 | D-017 | Fuente de los datos de contacto para comunicaciones de G4 | G4 necesita correo o teléfono, pero G1 no debe convertirse en directorio | Sustituida por G1.md v1.1: `POST /contacts/lookup` con permiso de servicio, consentimiento y minimización; G4 no conserva copias | Implementación T073–T093 |
 | D-018 | Modelo de permisos internos de usuario | G1.md separa roles y permisos; falta el modelo explícito | `UserPermissionAssignment` o equivalente, separado de `RolePermission`, auditado y deny-by-default | DEV2/DEV3/DEV4 |
-| D-019 | Token `identity-api` para delegación desde backends de módulo | El backend recibe un token de su audiencia, no de `identity-api` | Acordar segundo flujo interactivo o intercambio; no relajar `aud` | G1/G2/G3 |
+| D-019 | Token `identity-api` para delegación desde backends de módulo | El backend recibe un token de su audiencia, no de `identity-api` | Acordar segundo flujo interactivo o intercambio; no relajar `aud`. Mientras siga pendiente, `g2-web` no solicita `identity.api` | G1/G2/G3 |
 | D-020 | Propiedad de contactos, tutor-menor, licencias, seguros y expediente federativo | G1.md amplía el alcance; la constitución atribuye parte a G2 | Confirmar reparto y, si contradice un MUST, enmendar la constitución antes de implementar | Responsable del proyecto/G1/G2 |
 | D-021 | Modelo y ciclo de vida del consentimiento de contactos | El endpoint solo devuelve canales consentidos; falta cómo se registra y revoca | Consentimiento por canal y propósito, con fecha, revocación, auditoría y regla para menores | DEV3/DEV4 |
 | D-022 | Revocación de permisos internos de usuario | Un JWT ya emitido conserva claims hasta `exp`; no se debe prometer revocación inmediata | Nuevas emisiones y `/me` reflejan asignaciones vigentes; JWT anterior hasta `exp`; sesiones de G1 intactas; sin introspección ni mecanismo distribuido | G1/DEV2/DEV4 |

@@ -288,12 +288,12 @@ Resultado esperado: sin errores de validación y sin rupturas no versionadas.
 
 ### Trazabilidad SC-001 a SC-018 (2026-12-13)
 
-> La matriz T083 **34/34** es una validación HTTP reproducible: conserva 33 casos y añade A35 con la cookie de sesión dedicada ([evidencia](../../docs/g1/evidencias/t083-34-34.txt)). No sustituye la suite del repositorio: `AuthorizationTests` + `AuditTests` ejecutan **32/32** y `G1.Identity.ContractTests` **423/422/1**. Se conservan ambos recuentos.
+> La matriz T083 **34/34** es una validación HTTP reproducible: conserva 33 casos y añade A35 con la cookie de sesión dedicada ([evidencia](../../docs/g1/evidencias/t083-34-34.txt)). No sustituye la suite del repositorio: `AuthorizationTests` + `AuditTests` ejecutan **32/32** y `G1.Identity.ContractTests` **447/446/1**. Se conservan ambos recuentos.
 
 | SC | Estado | Evidencia / bloqueo |
 | --- | --- | --- |
 | SC-001 | **Parcial** | Quickstart actualizado; falta el recorrido cronometrado de 15 minutos desde un clon |
-| SC-002 | **Parcial** | ContractTests 423/422/1; falta la matriz explícita por operación de la 2.0.0 |
+| SC-002 | **Parcial** | ContractTests 447/446/1; falta la matriz explícita por operación de la 2.0.0 |
 | SC-003 | **Parcial** | CompatibilityTests 8/8; falta el proveedor real/Azure |
 | SC-004 | **Parcial** | T083 34/34 contractual con A35 (cookie dedicada); falta la aceptación formal |
 | SC-005 | **Parcial** | E2E Chromium/Firefox 22/6/0; `AuthorizationFlowSpecs` 6/6 contra host local con callback HTTPS local |

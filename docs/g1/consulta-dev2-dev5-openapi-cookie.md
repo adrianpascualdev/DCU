@@ -2,7 +2,7 @@
 
 - **Fecha**: 2026-12-16
 - **Rama local**: `dev1/fix-logout-cookie-dedicada` (sin publicar)
-- **Estado**: consulta preparada; **contrato OpenAPI sin modificar**.
+- **Estado**: **respondida por DEV2 (2026-12-20)**: `cookieAuth` representa `__Host-g1.api-session`; la cookie SSO se documenta por separado como `ssoCookie`. Aplicado en `openapi.v2.yaml`; `openapi.v1.yaml` preservado.
 - **Referencia técnica**: [`analisis-openapi-cookie-dedicada.md`](./analisis-openapi-cookie-dedicada.md)
 
 ## Contexto verificado

@@ -59,6 +59,27 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
+        public void V2CookieAuthRepresentsDedicatedApiCookieAndDocumentsSsoSeparately()
+        {
+            var contract = LoadContract(@"openapi.v2.yaml");
+            var schemes = Map(contract, @"components", @"securitySchemes");
+
+            var cookie = Map(schemes[@"cookieAuth"]);
+            Assert.Equal(@"apiKey", Scalar(cookie, @"type"));
+            Assert.Equal(@"cookie", Scalar(cookie, @"in"));
+            Assert.Equal(@"__Host-g1.api-session", Scalar(cookie, @"name"));
+            var cookieDescription = Scalar(cookie, @"description");
+            Assert.Contains(@"cookie de sesión dedicada", cookieDescription, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(@"ssoCookie", cookieDescription, StringComparison.Ordinal);
+
+            var sso = Map(schemes[@"ssoCookie"]);
+            Assert.Equal(@"apiKey", Scalar(sso, @"type"));
+            Assert.Equal(@"cookie", Scalar(sso, @"in"));
+            Assert.Equal(@"__Host-g1.session", Scalar(sso, @"name"));
+            Assert.Contains(@"SSO", Scalar(sso, @"description"), StringComparison.Ordinal);
+        }
+
+        [Fact]
         public void AllNineteenOperationsHaveSuccessAndErrorExamples()
         {
             var contract = LoadContract();
@@ -119,9 +140,9 @@ namespace G1.Identity.ContractTests
                 $@"La respuesta {response.Key} sin cuerpo debe conservar x-success-example."));
         }
 
-        private static YamlMappingNode LoadContract()
+        private static YamlMappingNode LoadContract(string fileName = @"openapi.v1.yaml")
         {
-            var path = Path.Combine(AppContext.BaseDirectory, @"openapi.v1.yaml");
+            var path = Path.Combine(AppContext.BaseDirectory, fileName);
             using var reader = new StreamReader(path);
             var stream = new YamlStream();
             stream.Load(reader);

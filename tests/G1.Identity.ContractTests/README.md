@@ -37,7 +37,7 @@ El contrato ya incluye `x-success-example` con cuerpo `null` para:
 
 ## Cobertura transversal disponible
 
-`ContractResponseAssertions` compara respuestas HTTP de sesiones, catálogos e identidad con los esquemas del OpenAPI normativo, incluidos éxito y error. La rama de integración ejecuta **423 pruebas de contrato (422 correctas, 1 omitida, 0 fallos)** con OIDC, PKCE, refresh, logout (21/21), audiencias, G1.Smart y la cookie de sesión dedicada (11/11). La matriz HTTP T083 **34/34** es reproducible pero no sustituye esta suite; no se intercambian los recuentos. `AuthorizationTests` + `AuditTests` ejecutan **32/32**.
+`ContractResponseAssertions` compara respuestas HTTP de sesiones, catálogos e identidad con los esquemas del OpenAPI normativo, incluidos éxito y error. La rama de integración ejecuta **447 pruebas de contrato (446 correctas, 1 omitida, 0 fallos)** con OIDC, PKCE, refresh, logout (21/21), audiencias, G1.Smart, registro de clientes (9/9) y la cookie de sesión dedicada (24/24). La matriz HTTP T083 **34/34** es reproducible pero no sustituye esta suite; no se intercambian los recuentos. `AuthorizationTests` + `AuditTests` ejecutan **32/32**.
 
 Pendiente de revisar con DEV1: `GET /sessions` devuelve 400 ante paginación inválida, pero el contrato no enumera esa respuesta. Los catálogos devuelven 304 con `If-None-Match`, también sin respuesta explícita en el contrato. No se cambia el OpenAPI desde DEV4.
 

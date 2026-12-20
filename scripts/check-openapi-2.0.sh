@@ -3,13 +3,13 @@ set -euo pipefail
 
 # Comparación informativa y reproducible de la actualización 1.0.0 -> 2.0.0.
 #
-# Los cuatro cambios incompatibles intencionados están documentados en:
+# Los cinco cambios incompatibles intencionados están documentados en:
 # specs/001-g1-identidad-contrato-mock/contracts/MIGRATION-v2.md
 #
-# El paso no bloquea CI por esos cuatro cambios conocidos, pero sí falla si:
+# El paso no bloquea CI por esos cinco cambios conocidos, pero sí falla si:
 #   - oasdiff no es la versión fijada,
 #   - oasdiff termina con error de ejecución,
-#   - aparece un cambio distinto o falta alguno de los cuatro esperados.
+#   - aparece un cambio distinto o falta alguno de los cinco esperados.
 #
 # Uso:
 #   OASDIFF_BIN=/ruta/oasdiff bash scripts/check-openapi-2.0.sh
@@ -37,7 +37,7 @@ trap 'rm -rf "$work"' EXIT
 
 # Un código distinto de 0 es un error de ejecución: la versión fijada devuelve 0
 # incluso cuando encuentra cambios, de modo que un fallo real no puede confundirse
-# con los cuatro cambios esperados.
+# con los cinco cambios esperados.
 if ! "$OASDIFF_BIN" breaking --format json "$BASE" "$REVISION" \
         >"$work/breaking.json" 2>"$work/breaking.err"; then
     echo "ERROR: oasdiff falló al comparar los contratos." >&2
@@ -60,6 +60,7 @@ EXPECTED = [
     ("request-property-enum-value-removed", "POST", "revokeToken", "/connect/revoke", 3, ("refresh_token", "token_type_hint")),
     ("request-property-enum-value-removed", "POST", "exchangeToken", "/connect/token", 3, ("refresh_token", "grant_type")),
     ("request-property-removed", "POST", "exchangeToken", "/connect/token", 2, ("refresh_token",)),
+    ("api-security-component-api-key-name-changed", None, None, None, 3, ("cookieAuth", "__Host-g1.session", "__Host-g1.api-session")),
 ]
 
 path = sys.argv[1]
@@ -106,7 +107,8 @@ if pending or unexpected:
     if pending:
         print("ERROR: faltan cambios esperados:", file=sys.stderr)
         for identifier, operation, operation_id, route, level, tokens in pending:
-            print(f"  - {identifier} {operation} {operation_id} {route} ({', '.join(tokens)})", file=sys.stderr)
+            location = f" {operation} {operation_id} {route}" if operation else ""
+            print(f"  - {identifier}{location} ({', '.join(tokens)})", file=sys.stderr)
     if unexpected:
         print("ERROR: cambios inesperados detectados por oasdiff:", file=sys.stderr)
         for change in unexpected:
@@ -124,5 +126,6 @@ if pending or unexpected:
 
 print(f"OK: {len(matched)} cambios conocidos, identificados por regla y operación:")
 for (identifier, operation, operation_id, route, level, tokens), change in matched:
-    print(f"  - {identifier} {operation} {operation_id} {route}: {change.get('text')}")
+    location = f" {operation} {operation_id} {route}" if operation else ""
+    print(f"  - {identifier}{location}: {change.get('text')}")
 PY

@@ -2,7 +2,7 @@
 
 - **Fecha**: 2026-12-16
 - **Rama local**: `dev1/fix-logout-cookie-dedicada` (sin publicar)
-- **Estado**: consulta preparada; **sin cambios en contratos ni configuración**.
+- **Estado**: **respondida por DEV2 (2026-12-20)**: Opción A confirmada. `g2-web` mantiene exclusivamente `openid profile deportiva.api`, sin `identity.api` mientras D-019 siga pendiente.
 - **Referencia técnica**: [`analisis-g2-web-scopes.md`](./analisis-g2-web-scopes.md)
 
 ## Contexto verificado

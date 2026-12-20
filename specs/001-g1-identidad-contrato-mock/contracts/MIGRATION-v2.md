@@ -19,14 +19,14 @@ La 2.0.0 no es solo aditiva: cambia el modelo de clientes, la audiencia de los t
 | `cli_mock_spa` | Cliente principal del mock | Fixture interno separado, solo `Development`/`Testing` | No es un cliente intergrupal; no debe usarse en G2/G3/G4 |
 | Refresh tokens | `offline_access` y `refresh_token` disponibles | Deshabilitados; no se emiten refresh tokens a frontends | Los consumidores deben renovar mediante un nuevo flujo interactivo; no hay canje silencioso |
 | Audiencias | `identity-api` provisional | `identity-api`, `deportiva-api`, `socios-api`, `g4-api`; una sola audiencia por access token | Cada API valida su audiencia y rechaza las demás |
-| Scopes | `identity.api` y scopes OIDC | `identity.api`, `deportiva.api`, `socios.api`, `g4.api`, un scope de recurso por token | Pedir dos scopes de recurso devuelve `invalid_scope` |
+| Scopes | `identity.api` y scopes OIDC | `identity.api`, `deportiva.api`, `socios.api`, `g4.api`, un scope de recurso por token. `g2-web` solo usa `openid profile deportiva.api` sin `identity.api` mientras D-019 siga pendiente | Pedir dos scopes de recurso devuelve `invalid_scope`; `g2-web` no puede solicitar `identity.api` |
 | Permisos | Matriz rol-permiso rellenaba `permissions` | Los roles no conceden permisos; `RolePermission` no se usa para el claim intergrupal | Los permisos son concesiones explícitas por audiencia |
 | Permisos de servicio | No definidos | `g3-service` e `g4-service` reciben solo los permisos de G1.md | No se emiten permisos de otra audiencia |
 | Códigos de error | `identity.*` en toda la API | Los endpoints existentes **conservan `identity.*`**; los tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`, `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `RATE_LIMITED` | Solo los consumidores de los tres endpoints nuevos deben usar la nueva familia; los existentes no cambian |
 | Catálogo de permisos | Incluía `identity.admin` | Se retira `identity.admin`; se añaden `identity.users.verify` e `identity.contacts.read` | `identity.admin` no aparece en G1.md, estaba reservado y no habilitaba ningún endpoint |
 | Catálogo de roles | 10 roles sin campos de propietario | Se conserva el esquema de la 1.0.0 (`code`, `label`, `description`, `assignable`); la distinción común/módulo se documenta en prosa | G1.md no define `kind` ni `ownerModule`; no se añaden campos no respaldados |
 | Personas del mock | Roles, permisos y estado | Añaden `verificationStatus`, `channels` y `delegations` para probar los contratos intergrupales | Solo afecta a fixtures de desarrollo/pruebas |
-| Cookie de sesión | `cookieAuth` admitida | Se conserva para los endpoints de usuario existentes; los contratos intergrupales usan Bearer | No se debilita la validación de sesión ni se cierra D-001 |
+| Cookie de sesión | `cookieAuth` con `name: __Host-g1.session` | `cookieAuth` representa la cookie dedicada `__Host-g1.api-session`; la cookie SSO `__Host-g1.session` se documenta separada como `ssoCookie` | Cambio incompatible de nombre de cookie en el esquema `cookieAuth`; los consumidores deben leer `__Host-g1.api-session` para endpoints de usuario. No se debilita la validación ni se cierra D-001; `openapi.v1.yaml` se conserva |
 | Contacto de terceros | No existía endpoint | `POST /api/v1/identity/contacts/lookup` para G4, solo canales verificados y consentidos | Cambia la decisión D-017: G1 pasa a ser fuente de contactos consentidos |
 
 ## Cambios aditivos
@@ -82,7 +82,7 @@ oasdiff breaking \
   specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
 ```
 
-Resultado: **4 cambios** detectables por la herramienta (3 errores y 1 aviso).
+Resultado: **5 cambios** detectables por la herramienta (4 errores y 1 aviso).
 
 | Regla | Cambio | Base en G1.md | Valoración |
 | --- | --- | --- | --- |
@@ -90,6 +90,7 @@ Resultado: **4 cambios** detectables por la herramienta (3 errores y 1 aviso).
 | `request-property-enum-value-removed` | Se retira `refresh_token` de `grant_type` | «`offline_access` queda deshabilitado en la primera versión. No se emiten refresh tokens a los frontends.» | Intencionado: los clientes intergrupales no renuevan con refresh |
 | `request-property-enum-value-removed` | Se retira `refresh_token` de `token_type_hint` en `/connect/revoke` | La misma regla anterior: no hay refresh tokens que revocar en los clientes intergrupales | Intencionado: se evita documentar una capacidad que el acuerdo no concede |
 | `request-property-removed` | Se retira el campo `refresh_token` de la petición de token | La misma regla anterior | Intencionado: la petición de token no acepta refresh |
+| `api-security-component-api-key-name-changed` | El esquema `cookieAuth` cambia de `name: __Host-g1.session` a `name: __Host-g1.api-session` | Decisión DEV2 del 2026-12-20: `cookieAuth` representa la cookie dedicada de la API; la cookie SSO se documenta separada como `ssoCookie` | Intencionado: el contrato 1.0.0 se conserva sin cambios; los consumidores de la 2.0.0 deben leer la cookie dedicada para endpoints de usuario |
 
 `oasdiff` **no detecta** los cambios semánticos de audiencia, permisos, clientes ni códigos de error, porque el documento 1.0.0 no los modelaba como esquemas. Por eso esta nota de migración es normativa y acompaña al diff automático.
 
@@ -106,6 +107,6 @@ Resultado: **4 cambios** detectables por la herramienta (3 errores y 1 aviso).
 ## Verificación
 
 - Redocly: `openapi.v2.yaml` válido, con los mismos avisos estructurales que la 1.0.0.
-- `oasdiff`: los 4 cambios anteriores, todos intencionados y documentados.
+- `oasdiff`: los 5 cambios anteriores, todos intencionados y documentados.
 - Las pruebas de contrato y E2E de esta rama siguen validando la 1.0.0 y no se han debilitado.
 - La implementación de la 2.0.0 queda repartida en T073–T093 y no se declara terminada en esta PR.

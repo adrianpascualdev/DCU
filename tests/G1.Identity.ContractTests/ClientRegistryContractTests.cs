@@ -56,6 +56,15 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
+        public void G2WebDeclaresOnlyApprovedScopesWithoutIdentityApiWhileD019Pending()
+        {
+            var g2 = LoadClients()[@"g2-web"];
+            Assert.Equal(
+                new[] { @"openid", @"profile", @"deportiva.api" },
+                Sequence(g2, @"scopes").Select(Scalar).ToArray());
+        }
+
+        [Fact]
         public void EachWebClientDeclaresItsOwnSingleModuleScopeAndAudience()
         {
             var contract = LoadContract();

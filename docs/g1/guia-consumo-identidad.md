@@ -82,11 +82,11 @@ JWKS, `iss`, `aud`, `exp`, `nbf`, scopes y permisos en servidor, y deniega por
 defecto. Los roles no conceden permisos: `permissions` solo contiene
 concesiones explícitas de la audiencia correspondiente. Si el módulo necesita
 `/me`, solicita un token con `identity.api` en un flujo distinto, si el
-cliente tiene ese scope registrado. `x-oauth-clients` lo incluye para los
-tres clientes web, pero la [guía del host de composición][oauth-composicion]
-lo excluye para `g2-web`. DEV1 y DEV2 deben alinear registro y contrato antes
-de dar por aceptado `/me` o delegación desde G2. En la `2.0.0` las rutas de
-identidad siguen bajo `/api/v1/identity`.
+cliente tiene ese scope registrado. Por decisión de DEV2 (2026-12-20),
+`g2-web` mantiene exclusivamente `openid profile deportiva.api` y no puede
+solicitar `identity.api` mientras D-019 siga pendiente; `g3-web` y `g4-web`
+sí pueden solicitar `identity.api` en un flujo separado. En la `2.0.0` las
+rutas de identidad siguen bajo `/api/v1/identity`.
 
 ### Qué hace el navegador y qué hace el backend
 
@@ -360,10 +360,11 @@ OIDC, y no verifican por sí solos el JSON recibido.
 No aceptes un access token en G2, G3 o G4 solo por su firma ni por el scope
 `identity.api`. Cada API debe rechazarlo si no tiene esa audiencia
 explícitamente autorizada. La matriz definitiva sigue abierta en
-[D-016][d016]. El contrato contempla también la cookie de sesión dedicada
-`__Host-g1.api-session` (`HttpOnly`, `Secure`, `SameSite=Lax`), separada de la
-cookie SSO `__Host-g1.session`; las escrituras con cookie requieren antiforgery.
-El ejemplo Bearer no decide BFF frente a SPA ([D-001][d001]).
+[D-016][d016]. En OpenAPI 2.0.0 `cookieAuth` representa la cookie de sesión
+dedicada `__Host-g1.api-session` (`HttpOnly`, `Secure`, `SameSite=Lax`), y la
+cookie SSO `__Host-g1.session` se documenta por separado como `ssoCookie`; la
+cookie SSO no autentica por sí sola los endpoints de usuario. Las escrituras con
+cookie requieren antiforgery. El ejemplo Bearer no decide BFF frente a SPA ([D-001][d001]).
 
 ### Sesión activa en `/me`, `/summary` y `/lookup`
 

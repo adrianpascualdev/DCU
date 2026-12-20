@@ -1,7 +1,7 @@
 # Análisis de scopes de `g2-web` — `identity.api` frente a `deportiva.api`
 
 - **Fecha**: 2026-12-16
-- **Estado**: **discrepancia documentada; sin cambios en contratos ni configuración**.
+- **Estado**: **resuelto por DEV2 (2026-12-20)**: se aplica la Opción A. `g2-web` mantiene exclusivamente `openid profile deportiva.api`, sin `identity.api` mientras D-019 siga pendiente; contrato 2.0.0 y especificación alineados.
 - **Motivo**: requiere confirmación de DEV2 antes de alinear contrato, registro y guía.
 
 ## 1. Discrepancia detectada

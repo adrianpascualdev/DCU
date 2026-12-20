@@ -53,6 +53,68 @@ navegador aunque el servidor la rechazara.
   `closeBrowser`, la revocación ni el cierre de las sesiones OpenIddict/SSO.
 - No se modifican OpenAPI, configuración de clientes ni `tasks.md`.
 
+### Diff exacto de producción de `47d3244`
+
+```diff
+diff --git a/src/G1.Identity.Mock/Auth/SessionCookieAuthentication.cs b/src/G1.Identity.Mock/Auth/SessionCookieAuthentication.cs
+--- a/src/G1.Identity.Mock/Auth/SessionCookieAuthentication.cs
++++ b/src/G1.Identity.Mock/Auth/SessionCookieAuthentication.cs
+@@ -109,13 +109,17 @@ internal static async Task SignOutIfInactiveAsync(HttpContext context)
+                 .ConfigureAwait(false);
+             if (!authentication.Succeeded || authentication.Principal is null)
+             {
+-                // Un fallo de validación ya ha rechazado y borrado la cookie en OnValidatePrincipal.
++                // La cookie no se pudo descifrar, había caducado o su sesión ya fue
++                // rechazada. Borrarla es idempotente y no reutiliza ninguna sesión revocada.
++                await SignOutAsync(context).ConfigureAwait(false);
+                 return;
+             }
+
+             var userId = authentication.Principal.FindFirst(Constants.Claims.Subject)?.Value;
+             var sessionId = authentication.Principal.FindFirst(Constants.Claims.SessionId)?.Value;
+             var sessions = context.RequestServices.GetService<ISessionService>();
++            // La autenticación del esquema puede venir cacheada de esta misma petición;
++            // se consulta de nuevo el almacén para no conservar una sesión ya revocada.
+             if (sessions is null
+                 || string.IsNullOrWhiteSpace(userId)
+                 || string.IsNullOrWhiteSpace(sessionId)
+diff --git a/src/G1.Identity.Mock/Endpoints/OidcEndpoints.cs b/src/G1.Identity.Mock/Endpoints/OidcEndpoints.cs
+--- a/src/G1.Identity.Mock/Endpoints/OidcEndpoints.cs
++++ b/src/G1.Identity.Mock/Endpoints/OidcEndpoints.cs
+@@ -421,12 +421,6 @@ private static async Task<IResult> UserInfoAsync(HttpContext context)
+                 return TypedResults.BadRequest();
+             }
+
+-            var dedicatedSessionId = (await context.AuthenticateAsync(Constants.SessionCookie.Scheme)
+-                    .ConfigureAwait(false))
+-                .Principal?
+-                .FindFirst(Constants.Claims.SessionId)?
+-                .Value;
+-
+             var revoked = string.IsNullOrWhiteSpace(pending.BrowserId)
+                 ? sessions.Revoke(pending.UserId, pending.SessionId, Constants.Sessions.LogoutReason)
+                 : sessions.RevokeForBrowser(
+@@ -441,11 +435,9 @@ private static async Task<IResult> UserInfoAsync(HttpContext context)
+
+             var closeBrowser = !string.IsNullOrWhiteSpace(pending.BrowserId)
+                 && sessions.ListActiveForBrowser(pending.UserId, pending.BrowserId).Count == 0;
+-            if (closeBrowser
+-                || string.Equals(dedicatedSessionId, pending.SessionId, StringComparison.Ordinal))
+-            {
+-                await SessionCookieAuthentication.SignOutAsync(context).ConfigureAwait(false);
+-            }
++            // La cookie dedicada solo se limpia si su propia sesión ya no está activa.
++            // Cerrar la sesión SSO de A no debe borrar una cookie dedicada activa de B.
++            await SessionCookieAuthentication.SignOutIfInactiveAsync(context).ConfigureAwait(false);
+
+             if (string.IsNullOrWhiteSpace(request.PostLogoutRedirectUri))
+             {
+```
+
+El commit `47d3244` incluye además el archivo de pruebas
+`tests/G1.Identity.ContractTests/DedicatedSessionCookieTests.cs` con las tres
+regresiones descritas y los documentos de coordinación de la rama de corrección.
+
 ## 3. Pruebas de regresión nuevas
 
 En `tests/G1.Identity.ContractTests/DedicatedSessionCookieTests.cs`:
@@ -87,7 +149,7 @@ Antes de la corrección, las pruebas 1 y 3 fallaban contra `98c73a9`; con
 | `SessionEndpointTests` | **7/7** |
 | `SessionTests` | **11/11** |
 | `SmartAuthenticationTests` | **6/6** |
-| `G1.Identity.ContractTests` completa | **444 total, 443 correctos, 1 omitido (T061), 0 fallos** |
+| `G1.Identity.ContractTests` completa | **447 total, 446 correctos, 1 omitido (T061), 0 fallos** |
 | T061 ejecutada aparte | **1/1** |
 | `G1.Identity.CompatibilityTests` | **8/8** |
 | E2E Chromium | **28/22/6/0**; `AuthorizationFlowSpecs` omitidas en esa ejecución y ejecutadas aparte **6/6** |
