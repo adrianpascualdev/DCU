@@ -193,7 +193,7 @@ Los errores del endpoint de token son errores OAuth estándar. Los casos esperad
 | Cliente web sin ningún scope de API | `invalid_scope` |
 | Varias APIs en una petición | `invalid_request` |
 | Scope de API no permitido | `invalid_scope` o `invalid_request`, sin token |
-| `offline_access` en cliente web | `invalid_scope` o `invalid_request`, sin refresh token |
+| `offline_access` en cliente web | `invalid_scope`, sin refresh token |
 | Cliente web usando Client Credentials | `unauthorized_client` |
 | Secreto incorrecto o cliente desconocido | `invalid_client` |
 | Código o verificador PKCE inválido | `invalid_grant` |

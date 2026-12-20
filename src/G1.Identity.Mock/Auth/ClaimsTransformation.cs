@@ -85,6 +85,52 @@ namespace G1.Identity.Mock.Auth
         }
 
         /// <summary>
+        /// Comprueba si el principal tiene concedido el scope indicado.
+        /// Admite tanto los scopes internos de OpenIddict como el claim
+        /// <c>scope</c> presente en los access tokens ya validados.
+        /// </summary>
+        /// <param name="principal">Principal OIDC.</param>
+        /// <param name="scope">Scope que se desea comprobar.</param>
+        /// <returns><see langword="true"/> cuando el scope está concedido.</returns>
+        internal static bool HasGrantedScope(ClaimsPrincipal principal, string scope)
+        {
+            ArgumentNullException.ThrowIfNull(principal);
+            ArgumentException.ThrowIfNullOrWhiteSpace(scope);
+
+            return principal.HasScope(scope)
+                || principal.FindAll(Constants.Claims.Scope)
+                    .SelectMany(static claim => claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    .Contains(scope, StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// Retira los claims de correo cuando el scope <c>email</c> no está concedido.
+        /// La decisión se toma sobre los scopes efectivamente concedidos al principal.
+        /// </summary>
+        /// <param name="principal">Principal OIDC que se va a emitir o validar.</param>
+        internal static void FilterClaimsByGrantedScopes(ClaimsPrincipal principal)
+        {
+            ArgumentNullException.ThrowIfNull(principal);
+            if (HasGrantedScope(principal, OpenIddictConstants.Scopes.Email))
+            {
+                return;
+            }
+
+            foreach (var identity in principal.Identities)
+            {
+                var restrictedClaims = identity.Claims
+                    .Where(static claim =>
+                        string.Equals(claim.Type, OpenIddictConstants.Claims.Email, StringComparison.Ordinal)
+                        || string.Equals(claim.Type, OpenIddictConstants.Claims.EmailVerified, StringComparison.Ordinal))
+                    .ToArray();
+                foreach (var claim in restrictedClaims)
+                {
+                    identity.RemoveClaim(claim);
+                }
+            }
+        }
+
+        /// <summary>
         /// Sustituye la fotografía de permisos al canjear un código o renovar un token de usuario.
         /// Solo el recurso de identidad puede recibir permisos internos del catálogo G1.
         /// </summary>

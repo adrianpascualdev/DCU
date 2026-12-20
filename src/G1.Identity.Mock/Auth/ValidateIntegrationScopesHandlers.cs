@@ -5,6 +5,35 @@ using OpenIddict.Server;
 namespace G1.Identity.Mock.Auth
 {
     /// <summary>
+    /// Rechaza con <c>invalid_scope</c> que un cliente web intergrupal solicite
+    /// <c>offline_access</c>, antes de que OpenIddict lo rechace con el código
+    /// genérico de permisos de scope.
+    /// </summary>
+    internal sealed class RejectIntegrationWebOfflineAccessHandler
+        : IOpenIddictServerHandler<OpenIddictServerEvents.ValidateAuthorizationRequestContext>
+    {
+        /// <inheritdoc />
+        public ValueTask HandleAsync(
+            OpenIddictServerEvents.ValidateAuthorizationRequestContext context)
+        {
+            if (context.IsRejected
+                || !IntegrationClients.IsAgreementWebClient(context.Request.ClientId)
+                || !context.Request.GetScopes().Contains(
+                    OpenIddictConstants.Scopes.OfflineAccess,
+                    StringComparer.Ordinal))
+            {
+                return default;
+            }
+
+            context.Reject(
+                OpenIddictConstants.Errors.InvalidScope,
+                "Los clientes web intergrupales no pueden solicitar refresh tokens.",
+                null);
+            return default;
+        }
+    }
+
+    /// <summary>
     /// Rechaza peticiones de autorización de clientes intergrupales sin exactamente
     /// una API autorizada, con varias APIs o con refresh tokens.
     /// </summary>

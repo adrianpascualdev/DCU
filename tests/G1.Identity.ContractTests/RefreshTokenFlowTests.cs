@@ -310,6 +310,10 @@ namespace G1.Identity.ContractTests
             Assert.Equal(originalIdentity.GetProperty("auth_time").GetInt64(), renewedIdentity.GetProperty("auth_time").GetInt64());
             Assert.NotEqual(before.GetProperty("jti").GetString(), after.GetProperty("jti").GetString());
             Assert.Equal(before.GetProperty("aud").GetString(), after.GetProperty("aud").GetString());
+            Assert.Equal("admin@mock.g1.com", after.GetProperty("email").GetString());
+            Assert.Equal("true", after.GetProperty("email_verified").GetString());
+            Assert.Equal("admin@mock.g1.com", renewedIdentity.GetProperty("email").GetString());
+            Assert.Equal("true", renewedIdentity.GetProperty("email_verified").GetString());
             Assert.Equal("openid profile email identity.api offline_access", body.RootElement.GetProperty("scope").GetString());
         }
 

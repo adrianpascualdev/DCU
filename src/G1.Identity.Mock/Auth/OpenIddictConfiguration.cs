@@ -80,6 +80,11 @@ namespace Microsoft.Extensions.DependencyInjection
                             .Build())
                     .AddEventHandler(
                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ValidateAuthorizationRequestContext>()
+                            .UseScopedHandler<RejectIntegrationWebOfflineAccessHandler>()
+                            .SetOrder(OpenIddictServerHandlers.Authentication.ValidateScopes.Descriptor.Order - 1)
+                            .Build())
+                    .AddEventHandler(
+                        OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ValidateAuthorizationRequestContext>()
                             .UseScopedHandler<ValidateIntegrationAuthorizationScopesHandler>()
                             .SetOrder(OpenIddictServerHandlers.Authentication.ValidateScopePermissions.Descriptor.Order + 500)
                             .Build())

@@ -125,22 +125,34 @@ namespace G1.Identity.ContractTests
             Assert.NotNull(access.Claims.SingleOrDefault(claim => claim.Type == "jti"));
             Assert.Contains(access.Claims, claim => claim.Type == "role" && claim.Value == "club_admin");
             Assert.Contains(access.Claims, claim => claim.Type == "permissions" && claim.Value == "identity.admin");
+            Assert.Equal("admin@mock.g1.com", access.Claims.Single(claim => claim.Type == "email").Value);
+            Assert.Equal("true", access.Claims.Single(claim => claim.Type == "email_verified").Value);
             Assert.Equal("true", access.Claims.Single(claim => claim.Type == "phone_verified").Value);
             Assert.DoesNotContain(access.Claims, claim => claim.Type == "phone_number_verified");
             Assert.Equal(MockClients.ClientId, Assert.Single(identity.Audiences));
             Assert.Equal(nonce, identity.Claims.Single(claim => claim.Type == "nonce").Value);
             Assert.NotNull(identity.Claims.SingleOrDefault(claim => claim.Type == "auth_time"));
             Assert.NotNull(identity.Claims.SingleOrDefault(claim => claim.Type == "sid"));
+            Assert.Equal("admin@mock.g1.com", identity.Claims.Single(claim => claim.Type == "email").Value);
+            Assert.Equal("true", identity.Claims.Single(claim => claim.Type == "email_verified").Value);
 
             using var userInfoRequest = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo");
             userInfoRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
             using var userInfoResponse = await host.Client.SendAsync(userInfoRequest, cancellationToken);
             Assert.Equal(HttpStatusCode.OK, userInfoResponse.StatusCode);
             using var userInfo = JsonDocument.Parse(await userInfoResponse.Content.ReadAsStringAsync(cancellationToken));
-            Assert.Equal("usr_admin_club", userInfo.RootElement.GetProperty("sub").GetString());
-            Assert.Equal("true", userInfo.RootElement.GetProperty("email_verified").GetString());
-            Assert.False(userInfo.RootElement.TryGetProperty("phone_verified", out _));
-            Assert.False(userInfo.RootElement.TryGetProperty("phone_number_verified", out _));
+            var userInfoRoot = userInfo.RootElement;
+            Assert.Equal(JsonValueKind.String, userInfoRoot.GetProperty("sub").ValueKind);
+            Assert.Equal("usr_admin_club", userInfoRoot.GetProperty("sub").GetString());
+            Assert.Equal(JsonValueKind.String, userInfoRoot.GetProperty("name").ValueKind);
+            Assert.Equal("Admin G1", userInfoRoot.GetProperty("name").GetString());
+            Assert.Equal(JsonValueKind.String, userInfoRoot.GetProperty("email").ValueKind);
+            Assert.Equal("admin@mock.g1.com", userInfoRoot.GetProperty("email").GetString());
+            var emailVerified = userInfoRoot.GetProperty("email_verified");
+            Assert.Equal(JsonValueKind.True, emailVerified.ValueKind);
+            Assert.True(emailVerified.GetBoolean());
+            Assert.False(userInfoRoot.TryGetProperty("phone_verified", out _));
+            Assert.False(userInfoRoot.TryGetProperty("phone_number_verified", out _));
         }
 
         [Fact]
