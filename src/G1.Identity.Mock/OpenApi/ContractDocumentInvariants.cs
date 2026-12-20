@@ -10,6 +10,7 @@ namespace G1.Identity.Mock.OpenApi
         private static readonly string[] ExpectedTags =
         {
             @"OIDC",
+            @"Integration",
             @"Identity",
             @"Sessions",
             @"Catalog",
@@ -37,9 +38,10 @@ namespace G1.Identity.Mock.OpenApi
             if (info is null
                 || !string.Equals(info.Version, Constants.OpenApi.ApiVersion, StringComparison.Ordinal)
                 || info.Extensions?.ContainsKey(@"x-reviewed-at") != true
-                || info.Extensions?.ContainsKey(@"x-persistence-exception") != true)
+                || info.Extensions?.ContainsKey(@"x-agreement") != true
+                || info.Extensions?.ContainsKey(@"x-runtime-status") != true)
             {
-                throw new InvalidOperationException(@"El documento publicado no conserva la versión y las extensiones de gobernanza del contrato.");
+                throw new InvalidOperationException(@"El documento publicado no conserva la versión y las extensiones de gobernanza del contrato 2.0.0.");
             }
 
             if (document.Components?.Schemas is null || document.Components.Schemas.Count == 0)
@@ -90,9 +92,9 @@ namespace G1.Identity.Mock.OpenApi
                 }
             }
 
-            if (operations.Count != 19)
+            if (operations.Count != 22)
             {
-                throw new InvalidOperationException($@"El documento publicado debe contener 19 operaciones; se encontraron {operations.Count}.");
+                throw new InvalidOperationException($@"El documento publicado debe contener 22 operaciones; se encontraron {operations.Count}.");
             }
 
             foreach (var operation in operations)

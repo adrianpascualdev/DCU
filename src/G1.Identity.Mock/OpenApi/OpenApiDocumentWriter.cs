@@ -30,6 +30,13 @@ namespace G1.Identity.Mock.OpenApi
                     $@"El contrato incrustado debe declarar OpenAPI {Constants.OpenApi.SpecificationVersion}.");
             }
 
+            var version = (node[@"info"] as JsonObject)?[@"version"]?.GetValue<string>();
+            if (!string.Equals(version, Constants.OpenApi.ApiVersion, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $@"El contrato incrustado debe declarar info.version {Constants.OpenApi.ApiVersion}; se encontró {version ?? "<vacío>"}.");
+            }
+
             return json;
         }
 

@@ -92,7 +92,10 @@ namespace G1.Identity.Mock.Auth
         internal static bool HasEmailScope(ClaimsPrincipal principal)
         {
             ArgumentNullException.ThrowIfNull(principal);
-            return principal.HasScope(OpenIddictConstants.Scopes.Email);
+            return principal.HasScope(OpenIddictConstants.Scopes.Email)
+                || principal.FindAll(Constants.Claims.Scope)
+                    .SelectMany(static claim => claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    .Contains(OpenIddictConstants.Scopes.Email, StringComparer.Ordinal);
         }
 
         /// <summary>

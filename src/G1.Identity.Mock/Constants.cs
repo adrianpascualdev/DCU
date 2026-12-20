@@ -202,10 +202,10 @@ namespace G1.Identity.Mock
             internal const string DocumentName = @"v1";
             internal const string SpecificationField = @"openapi";
             internal const string SpecificationVersion = @"3.1.0";
-            internal const string ApiVersion = @"1.0.0";
+            internal const string ApiVersion = @"2.0.0";
             internal const string CacheControl = @"no-cache";
             internal const string SwaggerRoutePrefix = @"swagger";
-            internal const string SwaggerTitle = @"G1 Identity API 1.0.0";
+            internal const string SwaggerTitle = @"G1 Identity API 2.0.0";
         }
 
         /// <summary>

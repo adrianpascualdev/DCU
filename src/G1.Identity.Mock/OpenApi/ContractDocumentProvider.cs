@@ -83,6 +83,7 @@ namespace G1.Identity.Mock.OpenApi
                 throw new InvalidOperationException($@"El contrato incrustado no es válido: {detail}");
             }
 
+            ContractDocumentInvariants.Verify(document);
             return document;
         }
     }

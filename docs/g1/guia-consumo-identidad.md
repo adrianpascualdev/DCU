@@ -2,26 +2,23 @@
 
 Para G2 (Gestión Deportiva), G3 (Socios y Cuotas) y G4 (Comunicaciones y
 Equipaciones). La fuente normativa del runtime actual es [OpenAPI 3.1, versión
-`1.0.0`][openapi]; la propuesta acordada es [OpenAPI 3.1, versión
-`2.0.0`][openapi2]. Consulta las [reglas del contrato][contrato] y su
+`2.0.0`][openapi2]; [OpenAPI 3.1, versión `1.0.0`][openapi] se conserva como
+contrato histórico. Consulta las [reglas del contrato][contrato] y su
 [CHANGELOG][changelog].
 
-> **Alcance contractual:** el runtime de esta rama sirve el contrato `1.0.0`
-> y sus secciones históricas siguen siendo válidas para él. El acuerdo
-> [G1.md v1.1][g1-v11] y el contrato propuesto [`2.0.0`][openapi2] están
-> incorporados por la [PR #27][pr27]. El runtime `2.0.0` está **parcialmente
-> implementado**: existen clientes, G1.Smart y los tres endpoints intergrupales,
-> pero T083 sigue abierta formalmente: la matriz vigente es **34/34**, con la cookie
-> de sesión dedicada A35. Queda la aceptación formal. La sección siguiente describe
-> cómo preparar un frontend sin asumir una conformidad completa.
+> **Alcance contractual:** el runtime de esta rama publica el contrato `2.0.0`
+> en `/openapi/v1.json` y Swagger UI, con clientes, G1.Smart, permisos
+> explícitos y los tres endpoints intergrupales. La matriz T083 vigente es
+> **34/34**, con la cookie de sesión dedicada A35; la aceptación formal y el
+> cierre de decisiones abiertas siguen su curso independiente. Las secciones
+> históricas de la `1.0.0` se conservan para consumidores existentes.
 
-## Integración con el contrato 2.0.0 propuesto
+## Integración con el contrato 2.0.0 vigente
 
-> **Estado:** propuesta contractual. La implementación de clientes,
-> audiencias, permisos explícitos y endpoints intergrupales se reparte en
-> T073–T093 de [`tasks.md`][tasks-v2]. Mientras DEV1 y DEV2 no confirmen el
-> runtime, el contrato publicado por el host de esta rama sigue siendo
-> `1.0.0`.
+> **Estado:** el contrato 2.0.0 está publicado por el runtime de referencia;
+> `openapi.v2.yaml` es la fuente normativa y `openapi.v1.yaml` permanece como
+> histórico. Las conformidades formales de tareas y decisiones no se sustituyen
+> por esta publicación técnica.
 
 ### Clientes públicos y confidenciales
 
@@ -144,7 +141,7 @@ son `HttpOnly` y las emite el servidor.
 
 ### Transición desde el runtime 1.0.0
 
-| Área | Runtime actual `1.0.0` | Propuesta `2.0.0` |
+| Área | Runtime histórico `1.0.0` | Runtime vigente `2.0.0` |
 | --- | --- | --- |
 | Cliente de ejemplo | `cli_mock_spa` | `g2-web`, `g3-web`, `g4-web` |
 | Refresh | `offline_access` y refresh rotativo | Sin refresh para frontends |
@@ -153,11 +150,10 @@ son `HttpOnly` y las emite el servidor.
 | Errores | Códigos `identity.*` | Códigos G1.md en los tres contratos nuevos; `identity.*` en los existentes |
 | Rutas | `/api/v1/identity` | Se mantienen |
 
-Mientras convivan ambas versiones, un consumidor debe fijar la versión del
-documento que genera y no mezclar clientes ni códigos de error. Las pruebas
-E2E de `cli_mock_spa`, refresh rotativo y logout con antiforgery se conservan
-como evidencia del runtime `1.0.0` y no se reinterpretan como validación de la
-`2.0.0`.
+Un consumidor debe fijar la versión del documento que genera y no mezclar
+clientes ni códigos de error entre `1.0.0` y `2.0.0`. Las pruebas históricas
+de `cli_mock_spa`, refresh rotativo y logout con antiforgery se conservan y no
+se reinterpretan como validación de los flujos intergrupales de la `2.0.0`.
 
 ### Ejemplo mínimo sin secretos
 
@@ -181,9 +177,9 @@ La biblioteca comprueba `state` antes del canje y valida el ID token contra
 discovery (incluidos `nonce`, `iss` y `aud=g2-web`). La API deportiva
 comprueba `aud=deportiva-api` en el access token.
 
-Si vas a preparar tipos para la `2.0.0`, genera desde `openapi.v2.yaml` en una
-rama de tu módulo y conserva la `1.0.0` como contrato activo hasta que DEV1
-confirme el runtime. No mezcles tipos de ambas versiones en el mismo cliente.
+Para el runtime vigente genera tipos desde `openapi.v2.yaml`; conserva
+`openapi.v1.yaml` solo si necesitas compatibilidad con el contrato histórico.
+No mezcles tipos de ambas versiones en el mismo cliente.
 
 ### Estado en el selector de esta rama
 
@@ -194,8 +190,8 @@ almacenamiento web de tokens. La prueba
 [`ModuleClientSelectorSpecs`][module-e2e] recorre `g2-web`, `g3-web` y
 `g4-web` contra el host de pruebas del selector y comprueba que el
 identificador llega intacto a `/connect/authorize`, sin pedir tokens y con
-almacenamiento vacío. Esa prueba **no** acredita el registro de los clientes
-ni el canje real: eso depende de DEV2 y del runtime `2.0.0`.
+almacenamiento vacío. Esa prueba **no** sustituye la verificación del registro
+de clientes, el canje real ni las evidencias de aceptación de la `2.0.0`.
 
 ### Opción B: aplicaciones Azure independientes con SSO de G1
 
@@ -252,18 +248,19 @@ Los tres aplican auditoría y minimización. Contactos admite
 `purpose=club-notification` y entre 1 y 100 `userIds`; más de 100 devuelve
 `400 INVALID_REQUEST`.
 
-## Runtime 1.0.0
+## Runtime 2.0.0
 
-**Estado de la rama:** el host publica Swagger y el documento OpenAPI `1.0.0`, y
-registra sesiones, logout de la API, catálogos, OpenIddict y persistencia. En
-Development/Testing también registra el selector, los fixtures y `cli_mock_spa`;
-en Production no registra el cliente mock ni siembra fixtures. `GET
-/api/v1/identity/me`, `GET /api/v1/identity/users/{userId}/summary` y
-`POST /api/v1/identity/users/lookup` están implementados y cubiertos por las
-pruebas de contrato. El host normal acepta access tokens Bearer reales; la
-matriz T083 vigente es **34/34** con tokens reales ([evidencia][t083-evidence]).
-El caso A35 cubre `/me` con la cookie de sesión dedicada; el diseño y las decisiones
-pendientes están en [`analisis-me-cookie-sid.md`][me-cookie]. Consulta la [matriz de pruebas][cobertura]
+**Estado de la rama:** el host publica Swagger y el documento OpenAPI `2.0.0` en
+`/openapi/v1.json`, con `openapi.v1.yaml` conservado como histórico, y registra
+sesiones, logout de la API, catálogos, OpenIddict, persistencia y los clientes
+intergrupales. En Development/Testing también registra el selector, los fixtures
+y `cli_mock_spa`; en Production no registra el cliente mock ni siembra fixtures.
+`GET /api/v1/identity/me`, `GET /api/v1/identity/users/{userId}/summary`,
+`POST /api/v1/identity/users/lookup` y los tres contratos intergrupales están
+implementados y cubiertos por las pruebas de contrato y la matriz T083 vigente
+**34/34** con tokens reales ([evidencia][t083-evidence]). El caso A35 cubre
+`/me` con la cookie de sesión dedicada; el diseño y las decisiones pendientes
+están en [`analisis-me-cookie-sid.md`][me-cookie]. Consulta la [matriz de pruebas][cobertura]
 y la [validación de fase A][validacion].
 
 ## Arranque local
@@ -289,14 +286,17 @@ académico es volátil y los datos se pierden al reiniciar ([ADR-0002][adr2]).
 
 ## Generar un cliente desde OpenAPI
 
-Fija la revisión de `openapi.v1.yaml` que consume tu módulo y la versión del
+Fija la revisión de `openapi.v2.yaml` que consume tu módulo y la versión del
 generador. Por ejemplo, con Node.js LTS, desde la raíz de tu proyecto
-TypeScript, copia allí el documento normativo y ejecuta:
+TypeScript, copia allí el documento normativo vigente y ejecuta:
 
 ```powershell
-npx --yes openapi-typescript@7.13.0 ./openapi.v1.yaml -o ./g1-identity.d.ts
+npx --yes openapi-typescript@7.13.0 ./openapi.v2.yaml -o ./g1-identity.d.ts
 npm install --save-exact openapi-fetch@0.17.0
 ```
+
+Si necesitas compatibilidad con el contrato histórico, usa `openapi.v1.yaml` de
+forma explícita y no mezcles tipos de ambas versiones.
 
 El primer comando genera los tipos de rutas, parámetros y respuestas. El
 segundo permite crear el cliente HTTP tipado; conserva el lockfile en el
@@ -502,10 +502,11 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
   fixtures y `/me`, seguir la guía desde un clon y registrar un `200` de
   `/me` en 15 minutos o menos (SC-001). Falta además ejecutar con el host
   integrado las comprobaciones de audiencias, contacto y revocación.
-- **2.0.0 propuesta:** parcialmente implementada. Los cinco clientes, la
-  emisión y los tres endpoints intergrupales existen; la matriz T083 vigente
-  es **34/34 contractual**, incluida la cookie de sesión dedicada A35, y no se
-  declara conformidad completa (T073–T093).
+- **2.0.0 vigente en runtime:** publicada en `/openapi/v1.json` con los cinco
+  clientes, la emisión y los tres endpoints intergrupales; la matriz T083 vigente
+  es **34/34**, incluida la cookie de sesión dedicada A35. Las conformidades
+  formales y determinadas decisiones siguen abiertas y no se declara por ello
+  un cierre administrativo completo.
 
 [openapi]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
 [openapi2]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml

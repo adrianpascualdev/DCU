@@ -13,11 +13,12 @@ info:
     status: Decisiones cerradas para iniciar implementación
   x-runtime-status:
     contract-version: 2.0.0
-    implemented-version: 1.0.0
+    implemented-version: 2.0.0
     note: >-
-      La implementación de referencia de esta rama sigue sirviendo el contrato 1.0.0.
-      La 2.0.0 es una propuesta contractual pendiente de implementación (T073-T093);
-      no se declara cumplida por el runtime hasta completar esas tareas.
+      El runtime de referencia de esta rama publica este contrato 2.0.0 en
+      `/openapi/v1.json` con las rutas `/api/v1/identity`. `openapi.v1.yaml` se
+      conserva como contrato histórico y no se modifica. Las conformidades
+      formales de tareas y decisiones siguen su curso independiente.
   x-route-version: v1
   x-breaking-changes: contracts/MIGRATION-v2.md
   description: |
@@ -368,6 +369,13 @@ paths:
               schema:
                 type: string
                 const: no-store
+          x-success-example:
+            httpStatus: 302
+            headers:
+              Location: https://localhost:5173/auth/callback?code=codigo_ficticio&state=estado_opaco&iss=https%3A%2F%2Flocalhost%3A7180
+              Cache-Control: no-store
+            body: null
+            note: Código de autorización ficticio; el valor real se genera por operación.
         '400':
           $ref: '#/components/responses/OAuthBadRequest'
         '401':
@@ -517,6 +525,10 @@ paths:
       responses:
         '200':
           description: Token revocado o ya inválido; respuesta vacía.
+          x-success-example:
+            httpStatus: 200
+            body: null
+            note: Respuesta vacía según RFC 7009.
         '400':
           $ref: '#/components/responses/OAuthBadRequest'
         '401':
@@ -563,8 +575,16 @@ paths:
               schema:
                 type: string
                 format: uri
+          x-success-example:
+            httpStatus: 302
+            headers:
+              Location: https://localhost:5173/auth/logout-callback?state=estado_logout
+            body: null
         '204':
           description: Sesión cerrada sin redirección.
+          x-success-example:
+            httpStatus: 204
+            body: null
         '400':
           $ref: '#/components/responses/OAuthBadRequest'
         '429':
@@ -588,8 +608,16 @@ paths:
               schema:
                 type: string
                 format: uri
+          x-success-example:
+            httpStatus: 302
+            headers:
+              Location: https://localhost:5173/auth/logout-callback?state=estado_logout
+            body: null
         '204':
           description: Sesión cerrada sin redirección.
+          x-success-example:
+            httpStatus: 204
+            body: null
         '400':
           $ref: '#/components/responses/OAuthBadRequest'
         '429':
@@ -953,6 +981,10 @@ paths:
       responses:
         '204':
           description: Sesión revocada o ya revocada.
+          x-success-example:
+            httpStatus: 204
+            body: null
+            note: Operación idempotente; repetirla no cambia el resultado observable.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -982,6 +1014,10 @@ paths:
       responses:
         '204':
           description: Sesiones revocadas.
+          x-success-example:
+            httpStatus: 204
+            body: null
+            note: Con keepCurrentSession=true la sesión actual permanece activa.
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1003,6 +1039,10 @@ paths:
       responses:
         '204':
           description: Sesión cerrada.
+          x-success-example:
+            httpStatus: 204
+            body: null
+            note: Los access tokens ya emitidos siguen válidos hasta su exp.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '429':
@@ -1175,6 +1215,10 @@ paths:
       responses:
         '204':
           description: Fixtures restaurados.
+          x-success-example:
+            httpStatus: 204
+            body: null
+            note: Disponible solo en Development/Testing; sin token de reset en v2.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':

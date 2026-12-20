@@ -1,9 +1,9 @@
-# Migración del contrato G1: 1.0.0 → 2.0.0 (propuesta)
+# Migración del contrato G1: 1.0.0 → 2.0.0
 
 - **Origen normativo**: [`docs/g1/G1.md`](../../../docs/g1/G1.md), versión 1.1 del 2 de diciembre de 2026.
 - **Contrato histórico**: [`openapi.v1.yaml`](./openapi.v1.yaml), `info.version=1.0.0`.
-- **Contrato propuesto**: [`openapi.v2.yaml`](./openapi.v2.yaml), `info.version=2.0.0`.
-- **Estado**: propuesta contractual. La implementación de referencia de esta rama sigue sirviendo el contrato 1.0.0 hasta completar T073–T093. No se declara cumplida por el runtime.
+- **Contrato vigente**: [`openapi.v2.yaml`](./openapi.v2.yaml), `info.version=2.0.0`.
+- **Estado**: el runtime de referencia publica el contrato 2.0.0 en `/openapi/v1.json`; `openapi.v1.yaml` se conserva como histórico 1.0.0. La publicación técnica no declara cerradas las conformidades formales de tareas y decisiones.
 - **Rutas**: se mantienen en `/api/v1/identity` porque G1.md las fija expresamente. La versión `2.0.0` es la del documento OpenAPI, no la de la ruta.
 
 ## Por qué es una versión mayor
@@ -106,7 +106,8 @@ Resultado: **5 cambios** detectables por la herramienta (4 errores y 1 aviso).
 
 ## Verificación
 
-- Redocly: `openapi.v2.yaml` válido, con los mismos avisos estructurales que la 1.0.0.
-- `oasdiff`: los 5 cambios anteriores, todos intencionados y documentados.
-- Las pruebas de contrato y E2E de esta rama siguen validando la 1.0.0 y no se han debilitado.
-- La implementación de la 2.0.0 queda repartida en T073–T093 y no se declara terminada en esta PR.
+- Redocly: `openapi.v2.yaml` válido, con los avisos estructurales preexistentes y el aviso documentado de `ssoCookie`; `openapi.v1.yaml` histórico sigue válido.
+- `oasdiff`: los 5 cambios anteriores, todos intencionados y documentados; el control estricto de CI exige exactamente esos cinco.
+- `scripts/export-openapi.sh all` comprueba el bundle 2.0.0, la copia incrustada, el documento servido en `/openapi/v1.json`, Swagger UI, ETag/304, CSP y la validez del histórico 1.0.0.
+- Las pruebas HTTP de contrato comparan el documento servido con `openapi.v2.yaml` y comprueban que sus 22 operaciones están enrutadas en el host real.
+- La publicación técnica de la 2.0.0 no sustituye las conformidades formales, la aceptación de T083/T093 ni el cierre de decisiones abiertas.

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using G1.Identity.Mock;
 using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Fixtures;
@@ -173,6 +174,121 @@ namespace G1.Identity.ContractTests
                 principal.FindFirst("email_verified")!.GetDestinations());
             Assert.Equal(["access_token", "id_token"], principal.FindFirst(Constants.Claims.SessionId)!.GetDestinations());
             Assert.Equal(["access_token"], principal.FindFirst("phone_verified")!.GetDestinations());
+        }
+
+        /// <summary>
+        /// Retira los claims de correo cuando el scope email no está concedido.
+        /// </summary>
+        [Fact]
+        public async Task ApplyScopeClaimsRemovesEmailClaimsWithoutEmailScope()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var context = CreateContext();
+            context.MockPersonas.Add(new MockPersona
+            {
+                Key = "member.filter",
+                UserId = "usr_member_filter",
+                DisplayName = "Socio de filtrado",
+                Email = "member.filter@mock.g1.com",
+                EmailVerified = true,
+                FixtureVersion = "test",
+            });
+            await context.SaveChangesAsync(cancellationToken);
+
+            var principal = await ClaimsTransformation.CreateAsync(
+                context,
+                "usr_member_filter",
+                "ses_filter",
+                ["mock_persona"],
+                cancellationToken);
+
+            Assert.NotNull(principal);
+            principal.SetScopes([
+                OpenIddictConstants.Scopes.OpenId,
+                OpenIddictConstants.Scopes.Profile,
+            ]);
+            Assert.False(ClaimsTransformation.HasEmailScope(principal));
+
+            ClaimsTransformation.ApplyScopeClaims(principal);
+
+            Assert.DoesNotContain(principal.Claims, claim => claim.Type == "email");
+            Assert.DoesNotContain(principal.Claims, claim => claim.Type == "email_verified");
+            Assert.Equal("usr_member_filter", principal.FindFirst(OpenIddictConstants.Claims.Subject)?.Value);
+            Assert.Equal("Socio de filtrado", principal.FindFirst(OpenIddictConstants.Claims.Name)?.Value);
+        }
+
+        /// <summary>
+        /// Conserva los claims de correo y sus destinos cuando el scope email está concedido.
+        /// </summary>
+        [Fact]
+        public async Task ApplyScopeClaimsKeepsEmailClaimsWithEmailScope()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var context = CreateContext();
+            context.MockPersonas.Add(new MockPersona
+            {
+                Key = "member.filter",
+                UserId = "usr_member_filter",
+                DisplayName = "Socio de filtrado",
+                Email = "member.filter@mock.g1.com",
+                EmailVerified = true,
+                FixtureVersion = "test",
+            });
+            await context.SaveChangesAsync(cancellationToken);
+
+            var principal = await ClaimsTransformation.CreateAsync(
+                context,
+                "usr_member_filter",
+                "ses_filter",
+                ["mock_persona"],
+                cancellationToken);
+
+            Assert.NotNull(principal);
+            principal.SetScopes([
+                OpenIddictConstants.Scopes.OpenId,
+                OpenIddictConstants.Scopes.Profile,
+                OpenIddictConstants.Scopes.Email,
+            ]);
+            Assert.True(ClaimsTransformation.HasEmailScope(principal));
+
+            ClaimsTransformation.ApplyScopeClaims(principal);
+
+            var email = Assert.Single(principal.FindAll("email"));
+            Assert.Equal("member.filter@mock.g1.com", email.Value);
+            Assert.Equal(
+                [OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken],
+                email.GetDestinations());
+            var emailVerified = Assert.Single(principal.FindAll("email_verified"));
+            Assert.Equal("true", emailVerified.Value);
+            Assert.Equal(
+                [OpenIddictConstants.Destinations.AccessToken, OpenIddictConstants.Destinations.IdentityToken],
+                emailVerified.GetDestinations());
+        }
+
+        /// <summary>
+        /// Reconoce el claim público scope de un access token validado como respaldo del scope concedido.
+        /// </summary>
+        [Fact]
+        public void HasEmailScopeReadsPublicScopeClaimFallback()
+        {
+            var withoutEmail = new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim("scope", "openid profile"),
+                new Claim("email", "member.filter@mock.g1.com"),
+                new Claim("email_verified", "true"),
+            ]));
+            Assert.False(ClaimsTransformation.HasEmailScope(withoutEmail));
+
+            ClaimsTransformation.ApplyScopeClaims(withoutEmail);
+
+            Assert.Null(withoutEmail.FindFirst("email"));
+            Assert.Null(withoutEmail.FindFirst("email_verified"));
+
+            var withEmail = new ClaimsPrincipal(new ClaimsIdentity(
+            [
+                new Claim("scope", "openid profile email"),
+            ]));
+            Assert.True(ClaimsTransformation.HasEmailScope(withEmail));
         }
 
         private static G1IdentityDbContext CreateContext()

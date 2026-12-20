@@ -125,82 +125,137 @@ namespace G1.Identity.ContractTests
             Assert.NotNull(access.Claims.SingleOrDefault(claim => claim.Type == "jti"));
             Assert.Contains(access.Claims, claim => claim.Type == "role" && claim.Value == "club_admin");
             Assert.Contains(access.Claims, claim => claim.Type == "permissions" && claim.Value == "identity.admin");
+            Assert.Equal("admin@mock.g1.com", access.Claims.Single(claim => claim.Type == "email").Value);
+            Assert.Equal("true", access.Claims.Single(claim => claim.Type == "email_verified").Value);
             Assert.Equal("true", access.Claims.Single(claim => claim.Type == "phone_verified").Value);
             Assert.DoesNotContain(access.Claims, claim => claim.Type == "phone_number_verified");
             Assert.Equal(MockClients.ClientId, Assert.Single(identity.Audiences));
             Assert.Equal(nonce, identity.Claims.Single(claim => claim.Type == "nonce").Value);
             Assert.NotNull(identity.Claims.SingleOrDefault(claim => claim.Type == "auth_time"));
             Assert.NotNull(identity.Claims.SingleOrDefault(claim => claim.Type == "sid"));
+            Assert.Equal("admin@mock.g1.com", identity.Claims.Single(claim => claim.Type == "email").Value);
+            Assert.Equal("true", identity.Claims.Single(claim => claim.Type == "email_verified").Value);
 
             using var userInfoRequest = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo");
             userInfoRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
             using var userInfoResponse = await host.Client.SendAsync(userInfoRequest, cancellationToken);
             Assert.Equal(HttpStatusCode.OK, userInfoResponse.StatusCode);
             using var userInfo = JsonDocument.Parse(await userInfoResponse.Content.ReadAsStringAsync(cancellationToken));
-            Assert.Equal("usr_admin_club", userInfo.RootElement.GetProperty("sub").GetString());
-            Assert.Equal(JsonValueKind.True, userInfo.RootElement.GetProperty("email_verified").ValueKind);
-            Assert.True(userInfo.RootElement.GetProperty("email_verified").GetBoolean());
-            Assert.False(userInfo.RootElement.TryGetProperty("phone_verified", out _));
-            Assert.False(userInfo.RootElement.TryGetProperty("phone_number_verified", out _));
+            var userInfoRoot = userInfo.RootElement;
+            Assert.Equal(JsonValueKind.String, userInfoRoot.GetProperty("sub").ValueKind);
+            Assert.Equal("usr_admin_club", userInfoRoot.GetProperty("sub").GetString());
+            Assert.Equal(JsonValueKind.String, userInfoRoot.GetProperty("name").ValueKind);
+            Assert.Equal("Admin G1", userInfoRoot.GetProperty("name").GetString());
+            Assert.Equal(JsonValueKind.String, userInfoRoot.GetProperty("email").ValueKind);
+            Assert.Equal("admin@mock.g1.com", userInfoRoot.GetProperty("email").GetString());
+            var emailVerified = userInfoRoot.GetProperty("email_verified");
+            Assert.Equal(JsonValueKind.True, emailVerified.ValueKind);
+            Assert.True(emailVerified.GetBoolean());
+            Assert.False(userInfoRoot.TryGetProperty("phone_verified", out _));
+            Assert.False(userInfoRoot.TryGetProperty("phone_number_verified", out _));
         }
 
-        [Fact]
-        public async Task EmailScopeControlsEmailClaimsAndUserInfoReturnsJsonBoolean()
+        [Theory]
+        [InlineData("openid profile identity.api", false)]
+        [InlineData("openid profile email identity.api", true)]
+        public async Task EmailScopeControlsEmailClaimsAndUserInfoReturnsJsonBoolean(string scopes, bool includesEmail)
         {
             var cancellationToken = TestContext.Current.CancellationToken;
             await using var host = await OidcHost.CreateAsync(cancellationToken);
-
-            var granted = await IssueTokensForScopesAsync(
-                host.Client,
-                "openid profile email identity.api",
-                cancellationToken);
-            var grantedAccess = ReadJwtPayload(granted.AccessToken);
-            var grantedIdentity = ReadJwtPayload(granted.IdToken);
-            Assert.Equal("admin@mock.g1.com", grantedIdentity.GetProperty("email").GetString());
-            Assert.Equal("true", grantedIdentity.GetProperty("email_verified").GetString());
-            Assert.Equal("admin@mock.g1.com", grantedAccess.GetProperty("email").GetString());
-            Assert.Equal("true", grantedAccess.GetProperty("email_verified").GetString());
-
-            using (var userInfoRequest = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo"))
+            var tokens = await IssueTokensForScopesAsync(host.Client, scopes, cancellationToken);
+            var tokenScopes = scopes.Split(' ');
+            if (includesEmail)
             {
-                userInfoRequest.Headers.Authorization =
-                    new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", granted.AccessToken);
-                using var userInfoResponse = await host.Client.SendAsync(userInfoRequest, cancellationToken);
-                Assert.Equal(HttpStatusCode.OK, userInfoResponse.StatusCode);
-                using var userInfo = JsonDocument.Parse(await userInfoResponse.Content.ReadAsStringAsync(cancellationToken));
-                Assert.Equal("admin@mock.g1.com", userInfo.RootElement.GetProperty("email").GetString());
-                Assert.Equal(JsonValueKind.True, userInfo.RootElement.GetProperty("email_verified").ValueKind);
-                Assert.True(userInfo.RootElement.GetProperty("email_verified").GetBoolean());
+                Assert.Contains("email", tokenScopes);
+            }
+            else
+            {
+                Assert.DoesNotContain("email", tokenScopes);
             }
 
-            using var withoutEmailClient = host.CreateClient();
-            var withoutEmail = await IssueTokensForScopesAsync(
-                withoutEmailClient,
-                "openid profile identity.api",
-                cancellationToken);
-            var withoutAccess = ReadJwtPayload(withoutEmail.AccessToken);
-            var withoutIdentity = ReadJwtPayload(withoutEmail.IdToken);
-            Assert.False(withoutAccess.TryGetProperty("email", out _));
-            Assert.False(withoutAccess.TryGetProperty("email_verified", out _));
-            Assert.False(withoutIdentity.TryGetProperty("email", out _));
-            Assert.False(withoutIdentity.TryGetProperty("email_verified", out _));
-            Assert.Equal("usr_admin_club", withoutAccess.GetProperty("sub").GetString());
-            Assert.True(withoutAccess.TryGetProperty("sid", out _));
-            Assert.True(withoutAccess.TryGetProperty("role", out _));
-            Assert.True(withoutAccess.TryGetProperty("permissions", out _));
-            Assert.True(withoutIdentity.TryGetProperty("nonce", out _));
-            Assert.True(withoutIdentity.TryGetProperty("auth_time", out _));
+            var issuer = new Uri(host.Configuration["Identity:Issuer"]!, UriKind.Absolute).AbsoluteUri;
+            var signingKeys = await GetSigningKeysAsync(host.Client, cancellationToken);
+            var access = await ValidateTokenAsync(
+                tokens.AccessToken,
+                issuer,
+                IntegrationClients.IdentityApiAudience,
+                signingKeys);
+            var identity = await ValidateTokenAsync(
+                tokens.IdToken,
+                issuer,
+                MockClients.ClientId,
+                signingKeys);
+            Assert.Equal("usr_admin_club", access.Subject);
+            Assert.Equal("usr_admin_club", identity.Subject);
+            Assert.Contains(access.Claims, claim => claim.Type == "sid");
+            Assert.Contains(access.Claims, claim => claim.Type == "role");
+            Assert.Contains(access.Claims, claim => claim.Type == "permissions");
+            Assert.Contains(identity.Claims, claim => claim.Type == "nonce");
+            Assert.Contains(identity.Claims, claim => claim.Type == "auth_time");
+            if (includesEmail)
+            {
+                Assert.Equal("admin@mock.g1.com", access.Claims.Single(claim => claim.Type == "email").Value);
+                Assert.Equal("true", access.Claims.Single(claim => claim.Type == "email_verified").Value);
+                Assert.Equal("admin@mock.g1.com", identity.Claims.Single(claim => claim.Type == "email").Value);
+                Assert.Equal("true", identity.Claims.Single(claim => claim.Type == "email_verified").Value);
+            }
+            else
+            {
+                Assert.DoesNotContain(access.Claims, claim => claim.Type is "email" or "email_verified");
+                Assert.DoesNotContain(identity.Claims, claim => claim.Type is "email" or "email_verified");
+            }
 
-            using var absentUserInfoRequest = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo");
-            absentUserInfoRequest.Headers.Authorization =
-                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", withoutEmail.AccessToken);
-            using var absentUserInfoResponse = await withoutEmailClient.SendAsync(absentUserInfoRequest, cancellationToken);
-            Assert.Equal(HttpStatusCode.OK, absentUserInfoResponse.StatusCode);
-            using var absentUserInfo = JsonDocument.Parse(await absentUserInfoResponse.Content.ReadAsStringAsync(cancellationToken));
-            Assert.Equal("usr_admin_club", absentUserInfo.RootElement.GetProperty("sub").GetString());
-            Assert.True(absentUserInfo.RootElement.TryGetProperty("name", out _));
-            Assert.False(absentUserInfo.RootElement.TryGetProperty("email", out _));
-            Assert.False(absentUserInfo.RootElement.TryGetProperty("email_verified", out _));
+            using var userInfoRequest = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo");
+            userInfoRequest.Headers.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+            using var userInfoResponse = await host.Client.SendAsync(userInfoRequest, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, userInfoResponse.StatusCode);
+            using var userInfo = JsonDocument.Parse(await userInfoResponse.Content.ReadAsStringAsync(cancellationToken));
+            var root = userInfo.RootElement;
+            Assert.Equal(JsonValueKind.String, root.GetProperty("sub").ValueKind);
+            Assert.Equal("usr_admin_club", root.GetProperty("sub").GetString());
+            Assert.Equal(JsonValueKind.String, root.GetProperty("name").ValueKind);
+            Assert.Equal("Admin G1", root.GetProperty("name").GetString());
+            if (includesEmail)
+            {
+                Assert.Equal(JsonValueKind.String, root.GetProperty("email").ValueKind);
+                Assert.Equal("admin@mock.g1.com", root.GetProperty("email").GetString());
+                Assert.Equal(JsonValueKind.True, root.GetProperty("email_verified").ValueKind);
+                Assert.True(root.GetProperty("email_verified").GetBoolean());
+            }
+            else
+            {
+                Assert.False(root.TryGetProperty("email", out _));
+                Assert.False(root.TryGetProperty("email_verified", out _));
+            }
+        }
+
+        [Fact]
+        public async Task UserInfoSerializesFalseEmailVerifiedAsBoolean()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await OidcHost.CreateAsync(cancellationToken);
+            var tokens = await IssueTokensForScopesAsync(
+                host.Client,
+                "openid profile email identity.api",
+                cancellationToken,
+                "user.unverified");
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/connect/userinfo");
+            request.Headers.Authorization =
+                new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+            using var response = await host.Client.SendAsync(request, cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var userInfo = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            var root = userInfo.RootElement;
+            Assert.Equal(JsonValueKind.String, root.GetProperty("sub").ValueKind);
+            Assert.Equal("usr_unverified_email", root.GetProperty("sub").GetString());
+            Assert.Equal(JsonValueKind.String, root.GetProperty("name").ValueKind);
+            Assert.Equal("Usuario Email Pendiente", root.GetProperty("name").GetString());
+            Assert.Equal(JsonValueKind.String, root.GetProperty("email").ValueKind);
+            Assert.Equal("unverified.email@mock.g1.com", root.GetProperty("email").GetString());
+            Assert.Equal(JsonValueKind.False, root.GetProperty("email_verified").ValueKind);
+            Assert.False(root.GetProperty("email_verified").GetBoolean());
         }
 
         [Fact]
@@ -265,10 +320,29 @@ namespace G1.Identity.ContractTests
             return WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         }
 
+        private static async Task<IReadOnlyCollection<SecurityKey>> GetSigningKeysAsync(
+            HttpClient client,
+            CancellationToken cancellationToken)
+        {
+            using var discoveryResponse = await client.GetAsync(
+                "/.well-known/openid-configuration",
+                cancellationToken);
+            using var discovery = JsonDocument.Parse(
+                await discoveryResponse.Content.ReadAsStringAsync(cancellationToken));
+            using var jwksResponse = await client.GetAsync(
+                discovery.RootElement.GetProperty("jwks_uri").GetString(),
+                cancellationToken);
+            return new JsonWebKeySet(
+                await jwksResponse.Content.ReadAsStringAsync(cancellationToken))
+                .GetSigningKeys()
+                .ToArray();
+        }
+
         private static async Task<(string AccessToken, string IdToken)> IssueTokensForScopesAsync(
             HttpClient client,
             string scopes,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            string personaKey = "admin.club")
         {
             const string verifier = "verificador-pkce-seguro-para-scopes-123456789012345";
             var challenge = CreateS256Challenge(verifier);
@@ -288,7 +362,7 @@ namespace G1.Identity.ContractTests
                 {
                     ["requestUri"] = query["requestUri"].ToString(),
                     ["clientId"] = MockClients.ClientId,
-                    ["personaKey"] = "admin.club",
+                    ["personaKey"] = personaKey,
                     ["__RequestVerificationToken"] = antiforgery,
                 }),
                 cancellationToken);

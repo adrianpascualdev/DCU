@@ -1,6 +1,6 @@
 # Quickstart: validación del contrato y del mock (fase A)
 
-**Feature**: `001-g1-identidad-contrato-mock` | **Fecha**: 2026-11-24 (actualizado 2026-12-07)
+**Feature**: `001-g1-identidad-contrato-mock` | **Fecha**: 2026-11-24 (actualizado 2026-12-20)
 
 Guía ejecutable para comprobar que el contrato y el mock cumplen los escenarios de la fase A. No sustituye a las pruebas automatizadas ni incluye código de implementación: describe comandos, resultados esperados y criterios de aceptación.
 
@@ -41,11 +41,15 @@ Resultado esperado:
 ## 3. Swagger UI y contrato
 
 1. Abrir `https://localhost:7180/swagger`.
-2. Comprobar que carga el documento OpenAPI 3.1 y que aparecen las etiquetas `OIDC`, `Identity`, `Sessions`, `Catalog` y `Mock`.
-3. Abrir `https://localhost:7180/openapi/v1.json` y verificar `openapi: 3.1.0`.
-4. Comparar el documento con `specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml`.
+2. Comprobar que carga el documento OpenAPI 3.1 vigente (`info.version=2.0.0`) y que aparecen las etiquetas `OIDC`, `Integration`, `Identity`, `Sessions`, `Catalog` y `Mock`.
+3. Abrir `https://localhost:7180/openapi/v1.json` y verificar `openapi: 3.1.0`, `info.version: 2.0.0`, 21 rutas y 22 operaciones.
+4. Comparar el documento con `specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml`; `openapi.v1.yaml` se conserva como referencia histórica 1.0.0.
 
-Resultado esperado: Swagger UI solo está disponible en Development/Testing; en otro entorno responde `404`.
+```bash
+curl -sS -k "https://localhost:7180/openapi/v1.json" | jq '{openapi, version: .info.version, routes: (.paths | length)}'
+```
+
+Resultado esperado: `{"openapi":"3.1.0","version":"2.0.0","routes":21}`. Swagger UI solo está disponible en Development/Testing; en otro entorno responde `404`.
 
 ## 4. Flujo Authorization Code + PKCE
 
@@ -246,7 +250,7 @@ dotnet test tests/G1.Identity.CompatibilityTests
 
 # E2E de navegador
 pwsh tests/G1.Identity.E2E/bin/Debug/net10.0/playwright.ps1 install chromium
-dotnet test tests/G1.Identity.E2E
+G1_RUN_SELECTOR_E2E=1 G1_RUN_SELECTOR_ERROR_A11Y=1 G1_PLAYWRIGHT_BROWSER=chromium dotnet test tests/G1.Identity.E2E
 ```
 
 Resultado esperado:
@@ -259,15 +263,18 @@ Resultado esperado:
 ## 11. Validación del contrato en CI
 
 ```bash
-# Validar estructura OpenAPI 3.1
-npx @redocly/cli lint specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
+# Validar estructura OpenAPI 3.1 vigente e histórica
+npx --yes @redocly/cli@2.83.0 lint specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
+npx --yes @redocly/cli@2.83.0 lint specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
 
-# Detectar cambios incompatibles contra la rama base
-oasdiff breaking specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml \
-  origin/main:specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
+# Comprobar copia incrustada 2.0.0, histórico 1.0.0, documento servido, Swagger, ETag/304 y CSP
+bash scripts/export-openapi.sh all
+
+# Exigir exactamente los cinco cambios incompatibles intencionados con oasdiff 1.43.0
+OASDIFF_BIN=/ruta/a/oasdiff-1.43.0 bash scripts/check-openapi-2.0.sh
 ```
 
-Resultado esperado: sin errores de validación y sin rupturas no versionadas.
+Resultado esperado: Redocly sin errores, copia/runtime 2.0.0 equivalentes al contrato vigente, histórico 1.0.0 válido y `oasdiff` con los cinco cambios intencionados documentados en `contracts/MIGRATION-v2.md`.
 
 ## 12. Criterios de aceptación cubiertos
 
@@ -331,12 +338,13 @@ Resultado esperado: sin errores de validación y sin rupturas no versionadas.
 - La revocación inmediata de access tokens JWT en módulos externos.
 - La matriz definitiva de audiencias (D-016), el modo BFF/SPA (D-001) ni la política de consentimiento de producción (D-012) en la 1.0.0.
 
-## 15. Contrato 2.0.0 propuesto (G1.md v1.1)
+## 15. Contrato 2.0.0 vigente (G1.md v1.1)
 
-> **Estado**: runtime 2.0.0 **parcialmente implementado**. El host registra los
-> clientes intergrupales, G1.Smart y los tres endpoints de la 2.0.0; T083 sigue
-> abierta por las desviaciones de audiencia y estado HTTP. Los comandos de esta
-> sección validan el contrato, no una conformidad completa.
+> **Estado**: el host publica el contrato **2.0.0** en `/openapi/v1.json` y
+> registra clientes intergrupales, G1.Smart y los tres endpoints de la 2.0.0.
+> La matriz T083 está **34/34**; la aceptación formal y el cierre de decisiones
+> siguen su curso independiente. Los comandos de esta sección validan el
+> contrato y el runtime publicados.
 
 ```bash
 # Validar el contrato propuesto
@@ -355,9 +363,9 @@ grep -nE "^  /api/v1/identity" \
 
 Resultado esperado:
 
-- Redocly valida OpenAPI 3.1.
-- `oasdiff` detecta los cambios intencionados de `client_id`, `refresh_token` y `grant_type`; el resto de diferencias semánticas está en `contracts/MIGRATION-v2.md`.
-- Las rutas no cambian a `/api/v2`.
+- Redocly valida OpenAPI 3.1 vigente e histórico.
+- `oasdiff` detecta los cinco cambios intencionados documentados (incluido `cookieAuth`); el resto de diferencias semánticas está en `contracts/MIGRATION-v2.md`.
+- El documento servido por `/openapi/v1.json` declara `info.version=2.0.0`; las rutas no cambian a `/api/v2`.
 
 ## 16. Clientes, audiencias y permisos de la 2.0.0
 
@@ -378,10 +386,10 @@ Permisos de servicio exactos:
 - `g4-service` → `deportiva-api`: `deportiva.scope.read`, `deportiva.integration.read`.
 - `g4-service` → `socios-api`: `socios.quota.status.read`, `socios.events.read`, `socios.recipients.resolve`.
 
-## 17. Probar los endpoints intergrupales (runtime 2.0.0 parcial)
+## 17. Probar los endpoints intergrupales (runtime 2.0.0)
 
-> El runtime 2.0.0 está **parcialmente implementado**. Los clientes, G1.Smart y los
-> tres endpoints intergrupales existen; la matriz vigente de T083 es **34/34**
+> El runtime 2.0.0 publica los clientes, G1.Smart y los tres endpoints
+> intergrupales. La matriz vigente de T083 es **34/34**
 > ([evidencia](../../docs/g1/evidencias/t083-34-34.txt)), incluida la cookie de sesión
 > dedicada A35. Queda la aceptación formal y el detalle documentado en
 > [`analisis-me-cookie-sid.md`](../../docs/g1/analisis-me-cookie-sid.md).
@@ -450,7 +458,7 @@ Resultado esperado: `items` solo con canales `verified=true` y `consentedAt`; ni
 
 ## 18. Diferencias con la 1.0.0 y runtime
 
-| Tema | 1.0.0 | 2.0.0 propuesta |
+| Tema | 1.0.0 histórica | 2.0.0 vigente |
 | --- | --- | --- |
 | Refresh tokens | Sí, con `offline_access` | No para clientes intergrupales |
 | Audiencia | `identity-api` provisional | Matriz de cuatro audiencias, una por token |
@@ -459,4 +467,4 @@ Resultado esperado: `items` solo con canales `verified=true` y `consentedAt`; ni
 | Contactos | Sin endpoint de terceros | `POST /contacts/lookup` con consentimiento |
 | Cookie de sesión | Sí | Se conserva para endpoints de usuario |
 
-La implementación de la 2.0.0 es **parcial**: incluye clientes, G1.Smart y los tres endpoints intergrupales, pero mantiene T083 abierta formalmente (matriz **34/34**, con cookie dedicada A35) y no se declara conforme. Las pruebas de contrato/E2E de la 1.0.0 se conservan y no se debilitan para simular una conformidad que aún no existe.
+El runtime publica la 2.0.0 en `/openapi/v1.json`; incluye clientes, G1.Smart y los tres endpoints intergrupales. T083 conserva la matriz **34/34**, con cookie dedicada A35, y la aceptación formal sigue pendiente de su cierre independiente. Las pruebas históricas de la 1.0.0 se conservan y no se debilitan.

@@ -91,7 +91,7 @@ jobs:
       - name: Validar el contrato con Redocly
         run: npx --yes @redocly/cli@2.83.0 lint "$CONTRACT"
 
-      - name: Validar el contrato 2.0.0 propuesto
+      - name: Validar el contrato 2.0.0 vigente
         run: npx --yes @redocly/cli@2.83.0 lint "specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml"
 
       # oasdiff se fija por versión y checksum para que el resultado sea reproducible.
@@ -207,7 +207,7 @@ jobs:
       - name: Validar el contrato con Redocly
         run: npx --yes @redocly/cli@2.83.0 lint "$CONTRACT"
 
-      - name: Validar el contrato 2.0.0 propuesto
+      - name: Validar el contrato 2.0.0 vigente
         run: npx --yes @redocly/cli@2.83.0 lint "specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml"
 
       - name: Instalar oasdiff 1.43.0 (versión fijada)
