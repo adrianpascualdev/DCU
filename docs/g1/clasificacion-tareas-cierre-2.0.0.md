@@ -37,7 +37,7 @@ Evidencia conjunta: [`cierre-dev1-t093-t064-t065.md`](./cierre-dev1-t093-t064-t0
 - `T060`: revisión formal de cabeceras/CORS/antiforgery/rate limit/CSP/logs por DEV4.
 - `T062`: revisión lingüística castellano/inglés y textos `.resx`/UI por DEV5.
 - `T083`: matriz 34/34 y regresión definitiva documentadas; DEV2 debe confirmar la aceptación formal tras revisar `47d3244` y la regresión publicada.
-- `T090`: semántica D-022 conforme por DEV2 y prueba 1/1; falta cierre formal conjunto DEV2/DEV4.
+- `T090`: **DEV2 conforme sobre D-022/T090** (semántica y prueba 1/1 registradas); T090 continúa abierta hasta su cierre formal con DEV4/equipo.
 
 ## D. Bloqueadas por dependencias externas
 

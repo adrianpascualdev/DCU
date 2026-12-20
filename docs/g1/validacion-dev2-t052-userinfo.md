@@ -47,3 +47,20 @@ Para un bearer inválido, ambos verbos producen `401`, cuerpo vacío y `WWW-Auth
 - `git diff --check`: **OK** después de las ediciones finales.
 
 Estos son resultados locales del worktree de esta rama. No son resultados de CI remota en esta rama; todavía no está publicada ni integrada en la PR #41.
+
+## Integración en la rama de PR #41 (2026-12-20)
+
+- **Integración**: fast-forward sobre `fb83f3539ad6b1032b95306e1e573cde176f1dfc`; commits `68b673f` y `c66a25e` conservan autoría e historial (`Roobeeer <furybtw1@gmail.com>`). No se añadieron implementaciones duplicadas.
+- **UserInfo**: GET y POST comparten `UserInfoResponse` sin `roles`; ambos devuelven el mismo cuerpo con Bearer válido y `401` vacío con `WWW-Authenticate` para Bearer inválido.
+- **Histórico**: `git diff fb83f35..HEAD -- specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml` tiene **0 líneas**; `openapi.v1.yaml` permanece intacto.
+- **Build Release**: `G1.Identity.slnx` correcto, **0 avisos / 0 errores**.
+- **ContractTests**: **470 total, 469 correctos, 1 omitido (T061), 0 fallos**.
+- **CompatibilityTests**: **8/8**.
+- **Pruebas enfocadas OpenAPI/runtime/TokenValidation**: **23/23**.
+- **Redocly**: v1 válido (5 avisos); v2 válido (6 avisos); 0 errores.
+- **oasdiff 1.43.0**: **6/6 diferencias conocidas** (cinco incompatibilidades intencionadas y la corrección del 401 de UserInfo).
+- **Exportación OpenAPI**: `export-openapi.sh all` **OK**; ETag del documento publicado `"2B91E2379374124A06D1E5DFA1F8D5997378A2B8A4ECECCA95471A608801E67A"`; v2/copia/runtime y v1 histórico verificados.
+- **E2E**: Chromium **28/22/6/0**; Firefox **28/22/6/0**; las 6 omitidas son `AuthorizationFlowSpecs` por no configurar proveedor externo.
+- **NuGet / secretos**: sin paquetes vulnerables y sin hallazgos de secretos; `git diff --check` OK.
+- **T052**: **permanece abierta**; no se marca como completada y sigue pendiente la validación HTTP éxito/error contra esquema de todas las operaciones.
+- **D-022/T090**: conformidad de DEV2 registrada en `conformidades-candidato-final.md`; T090 no se cierra en esta integración.
