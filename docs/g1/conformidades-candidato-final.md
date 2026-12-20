@@ -6,7 +6,8 @@
 - **Base común verificada**: `42cf501` (`origin/001-g1-identidad-contrato-mock`)
 - **Corrección de logout OIDC integrada**: `47d3244` (merge `fc53be6`)
 - **Correcciones de revisión**: `9096075ce5f7ae7a7a4957141cb9259c072bbd6f`
-- **Estado global**: correcciones de revisión sobre `661c02d` aplicadas y validadas localmente en `9096075`. DEV2/DEV5 dieron conformidad técnica sobre `661c02d`, sin declarar APPROVE definitivo. Quedan pendientes la nueva revisión de `9096075`, el cierre conjunto DEV2/DEV4 de D-022 y los cierres formales de tareas.
+- **Publicación técnica OpenAPI 2.0.0 / cierre DEV1**: `71173d4dc0e03c042bd37f1ae8f2a76cc73eb4d3` (T093/T064/T065 técnicamente completadas; evidencia en [`cierre-dev1-t093-t064-t065.md`](./cierre-dev1-t093-t064-t065.md))
+- **Estado global**: correcciones de revisión sobre `661c02d` aplicadas y validadas localmente en `9096075`; runtime publica OpenAPI 2.0.0. DEV2/DEV5 dieron conformidad técnica sobre `661c02d`, sin declarar APPROVE definitivo. Quedan pendientes la nueva revisión de `9096075`, el cierre formal de T093/T064/T065, el cierre conjunto DEV2/DEV4 de D-022 y el cierre formal de tareas externas.
 
 ## Conformidades expresamente comunicadas
 
@@ -59,7 +60,9 @@
 | T089 | `AuditService.cs`, `AuditTests` y eventos de logout/revocación | DEV4 conforme en auditoría | Evidencia verde; cierre formal pendiente |
 | T090 | `AuthorizationTests`, `AuditTests` y prueba D-022 en `RefreshTokenFlowTests` | DEV2 conforme en semántica; cierre conjunto con DEV4 pendiente | **Abierta** |
 | T083 | Matriz T083 34/34 y regresión definitiva | DEV2 solicitó publicar para revisar y ejecutar la regresión definitiva | **Abierta hasta aceptación formal** |
-| T093 | Validación OpenAPI, oasdiff, NuGet y CI local; PR definitiva pendiente de autorización | No aplica todavía | **Abierta** |
+| T064 | Revisión final `code-review` del diff y hallazgos documentados | Técnicamente completada; hallazgo IMPORTANT corregido | Cierre formal pendiente de aprobación de PR #41 |
+| T065 | Quickstart limpio, SC-001 42 s y trazabilidad SC-001 a SC-018 | Técnicamente completada | Cierre formal pendiente de aprobación de PR #41 |
+| T093 | Runtime publica OpenAPI 2.0.0; v1 histórico preservado; Redocly/oasdiff/seguridad/CC local y PR #41 abierta | Técnicamente completada | Cierre formal pendiente de CI remota final y aprobación/merge |
 
 ## Decisiones ya resueltas
 

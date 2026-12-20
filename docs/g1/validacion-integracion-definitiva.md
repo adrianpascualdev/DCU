@@ -74,7 +74,7 @@
 | Comprobación | Resultado |
 | --- | --- |
 | Build Release | **0 avisos / 0 errores** |
-| `G1.Identity.ContractTests` completa | **455 total, 454 correctos, 1 omitido (T061), 0 fallos** |
+| `G1.Identity.ContractTests` completa | **467 total, 466 correctos, 1 omitido (T061), 0 fallos** |
 | `G1.Identity.CompatibilityTests` | **8/8** |
 | `ClaimsTransformationTests` + `IntegrationAuthorizationTests` + `ClientRegistryContractTests` | **29/29** |
 | `TokenValidationTests` + `RefreshTokenFlowTests` | **21/21** |
@@ -83,13 +83,14 @@
 | `SessionEndpointTests` | **7/7** |
 | `SessionTests` | **11/11** |
 | `RefreshTokenFlowTests` | **18/18** |
+| `OpenApiDocumentTests` + `SwaggerAvailabilityTests` | **15/15** |
 | `SmartAuthenticationTests` | **6/6** |
 | `AuthorizationTests` + `AuditTests` | **32/32** |
 | D-022 (`PermissionRevocationKeepsIssuedJwtAndSessionButNewEmissionAndMeExcludePermission`) | **1/1** |
 | E2E Chromium (`G1_RUN_SELECTOR_ERROR_A11Y=1`) | **28 total, 22 correctos, 6 omitidos (AuthorizationFlowSpecs), 0 fallos** |
 | E2E Firefox (`G1_RUN_SELECTOR_ERROR_A11Y=1`) | **28 total, 22 correctos, 6 omitidos (AuthorizationFlowSpecs), 0 fallos** |
 | `AuthorizationFlowSpecs` | **6/6** ejecutadas aparte contra host real y callback HTTPS local |
-| T061 `PerformanceTests` | **1/1** ejecutada aparte con `G1_ME_ORIGIN` y Bearer real |
+| T061 `PerformanceTests` | **1/1** ejecutada aparte con `G1_ME_ORIGIN` y Bearer real (p95 **1.650 ms**) |
 | Matriz T083 | **34/34** ([evidencia](./evidencias/t083-34-34.txt)) |
 | Redocly v1 | Válido; 5 avisos preexistentes |
 | Redocly v2 | Válido; 5 avisos preexistentes + 1 aviso `no-unused-components` por `ssoCookie` documentado separadamente |
@@ -121,8 +122,15 @@ contabilizan como superadas por omisión.
   revisión de las correcciones `9096075`.
 - **T090/D-022**: prueba técnica 1/1 y suite 447/446/1; falta cierre formal
   conjunto DEV2/DEV4. T090 sigue abierta.
-- **T083/T093**: T083 con matriz 34/34 y evidencia; T093 permanece abierta hasta
-  publicación, revisión y cierre de la PR.
+- **T083/T093**: T083 con matriz 34/34 y evidencia; T093 técnicamente completada
+  en `71173d4` (runtime publica OpenAPI 2.0.0, v1 histórico preservado y pruebas
+  HTTP de correspondencia), con cierre formal pendiente de CI remota, revisión
+  y aprobación de la PR.
+- **T064/T065**: técnicamente completadas el 2026-12-20 (revisión `code-review`
+  y quickstart limpio con SC-001 en 42 s); evidencia en
+  [`cierre-dev1-t093-t064-t065.md`](./cierre-dev1-t093-t064-t065.md). T056
+  permanece abierta: las 13 ejecuciones programadas de `main` son sobre
+  `main@dac8e40` y no acreditan la ejecución programada de esta rama.
 
 La PR definitiva contra `001-g1-identidad-contrato-mock` queda preparada para
 revisión de DEV2, DEV3, DEV4 y DEV5; no se fusiona hasta recibir la conformidad

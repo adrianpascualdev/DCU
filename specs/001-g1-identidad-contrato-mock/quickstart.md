@@ -11,7 +11,7 @@ Guía ejecutable para comprobar que el contrato y el mock cumplen los escenarios
 - `curl`, `openssl` y `jq` (los ejemplos de la sección 17 lo usan).
 - Puertos libres `7180` (HTTPS) y `5180` (HTTP).
 - Certificado de desarrollo confiable: `dotnet dev-certs https --trust`.
-- Navegador Chromium instalado por Playwright para las pruebas E2E.
+- Navegador Chromium instalado por Playwright para las pruebas E2E (el script de instalación usa PowerShell 7 `pwsh`; en Linux sin `pwsh` puede invocarse el Node incluido por Playwright como se indica en la sección 10).
 
 > **Aviso**: el mock usa EF Core InMemory. Todos los datos, sesiones y tokens se pierden al reiniciar. No usar datos reales. ADR-0002 fue ratificado por equipo G1 el 2026-11-25 como excepción académica para desarrollo, demostración y pruebas; la persistencia relacional sigue pendiente antes de datos reales o producción.
 
@@ -143,7 +143,7 @@ test "$TOKEN_STATUS" = 200
 
 Resultado esperado:
 
-- `access_token`, `id_token`, `token_type=Bearer`, `expires_in=300` y `scope`.
+- `access_token`, `id_token`, `token_type=Bearer`, `expires_in` próximo a 300 segundos (299/300 según la frontera del segundo) y `scope`.
 - `refresh_token` si se solicitó `offline_access`.
 - Repetir el canje con el mismo código devuelve `400 invalid_grant`.
 - Un `code_verifier` incorrecto devuelve `400 invalid_grant`.
@@ -249,7 +249,11 @@ dotnet test tests/G1.Identity.ContractTests
 dotnet test tests/G1.Identity.CompatibilityTests
 
 # E2E de navegador
+npm ci --prefix tests/G1.Identity.E2E
 pwsh tests/G1.Identity.E2E/bin/Debug/net10.0/playwright.ps1 install chromium
+# Alternativa en Linux x64 sin PowerShell 7:
+# tests/G1.Identity.E2E/bin/Debug/net10.0/.playwright/node/linux-x64/node \
+#   tests/G1.Identity.E2E/bin/Debug/net10.0/.playwright/package/cli.js install chromium
 G1_RUN_SELECTOR_E2E=1 G1_RUN_SELECTOR_ERROR_A11Y=1 G1_PLAYWRIGHT_BROWSER=chromium dotnet test tests/G1.Identity.E2E
 ```
 

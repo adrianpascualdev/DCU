@@ -395,8 +395,9 @@ La [validación del candidato final][validacion-integrada] registra el host
 `dev1/integracion-g1-2.0.0-final@3ba9b13` (código `4ed511b`), el SDK `10.0.405`,
 el runtime `10.0.16` y el `/me` con Bearer real. La matriz T083 vigente es
 **34/34** ([evidencia][t083-evidence]), incluida la cookie de sesión dedicada A35
-([análisis][me-cookie]). Queda la aceptación formal. Para SC-001, el recorrido desde
-un clon debe completarse en 15 minutos o menos.
+([análisis][me-cookie]). Queda la aceptación formal. Para SC-001, el 2026-12-20 se
+midió el recorrido desde un clon limpio en **42 s** hasta el primer `/me` `200`
+([cierre DEV1][cierre-dev1]).
 
 ## Identidad, permisos y contacto
 
@@ -494,8 +495,9 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
 
 ## Validación pendiente
 
-- **DEV1:** revisión de exactitud contractual de esta guía (T058/FR-049) y
-  del CHANGELOG (T063/FR-050).
+- **DEV1:** T064/T065/T093 técnicamente completadas y documentadas en
+  [`cierre-dev1-t093-t064-t065.md`](./cierre-dev1-t093-t064-t065.md); revisión
+  formal de la PR y aceptación externa de la guía/CHANGELOG siguen pendientes.
 - **DEV5:** repetir la prueba E2E de `/me` y el rechazo tras el logout en
   la composición definitiva (T053/T092).
 - **G2, G3 o G4:** cuando el host integre el registro del cliente, OIDC,
@@ -507,12 +509,16 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
   es **34/34**, incluida la cookie de sesión dedicada A35. Las conformidades
   formales y determinadas decisiones siguen abiertas y no se declara por ello
   un cierre administrativo completo.
+- **T056:** las ejecuciones programadas existentes en `main` corresponden a
+  `main@dac8e40`; no existe una ejecución programada de esta rama/PR y no se
+  declara superada por ello.
 
 [openapi]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
 [openapi2]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
 [g1-v11]: G1.md
 [migracion]: ../../specs/001-g1-identidad-contrato-mock/contracts/MIGRATION-v2.md
 [tasks-v2]: ../../specs/001-g1-identidad-contrato-mock/tasks.md
+[cierre-dev1]: ./cierre-dev1-t093-t064-t065.md
 [pr27]: https://github.com/adrianpascualdev/DCU/pull/27
 [module-e2e]: ../../tests/G1.Identity.E2E/ModuleClientSelectorSpecs.cs
 [oauth-composicion]: https://github.com/adrianpascualdev/DCU/blob/ff8c1621df111244301a35611f5466849382bf12/docs/g1/integracion-oauth-intergrupal.md#clientes-de-navegador

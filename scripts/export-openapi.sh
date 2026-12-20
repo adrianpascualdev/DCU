@@ -116,8 +116,9 @@ check_runtime_document() {
     local etag
     local status
 
-    if [ ! -f "$dll" ]; then
-        dotnet build "$ROOT_DIR/src/G1.Identity.Mock/G1.Identity.Mock.csproj" --configuration Release
+    if ! dotnet build "$ROOT_DIR/src/G1.Identity.Mock/G1.Identity.Mock.csproj" --configuration Release --nologo -v quiet >"$work_dir/build.log" 2>&1; then
+        cat "$work_dir/build.log" >&2
+        return 1
     fi
 
     (
