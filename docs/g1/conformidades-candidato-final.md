@@ -7,7 +7,7 @@
 - **Corrección de logout OIDC integrada**: `47d3244` (merge `fc53be6`)
 - **Correcciones de revisión**: `9096075ce5f7ae7a7a4957141cb9259c072bbd6f`
 - **Publicación técnica OpenAPI 2.0.0 / cierre DEV1**: `71173d4dc0e03c042bd37f1ae8f2a76cc73eb4d3`; PR #41 fusionada en `cdd7250c61674171e673997872b2609ec02ac40a` (2026-12-20T22:33:08Z) sobre `001-g1-identidad-contrato-mock`, con CI remota verde.
-- **Estado global**: PR #41 integrada en la rama común; `main` sin modificaciones. DEV4 aprobó formalmente `440c70c` y cerró T088/T089/T090/D-022 conjuntamente con la conformidad de DEV2 sobre D-022/T090 ya registrada. T093/T064/T065 quedan cerradas tras fusión y CI remota verde. T083 sigue pendiente de aceptación formal expresa de DEV2; T052 y T056 permanecen abiertas.
+- **Estado global**: PR #41 integrada en la rama común; `main` sin modificaciones. DEV4 aprobó formalmente `440c70c` y cerró T088/T089/T090/D-022 conjuntamente con la conformidad de DEV2 sobre D-022/T090 ya registrada. T083 queda cerrada por aceptación formal expresa de DEV2 sobre el HEAD `440c70c` con evidencia de 34/34 comprobaciones correctas. T093/T064/T065 quedan cerradas tras fusión y CI remota verde. T052 y T056 permanecen abiertas.
 
 ## Conformidades expresamente comunicadas
 
@@ -27,6 +27,7 @@
 | Correcciones de revisión `9096075`: emisión de `email`/`email_verified` por scope, booleano en userinfo, scopes `g3-web`/`g4-web`, `offline_access` `invalid_scope` y alineación de registro | DEV2 / DEV5 | **Revisión solicitada**; conformidad pendiente | — |
 | Integración DEV2 `68b673f`/`c66a25e`: UserInfo GET/POST y alcance T052 | DEV2 / DEV1 | **Integrada** en la rama de PR #41 conservando autoría e historial; T052 permanece abierta | 2026-12-20 |
 | Revisión formal DEV4 sobre `440c70c` | DEV4 | **APPROVED**: cierre formal de T088 y T089, y de T090/D-022 conjuntamente con DEV2; T052 permanece abierta | 2026-12-20 |
+| Aceptación formal de T083 | DEV2 | **Conforme**: aceptación expresa sobre el HEAD `440c70c` con evidencia de **34/34** comprobaciones correctas; cierre formal de T083 | 2026-12-20 |
 | Fusión y CI de PR #41 | DEV1 / equipo | **Fusionada** en `001-g1-identidad-contrato-mock` (`cdd7250`); CI remota verde; T093/T064/T065 cerradas | 2026-12-20 |
 
 ## Decisiones de DEV2 aplicadas en el contrato 2.0.0 y la especificación
@@ -61,7 +62,7 @@
 | T088 | `PermissionPolicies.cs`, `AuthorizationTests` y matriz T083 | DEV4 conforme en políticas y cierre formal expreso sobre `440c70c` | **Cerrada** |
 | T089 | `AuditService.cs`, `AuditTests` y eventos de logout/revocación | DEV4 conforme en auditoría y cierre formal expreso sobre `440c70c` | **Cerrada** |
 | T090 | `AuthorizationTests`, `AuditTests` y prueba D-022 en `RefreshTokenFlowTests` | **DEV4 cierre formal sobre `440c70c`** conjuntamente con la conformidad de DEV2 sobre D-022/T090 registrada | **Cerrada** |
-| T083 | Matriz T083 34/34 y regresión definitiva | DEV2 debe confirmar la aceptación formal expresa | **Abierta hasta aceptación formal** |
+| T083 | Matriz T083 34/34 y regresión definitiva | DEV2 aceptación formal expresa sobre el HEAD `440c70c` con 34/34 comprobaciones correctas | **Cerrada** |
 | T064 | Revisión final `code-review` del diff y hallazgos documentados | Hallazgo IMPORTANT corregido; PR #41 fusionada con CI verde | **Cerrada** |
 | T065 | Quickstart limpio, SC-001 42 s y trazabilidad SC-001 a SC-018 | Evidencia completa; PR #41 fusionada con CI verde | **Cerrada** |
 | T093 | Runtime publica OpenAPI 2.0.0; v1 histórico preservado; Redocly/oasdiff/seguridad y CI remota verde tras fusión | Evidencia completa; PR #41 fusionada en `cdd7250` | **Cerrada** |

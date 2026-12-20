@@ -3,17 +3,18 @@
 - **Fecha**: 2026-12-20
 - **Base de revisión**: `specs/001-g1-identidad-contrato-mock/tasks.md` actualizado el 2026-12-20.
 - **Regla**: se distingue la finalización técnica con evidencia del cierre formal que requiera aceptación, revisión o merge; no se declara cerrado lo que no haya ocurrido.
-- **Actualización post-merge (2026-12-20)**: PR #41 fusionada en `cdd7250c61674171e673997872b2609ec02ac40a`; DEV4 aprobó formalmente `440c70c` y cerró T088, T089 y T090/D-022 conjuntamente con DEV2. T064, T065 y T093 quedan cerradas tras fusión y CI verde. Permanecen abiertas T052, T056 y T083 (aceptación formal de DEV2 pendiente).
+- **Actualización post-merge (2026-12-20)**: PR #41 fusionada en `cdd7250c61674171e673997872b2609ec02ac40a`; DEV4 aprobó formalmente `440c70c` y cerró T088, T089 y T090/D-022 conjuntamente con DEV2. T083 queda cerrada por aceptación formal expresa de DEV2 sobre el HEAD `440c70c` con evidencia de 34/34 comprobaciones correctas. T064, T065 y T093 quedan cerradas tras fusión y CI verde. Permanecen abiertas T052 y T056.
 
 ## A. Completadas con evidencia y conformidad técnica (listas para cierre formal)
 
-`T004`, `T018`, `T029`, `T033`, `T035`, `T036`, `T037`, `T038`, `T040`, `T041`, `T042`, `T044`, `T045`, `T053`, `T054`, `T058`, `T061`, `T063`, `T066`, `T068`, `T069`, `T070`, `T071`, `T072`, `T084`, `T085`, `T086`, `T087`, `T088`, `T089`, `T091`.
+`T004`, `T018`, `T029`, `T033`, `T035`, `T036`, `T037`, `T038`, `T040`, `T041`, `T042`, `T044`, `T045`, `T053`, `T054`, `T058`, `T061`, `T063`, `T066`, `T068`, `T069`, `T070`, `T071`, `T072`, `T083`, `T084`, `T085`, `T086`, `T087`, `T088`, `T089`, `T091`.
 
 Evidencia principal:
 
 - `T004`/`T029`: UI React/TypeScript y selector; build y E2E Chromium/Firefox.
 - `T018`, `T033`, `T035`, `T038`, `T040`, `T041`, `T042`, `T044`, `T045`, `T068`, `T069`, `T088`, `T089`: implementación y suites DEV4/DEV1; `AuthorizationTests` + `AuditTests` dentro de ContractTests 467/466/1 y `SessionTests`/`SessionEndpointTests` verdes; conformidad DEV4 en políticas y auditoría.
 - `T036`, `T037`, `T071`, `T084`–`T087`: implementación y pruebas DEV3; conformidad técnica DEV3; T083 34/34.
+- `T083`: aceptación formal expresa de DEV2 sobre el HEAD `440c70c` con matriz **34/34** ([evidencia](./evidencias/t083-34-34.txt)); cerrada el 2026-12-20.
 - `T053`, `T054`, `T058`, `T061`, `T063`, `T070`, `T072`, `T091`: implementación/evidencia DEV5; `AuthorizationFlowSpecs` 6/6, automatización 7/7 por navegador, T061 1/1 (p95 1.650 ms) y T054 NVDA consolidada en [`evidencias/t054-nvda.md`](./evidencias/t054-nvda.md).
 - `T066`: `SecurityHeadersAndSecretScanTests` y `PipelineIntegrationTests`.
 
@@ -37,7 +38,6 @@ Evidencia conjunta: [`cierre-dev1-t093-t064-t065.md`](./cierre-dev1-t093-t064-t0
 - `T052`: alcance actualizado a las 23 operaciones de `openapi.v2.yaml`; las 19 operaciones de v1 permanecen como histórico y se comprueba su correspondencia por método/ruta. Sigue abierta hasta que las respuestas HTTP de éxito/error de cada operación se validen contra el esquema en la matriz `tests/G1.Identity.ContractTests/README.md`; evidencia actual en `docs/g1/validacion-dev2-t052-userinfo.md`.
 - `T060`: revisión formal de cabeceras/CORS/antiforgery/rate limit/CSP/logs por DEV4.
 - `T062`: revisión lingüística castellano/inglés y textos `.resx`/UI por DEV5.
-- `T083`: matriz 34/34 y regresión definitiva documentadas; DEV2 debe confirmar la aceptación formal tras revisar `47d3244` y la regresión publicada.
 - `T088`, `T089`, `T090`: cerradas formalmente por revisión APPROVED de DEV4 sobre `440c70c`; T090/D-022 conjuntamente con la conformidad de DEV2 registrada.
 
 ## D. Bloqueadas por dependencias externas
@@ -47,7 +47,7 @@ Evidencia conjunta: [`cierre-dev1-t093-t064-t065.md`](./cierre-dev1-t093-t064-t0
 ## Notas de cierre
 
 - `T054` cuenta con evidencia DEV5 y consolidación propia; su marcado en `tasks.md` queda para DEV5/equipo.
-- `T083` no se cierra sin aceptación formal expresa de DEV2.
+- `T083` cerrada por aceptación formal expresa de DEV2 sobre el HEAD `440c70c` con evidencia de 34/34 comprobaciones correctas.
 - `T064`, `T065` y `T093` quedan cerradas tras la fusión de PR #41 (`cdd7250`) y CI remota verde.
 - `T056` permanece abierta con el estado real documentado.
 - El runtime 2.0.0 está publicado técnicamente; no se declara por ello el cierre administrativo de todas las decisiones o tareas externas.
