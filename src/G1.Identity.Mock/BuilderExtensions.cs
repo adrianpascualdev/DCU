@@ -14,8 +14,10 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.RateLimiting;
 using HeaderNames = Microsoft.Net.Http.Headers.HeaderNames;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using OpenIddict.Validation.AspNetCore;
+using ForwardedHeadersOptions = G1.Identity.Mock.Settings.ForwardedHeadersOptions;
 using SessionSettings = G1.Identity.Mock.Settings.SessionOptions;
 
 namespace Microsoft.Extensions.DependencyInjection
@@ -201,6 +203,34 @@ namespace Microsoft.Extensions.DependencyInjection
                 .Validate(
                     options => options.AllowedOrigins.All(IsExactHttpsOrigin),
                     IdentityMessages.AllowedOriginsMustBeAbsolute);
+
+            builder.Services.AddOptionsWithValidateOnStart<ForwardedHeadersOptions>()
+                .Bind(builder.Configuration.GetSection(Constants.Configuration.ForwardedHeaders))
+                .ValidateDataAnnotations()
+                .Validate(
+                    options => !options.Enabled
+                        || options.KnownProxies.Count > 0
+                        || options.KnownNetworks.Count > 0,
+                    IdentityMessages.ForwardedHeadersTrustRequired)
+                .Validate(
+                    options => options.KnownProxies.All(proxy =>
+                        ForwardedHeadersConfiguration.TryParseProxy(proxy, out _)),
+                    IdentityMessages.ForwardedHeadersInvalidProxy)
+                .Validate(
+                    options => options.KnownNetworks.All(network =>
+                        ForwardedHeadersConfiguration.TryParseNetwork(network, out _)),
+                    IdentityMessages.ForwardedHeadersInvalidNetwork)
+                .Validate(
+                    options => options.AllowedHosts.All(host =>
+                        ForwardedHeadersConfiguration.IsValidAllowedHost(host)),
+                    IdentityMessages.ForwardedHeadersInvalidHost);
+
+            // El middleware de ASP.NET Core lee estas opciones desde DI. Se mapean siempre para que
+            // variables como ASPNETCORE_FORWARDEDHEADERS_ENABLED no activen la confianza por defecto
+            // del framework con cabeceras que esta aplicación no ha autorizado.
+            builder.Services.AddOptions<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>()
+                .Configure<IOptions<ForwardedHeadersOptions>>((options, settings) =>
+                    ForwardedHeadersConfiguration.Apply(options, settings.Value));
 
             return builder;
         }

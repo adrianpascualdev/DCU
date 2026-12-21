@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Http;
 using G1.Identity.Mock.Hosting;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
+using ForwardedHeadersOptions = G1.Identity.Mock.Settings.ForwardedHeadersOptions;
 
 namespace G1.Identity.Mock.Extensions
 {
@@ -64,6 +65,14 @@ namespace G1.Identity.Mock.Extensions
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(app);
+
+            // Debe ejecutarse antes de autenticación, CORS y OpenIddict para que el esquema y
+            // el host efectivos reflejen únicamente al proxy inverso de confianza.
+            var forwardedHeaders = app.Services.GetRequiredService<IOptions<ForwardedHeadersOptions>>().Value;
+            if (forwardedHeaders.Enabled)
+            {
+                app.UseForwardedHeaders();
+            }
 
             await app.InitializeIdentityHostAsync(cancellationToken);
             app.UseExceptionHandler();
