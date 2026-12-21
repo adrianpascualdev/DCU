@@ -16,6 +16,7 @@ namespace G1.Identity.Mock
             internal const string Session = @"Identity:Session";
             internal const string Cors = @"Identity:Cors";
             internal const string IntegrationClients = @"Identity:IntegrationClients";
+            internal const string ForwardedHeaders = @"ForwardedHeaders";
         }
 
         /// <summary>

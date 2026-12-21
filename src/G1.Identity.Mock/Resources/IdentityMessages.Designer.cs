@@ -86,6 +86,16 @@ namespace G1.Identity.Mock.Resources
 
         internal static string IdleLessThanAbsolute => ResourceManager.GetString(nameof(IdleLessThanAbsolute), resourceCulture)!;
 
+        internal static string ForwardedHeadersTrustRequired => ResourceManager.GetString(nameof(ForwardedHeadersTrustRequired), resourceCulture)!;
+
+        internal static string ForwardedHeadersInvalidProxy => ResourceManager.GetString(nameof(ForwardedHeadersInvalidProxy), resourceCulture)!;
+
+        internal static string ForwardedHeadersInvalidNetwork => ResourceManager.GetString(nameof(ForwardedHeadersInvalidNetwork), resourceCulture)!;
+
+        internal static string ForwardedHeadersInvalidHost => ResourceManager.GetString(nameof(ForwardedHeadersInvalidHost), resourceCulture)!;
+
+        internal static string ForwardedHeadersLimitRange => ResourceManager.GetString(nameof(ForwardedHeadersLimitRange), resourceCulture)!;
+
         internal static string ErrorSessionRequiredTitle => ResourceManager.GetString(nameof(ErrorSessionRequiredTitle), resourceCulture)!;
 
         internal static string ErrorSessionRequiredDetail => ResourceManager.GetString(nameof(ErrorSessionRequiredDetail), resourceCulture)!;
