@@ -6,27 +6,27 @@ La matriz registra el estado real de cada respuesta. T052 permanece abierta hast
 
 | Operación | Responsable | Éxito | Error | Estado local |
 | --- | --- | --- | --- | --- |
-| `getOpenIdConfiguration` | DEV2 | HTTP 200 + esquema | No definido en el contrato | Validada en `OpenIddictConfigurationTests` y `TokenValidationTests`; sin caso de error contractual |
-| `getJsonWebKeySet` | DEV2 | HTTP 200 + esquema | No definido en el contrato | Validada en `OpenIddictConfigurationTests`; JWKS consumido en `TokenValidationTests` |
-| `authorize` | DEV2 | HTTP 302/200 + esquema | HTTP 400 o redirección de error | Validada en `PkceFlowTests` e `IntegrationAuthorizationTests` |
-| `exchangeToken` | DEV2 | HTTP 200 + esquema | HTTP 400 `invalid_grant`/`invalid_client` | Validada en `PkceFlowTests`, `RefreshTokenFlowTests` y `ServiceClientCredentialsTests` |
+| `getOpenIdConfiguration` | DEV2 | HTTP 200 + esquema | HTTP 500 | `OpenIddictConfigurationTests` valida el 200 contra v2; falta provocar un fallo propio de la operación |
+| `getJsonWebKeySet` | DEV2 | HTTP 200 + esquema | HTTP 500 | `OpenIddictConfigurationTests` valida el 200 contra v2; falta provocar un fallo propio de la operación |
+| `authorize` | DEV2 | HTTP 302 con `Location` | HTTP 400 o redirección de error | `PkceFlowTests` e `IntegrationAuthorizationTests` cubren el comportamiento; pendiente el contraste completo con v2 |
+| `exchangeToken` | DEV2 | HTTP 200 + esquema | Error OAuth documentado | `PkceFlowTests`, `RefreshTokenFlowTests` y `ServiceClientCredentialsTests` cubren el flujo; pendiente el contraste completo con v2 |
 | `getUserInfo` GET | DEV2/DEV3 | HTTP 200 + `UserInfoResponse` | HTTP 401 sin cuerpo + `WWW-Authenticate` | GET 200/401 validados contra v2 en `TokenValidationTests`; `roles` no se publica en UserInfo |
-| `revokeToken` | DEV2 | HTTP 200 sin cuerpo | HTTP 400 + esquema | Validada en `RefreshTokenFlowTests` y `LogoutFlowTests` |
-| `logoutOidc` GET | DEV2 | HTTP 200/302 + esquema | HTTP 400 + esquema | Validada en `LogoutFlowTests` |
-| `logoutOidcPost` POST | DEV2 | HTTP 204/302 + esquema | HTTP 400 + esquema | Validada en `LogoutFlowTests` |
+| `revokeToken` | DEV2 | HTTP 200 sin cuerpo | HTTP 400 + esquema | Flujo cubierto en `RefreshTokenFlowTests`; pendiente el contraste completo con v2 |
+| `logoutOidc` GET | DEV2 | HTTP 200/302 | HTTP 400 | `LogoutFlowTests` cubre el comportamiento; pendiente el contraste completo con v2 |
+| `logoutOidcPost` POST | DEV2 | HTTP 204/302 | HTTP 400 | `LogoutFlowTests` cubre el comportamiento; pendiente el contraste completo con v2 |
 | `postUserInfo` POST | DEV2 | HTTP 200 + `UserInfoResponse` | HTTP 401 sin cuerpo + `WWW-Authenticate` | POST/GET equivalentes; 200/401 contrastados con `openapi.v2.yaml` en `TokenValidationTests` |
-| `verifyUser` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 400/401/403/404 + esquema | `IdentityEndpointsTests`; revisar cierre de cada error contra esquema para T052 |
-| `getDelegation` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 401/404 + esquema | `IdentityEndpointsTests`; revisar cierre de cada error contra esquema para T052 |
-| `lookupContacts` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 400/401/403 + esquema | `IdentityEndpointsTests` y `ContactIsolationTests`; revisar cierre de cada error contra esquema para T052 |
+| `verifyUser` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 400/401/403/404 + esquema | `IdentityEndpointsTests` contrasta el éxito y esos errores con v2 |
+| `getDelegation` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 401/404 + esquema | `IdentityEndpointsTests` contrasta el éxito y esos errores con v2 |
+| `lookupContacts` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 400/401/403 + esquema | `IdentityEndpointsTests` contrasta el éxito y esos errores con v2; `ContactIsolationTests` cubre el aislamiento |
 | `getCurrentIdentity` | DEV3 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en `IdentityEndpointsTests`, `DedicatedSessionCookieTests` y matriz T083 34/34 (A35) |
 | `getUserSummary` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 401, 403 y 404 + esquema | Validada en `IdentityEndpointsTests` |
 | `lookupUsers` | DEV3/DEV4 | HTTP 200 + esquema | HTTP 400, 401 y 403 + esquema | Validada en `IdentityEndpointsTests` |
-| `listSessions` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI; integración OIDC cubierta por `SmartAuthenticationTests` |
+| `listSessions` | DEV4 | HTTP 200 + esquema | HTTP 400/401 + esquema | `SessionEndpointTests` contrasta las tres respuestas, incluido el `400` de paginación |
 | `revokeSession` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 y 404 + esquema | Validada en CI; revocación OpenIddict en `RefreshTokenFlowTests` |
 | `revokeAllSessions` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 + esquema | Validada en CI; revocación OpenIddict en `RefreshTokenFlowTests` |
 | `logoutCurrentSession` | DEV4 | HTTP 204 sin cuerpo | HTTP 401 + esquema | Validada en CI; logout OIDC en `LogoutFlowTests` |
-| `listRoles` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI |
-| `listPermissions` | DEV4 | HTTP 200 + esquema | HTTP 401 + esquema | Validada en CI |
+| `listRoles` | DEV4 | HTTP 200 + esquema; 304 sin cuerpo | HTTP 401 + esquema | `CatalogTests` contrasta las tres respuestas y verifica el `ETag` |
+| `listPermissions` | DEV4 | HTTP 200 + esquema; 304 sin cuerpo | HTTP 401 + esquema | `CatalogTests` contrasta las tres respuestas y verifica el `ETag` |
 | `listMockPersonas` | DEV3 | HTTP 200 + esquema | HTTP 404 + esquema | Pruebas de DEV3 integradas y CI en verde |
 | `resetMock` | DEV3 | HTTP 204 sin cuerpo | HTTP 404 + esquema | Pruebas de DEV3 integradas y CI en verde |
 
@@ -41,9 +41,18 @@ El contrato ya incluye `x-success-example` con cuerpo `null` para:
 
 ## Cobertura transversal disponible
 
-`ContractResponseAssertions` compara respuestas HTTP de sesiones, catálogos, identidad y UserInfo con los esquemas de `openapi.v2.yaml`. En la revisión DEV2 sobre `fb83f35`, la suite Release ejecutó **470 pruebas: 469 correctas, 1 omitida (T061), 0 fallidas**. `G1.Identity.CompatibilityTests`: **8/8**. La matriz HTTP T083 **34/34** es evidencia separada y no sustituye esta suite. T052 continúa abierto mientras queden respuestas HTTP de la matriz sin validación de esquema.
+`ContractResponseAssertions` compara respuestas HTTP con `openapi.v2.yaml`.
+En Release sobre `440c70c`, se registraron **470 pruebas: 469 correctas, 1
+omitida (T061), 0 fallidas**. En `fb83f35` fueron **467: 466 correctas, 1
+omitida, 0 fallidas**. Compatibilidad: **8/8** en ambos. El refuerzo de T052
+añade aserciones HTTP a casos existentes sin aumentar ese recuento.
 
-Pendiente de revisar con DEV1: `GET /sessions` devuelve 400 ante paginación inválida, pero el contrato no enumera esa respuesta. Los catálogos devuelven 304 con `If-None-Match`, también sin respuesta explícita en el contrato. No se cambia el OpenAPI desde DEV4.
+T052 sigue abierta. Los fallos `500` de discovery y JWKS requieren que
+DEV1/DEV2 acuerden cómo inducir un fallo de la operación dentro del host de
+pruebas; no basta con provocar un error en una ruta distinta. DEV2/DEV4
+deben completar el contraste de autorización, token, revocación y logout,
+incluidas cabeceras, contenido HTML o cuerpos vacíos según el caso. La
+matriz T083 **34/34** es evidencia separada.
 
 - `ErrorMappingTests`: esquema RFC 9457, códigos estables y separación de errores OAuth.
 - `AuthorizationTests`: denegación por defecto, permisos desconocidos, distinción entre sesión ausente e inválida, auditoría de 403 y protección frente a la omisión de antiforgery mediante una cabecera Bearer falsa.

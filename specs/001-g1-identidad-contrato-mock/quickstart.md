@@ -180,7 +180,7 @@ curl -sS -k -X POST "$ISSUER/connect/userinfo" \
   -H "Content-Type: application/x-www-form-urlencoded" --data '' | jq
 ```
 
-Resultado esperado: solo `sub` y `name` del usuario autenticado y, si el token tiene concedido el scope `email`, `email` y `email_verified` como booleano JSON. No existe endpoint de contacto de terceros; cualquier intento de obtener contacto ajeno devuelve `404` de ruta.
+Resultado esperado: solo `sub` y `name` del usuario autenticado y, si el token tiene concedido el scope `email`, `email` y `email_verified` como booleano JSON. Ambos métodos devuelven `401` sin cuerpo y con `WWW-Authenticate` cuando se rechaza la credencial. UserInfo no permite consultar a terceros; para el acceso de servicio a canales consentidos en 2.0.0, consulta la sección 17.
 
 ## 7. Sesiones, logout y revocación
 
@@ -247,27 +247,40 @@ Resultado esperado:
 ## 10. Pruebas automatizadas
 
 ```bash
-# Contrato e integración (incluye validación de esquema OpenAPI 3.1)
-dotnet test tests/G1.Identity.ContractTests
-
-# Compatibilidad de proveedor (SQLite) según ADR-0002
-dotnet test tests/G1.Identity.CompatibilityTests
-
-# E2E de navegador
+npm ci --prefix src/G1.Identity.Mock.Ui
+npm run build --prefix src/G1.Identity.Mock.Ui
 npm ci --prefix tests/G1.Identity.E2E
-pwsh tests/G1.Identity.E2E/bin/Debug/net10.0/playwright.ps1 install chromium
-# Alternativa en Linux x64 sin PowerShell 7:
-# tests/G1.Identity.E2E/bin/Debug/net10.0/.playwright/node/linux-x64/node \
-#   tests/G1.Identity.E2E/bin/Debug/net10.0/.playwright/package/cli.js install chromium
-G1_RUN_SELECTOR_E2E=1 G1_RUN_SELECTOR_ERROR_A11Y=1 G1_PLAYWRIGHT_BROWSER=chromium dotnet test tests/G1.Identity.E2E
+dotnet build G1.Identity.slnx -c Release
+dotnet test --project tests/G1.Identity.ContractTests -c Release --no-build
+dotnet test --project tests/G1.Identity.CompatibilityTests -c Release --no-build
+
+pwsh tests/G1.Identity.E2E/bin/Release/net10.0/playwright.ps1 install chromium firefox
+G1_RUN_SELECTOR_E2E=1 G1_RUN_SELECTOR_ERROR_A11Y=1 G1_PLAYWRIGHT_BROWSER=chromium \
+  dotnet test --project tests/G1.Identity.E2E -c Release --no-build
+
+pwsh -NoProfile -File scripts/test-oauth-e2e.ps1 -Browser chromium
+pwsh -NoProfile -File scripts/test-oauth-e2e.ps1 -Browser firefox
 ```
+
+En un runner Linux sin dependencias de navegador, añade `--with-deps` al
+comando de Playwright. Para repetir la suite general con Firefox, cambia
+`G1_PLAYWRIGHT_BROWSER=chromium` por `firefox`.
+
+El arnés OAuth necesita libres los puertos de loopback `7180` y `3000`: detén
+el host manual de la sección 2 antes de ejecutarlo. Prepara un certificado
+HTTPS de desarrollo sin confiarlo globalmente, inicia el mock en
+`https://localhost:7180` (`G1_OIDC_ORIGIN` y `G1_ME_ORIGIN`) y el callback
+sintético en `https://localhost:3000`. Reinicia el mock para cada escenario
+y detiene ambos procesos al terminar. No requiere cuentas externas.
 
 Resultado esperado:
 
-- Cada operación documentada tiene al menos una prueba de éxito y una de error.
-- El flujo Playwright recorre autorización, PKCE, `/me`, logout y revocación.
+- Las suites de contrato y compatibilidad pasan; la matriz de éxito y error
+  por operación sigue abierta en [T052](../../tests/G1.Identity.ContractTests/README.md).
+- La suite general omite los seis casos OAuth sin un host configurado. La
+  ejecución separada exige seis éxitos por navegador: autorización con PKCE,
+  refresh, revocación, las dos variantes de logout y `/me`.
 - Las comprobaciones de accesibilidad del selector pasan.
-- La suite de contrato termina en menos de 5 minutos y la E2E en menos de 10.
 
 ## 11. Validación del contrato en CI
 
@@ -279,11 +292,15 @@ npx --yes @redocly/cli@2.83.0 lint specs/001-g1-identidad-contrato-mock/contract
 # Comprobar copia incrustada 2.0.0, histórico 1.0.0, documento servido, Swagger, ETag/304 y CSP
 bash scripts/export-openapi.sh all
 
-# Exigir exactamente los cinco cambios incompatibles intencionados con oasdiff 1.43.0
-OASDIFF_BIN=/ruta/a/oasdiff-1.43.0 bash scripts/check-openapi-2.0.sh
+# Con oasdiff 1.43.0 en PATH; también admite OASDIFF_BIN=/ruta/al/binario
+bash scripts/check-openapi-2.0.sh
 ```
 
-Resultado esperado: Redocly sin errores, copia/runtime 2.0.0 equivalentes al contrato vigente, histórico 1.0.0 válido y `oasdiff` con los cinco cambios intencionados documentados en `contracts/MIGRATION-v2.md`.
+Resultado esperado: Redocly sin errores, copia/runtime 2.0.0 equivalentes al
+contrato vigente, histórico 1.0.0 válido y exactamente seis diferencias
+conocidas en `oasdiff`: cinco cambios intencionados y la corrección del
+`401` de UserInfo. Véase [`MIGRATION-v2.md`](contracts/MIGRATION-v2.md).
+Para el cierre de CI programada, consulta el [registro T056](../../docs/g1/evidencias/t056-ci-programada.md).
 
 ## 12. Criterios de aceptación cubiertos
 
@@ -300,11 +317,15 @@ Resultado esperado: Redocly sin errores, copia/runtime 2.0.0 equivalentes al con
 | SC-009 | El escaneo de secretos no encuentra claves privadas, contraseñas ni tokens reales. | T006, T066 |
 | SC-010 | La revocación de sesión/refresh se refleja en la siguiente validación de G1; el access token deja de aceptarse como máximo al expirar su TTL. Se miden por separado. | T026, T040, T041 |
 | SC-011 | El access token usa `aud=identity-api` y el ID token `aud=client_id`; un consumidor sin esa audiencia configurada rechaza el token. | T026, T067 |
-| SC-012 | No existe endpoint de contacto ajeno y userinfo solo devuelve los datos del usuario autenticado. | T052, T071 |
+| SC-012 | UserInfo solo devuelve datos del usuario autenticado. En 2.0.0 el acceso a contactos de terceros se limita al endpoint de servicio y a los canales consentidos. | T052, T071, T086 |
 
-### Trazabilidad SC-001 a SC-018 (2026-12-13)
+### Evidencia histórica de SC-001 a SC-018 (2026-12-13)
 
-> La matriz T083 **34/34** es una validación HTTP reproducible: conserva 33 casos y añade A35 con la cookie de sesión dedicada ([evidencia](../../docs/g1/evidencias/t083-34-34.txt)). No sustituye la suite del repositorio: `AuthorizationTests` + `AuditTests` ejecutan **32/32** y `G1.Identity.ContractTests` **447/446/1**. Se conservan ambos recuentos.
+> Se conservan los resultados históricos de la tabla. Para el recuento de
+> referencia de `440c70c` (470 pruebas contractuales: 469 correctas, 0
+> fallidas, T061 omitida) y la cobertura vigente, consulta la
+> [matriz contractual](../../tests/G1.Identity.ContractTests/README.md).
+> [T083 34/34](../../docs/g1/evidencias/t083-34-34.txt) es evidencia separada.
 
 | SC | Estado | Evidencia / bloqueo |
 | --- | --- | --- |
@@ -351,19 +372,17 @@ Resultado esperado: Redocly sin errores, copia/runtime 2.0.0 equivalentes al con
 
 > **Estado**: el host publica el contrato **2.0.0** en `/openapi/v1.json` y
 > registra clientes intergrupales, G1.Smart y los tres endpoints de la 2.0.0.
-> La matriz T083 está **34/34**; la aceptación formal y el cierre de decisiones
-> siguen su curso independiente. Los comandos de esta sección validan el
+> DEV2 aceptó T083 con **34/34** en `440c70c`; las decisiones abiertas
+> se cierran por separado. Los comandos de esta sección validan el
 > contrato y el runtime publicados.
 
 ```bash
-# Validar el contrato propuesto
+# Validar el contrato vigente
 npx --yes @redocly/cli@2.83.0 lint \
   specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
 
-# Comparar con la 1.0.0 histórica
-oasdiff breaking \
-  specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml \
-  specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
+# Comparar con la 1.0.0 histórica usando oasdiff 1.43.0
+bash scripts/check-openapi-2.0.sh
 
 # Comprobar que las rutas siguen en /api/v1/identity
 grep -nE "^  /api/v1/identity" \
@@ -373,7 +392,7 @@ grep -nE "^  /api/v1/identity" \
 Resultado esperado:
 
 - Redocly valida OpenAPI 3.1 vigente e histórico.
-- `oasdiff` detecta los cinco cambios intencionados documentados (incluido `cookieAuth`); el resto de diferencias semánticas está en `contracts/MIGRATION-v2.md`.
+- `oasdiff` exige las seis diferencias documentadas en [`MIGRATION-v2.md`](contracts/MIGRATION-v2.md).
 - El documento servido por `/openapi/v1.json` declara `info.version=2.0.0`; las rutas no cambian a `/api/v2`.
 
 ## 16. Clientes, audiencias y permisos de la 2.0.0
@@ -400,7 +419,7 @@ Permisos de servicio exactos:
 > El runtime 2.0.0 publica los clientes, G1.Smart y los tres endpoints
 > intergrupales. La matriz vigente de T083 es **34/34**
 > ([evidencia](../../docs/g1/evidencias/t083-34-34.txt)), incluida la cookie de sesión
-> dedicada A35. Queda la aceptación formal y el detalle documentado en
+> dedicada A35. T083 quedó cerrada; el detalle técnico está documentado en
 > [`analisis-me-cookie-sid.md`](../../docs/g1/analisis-me-cookie-sid.md).
 
 ### Obtener `G3_SERVICE_TOKEN`, `G4_SERVICE_TOKEN` y `TUTOR_TOKEN`
@@ -476,4 +495,4 @@ Resultado esperado: `items` solo con canales `verified=true` y `consentedAt`; ni
 | Contactos | Sin endpoint de terceros | `POST /contacts/lookup` con consentimiento |
 | Cookie de sesión | Sí | Se conserva para endpoints de usuario |
 
-El runtime publica la 2.0.0 en `/openapi/v1.json`; incluye clientes, G1.Smart y los tres endpoints intergrupales. T083 conserva la matriz **34/34**, con cookie dedicada A35, y la aceptación formal sigue pendiente de su cierre independiente. Las pruebas históricas de la 1.0.0 se conservan y no se debilitan.
+El runtime publica la 2.0.0 en `/openapi/v1.json`; incluye clientes, G1.Smart y los tres endpoints intergrupales. T083 está cerrada tras la aceptación de DEV2 sobre `440c70c` con **34/34**, incluida la cookie dedicada A35. Las pruebas históricas de la 1.0.0 se conservan y no se debilitan.

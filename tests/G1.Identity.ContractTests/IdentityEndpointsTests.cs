@@ -1417,8 +1417,8 @@ namespace G1.Identity.ContractTests
 
             using var response = await host.Client.SendAsync(request, cancellationToken);
 
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            Assert.Equal(Constants.ContentTypes.Json, response.Content.Headers.ContentType?.MediaType);
+            await ContractResponseAssertions.MatchesAsync(
+                response, UserVerificationTemplate, @"get", HttpStatusCode.OK, cancellationToken);
             AssertNoStoreHeader(response);
             Assert.Equal(correlationId, Assert.Single(response.Headers.GetValues(Constants.Headers.CorrelationId)));
 
@@ -1476,6 +1476,8 @@ namespace G1.Identity.ContractTests
             notFoundRequest.Headers.TryAddWithoutValidation(Constants.Headers.CorrelationId, @"corr-verify-404");
 
             using var notFoundResponse = await host.Client.SendAsync(notFoundRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                notFoundResponse, UserVerificationTemplate, @"get", HttpStatusCode.NotFound, cancellationToken);
             await AssertIntegrationProblemAsync(
                 notFoundResponse,
                 HttpStatusCode.NotFound,
@@ -1493,6 +1495,8 @@ namespace G1.Identity.ContractTests
             badRequest.Headers.TryAddWithoutValidation(Constants.Headers.CorrelationId, @"corr-verify-400");
 
             using var badResponse = await host.Client.SendAsync(badRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                badResponse, UserVerificationTemplate, @"get", HttpStatusCode.BadRequest, cancellationToken);
             await AssertIntegrationProblemAsync(
                 badResponse,
                 HttpStatusCode.BadRequest,
@@ -1524,6 +1528,8 @@ namespace G1.Identity.ContractTests
             const string path = @"/api/v1/identity/users/usr_member_active/verification";
 
             using var anonymousResponse = await host.Client.GetAsync(path, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                anonymousResponse, UserVerificationTemplate, @"get", HttpStatusCode.Unauthorized, cancellationToken);
             await AssertIntegrationProblemAsync(
                 anonymousResponse,
                 HttpStatusCode.Unauthorized,
@@ -1539,6 +1545,8 @@ namespace G1.Identity.ContractTests
                 clientId: G4ServiceClient,
                 permissions: new[] { Constants.Permissions.UserVerify });
             using var wrongClientResponse = await host.Client.SendAsync(wrongClientRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                wrongClientResponse, UserVerificationTemplate, @"get", HttpStatusCode.Forbidden, cancellationToken);
             await AssertIntegrationProblemAsync(
                 wrongClientResponse,
                 HttpStatusCode.Forbidden,
@@ -1649,8 +1657,8 @@ namespace G1.Identity.ContractTests
 
             using var response = await host.Client.SendAsync(request, cancellationToken);
 
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            Assert.Equal(Constants.ContentTypes.Json, response.Content.Headers.ContentType?.MediaType);
+            await ContractResponseAssertions.MatchesAsync(
+                response, MeDelegationTemplate, @"get", HttpStatusCode.OK, cancellationToken);
             AssertNoStoreHeader(response);
             Assert.Equal(correlationId, Assert.Single(response.Headers.GetValues(Constants.Headers.CorrelationId)));
 
@@ -1712,6 +1720,8 @@ namespace G1.Identity.ContractTests
             spoofRequest.Headers.TryAddWithoutValidation(Constants.Headers.CorrelationId, @"corr-delegation-spoof");
 
             using var spoofResponse = await host.Client.SendAsync(spoofRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                spoofResponse, MeDelegationTemplate, @"get", HttpStatusCode.NotFound, cancellationToken);
             await AssertIntegrationProblemAsync(
                 spoofResponse,
                 HttpStatusCode.NotFound,
@@ -1790,6 +1800,8 @@ namespace G1.Identity.ContractTests
             const string path = @"/api/v1/identity/me/delegations/usr_player_minor";
 
             using var anonymousResponse = await host.Client.GetAsync(path, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                anonymousResponse, MeDelegationTemplate, @"get", HttpStatusCode.Unauthorized, cancellationToken);
             await AssertIntegrationProblemAsync(
                 anonymousResponse,
                 HttpStatusCode.Unauthorized,
@@ -1936,8 +1948,8 @@ namespace G1.Identity.ContractTests
 
             using var response = await host.Client.SendAsync(request, cancellationToken);
 
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            Assert.Equal(Constants.ContentTypes.Json, response.Content.Headers.ContentType?.MediaType);
+            await ContractResponseAssertions.MatchesAsync(
+                response, ContactsLookupPath, @"post", HttpStatusCode.OK, cancellationToken);
             AssertNoStoreHeader(response);
             Assert.Equal(correlationId, Assert.Single(response.Headers.GetValues(Constants.Headers.CorrelationId)));
 
@@ -2050,6 +2062,8 @@ namespace G1.Identity.ContractTests
                 userIds = Array.Empty<string>(),
             });
             using var emptyResponse = await host.Client.SendAsync(emptyRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                emptyResponse, ContactsLookupPath, @"post", HttpStatusCode.BadRequest, cancellationToken);
             await AssertIntegrationProblemAsync(
                 emptyResponse,
                 HttpStatusCode.BadRequest,
@@ -2141,6 +2155,8 @@ namespace G1.Identity.ContractTests
                 Content = JsonContent.Create(payload),
             };
             using var anonymousResponse = await host.Client.SendAsync(anonymousRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                anonymousResponse, ContactsLookupPath, @"post", HttpStatusCode.Unauthorized, cancellationToken);
             await AssertIntegrationProblemAsync(
                 anonymousResponse,
                 HttpStatusCode.Unauthorized,
@@ -2172,6 +2188,8 @@ namespace G1.Identity.ContractTests
                 permissions: new[] { Constants.Permissions.UserVerify });
             wrongPermissionRequest.Content = JsonContent.Create(payload);
             using var wrongPermissionResponse = await host.Client.SendAsync(wrongPermissionRequest, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                wrongPermissionResponse, ContactsLookupPath, @"post", HttpStatusCode.Forbidden, cancellationToken);
             await AssertIntegrationProblemAsync(
                 wrongPermissionResponse,
                 HttpStatusCode.Forbidden,

@@ -238,7 +238,8 @@ case "$MODE" in
         trap 'rm -rf "$work_dir"' EXIT
         bundle_contract "$CONTRACT" "$work_dir/contract.json"
         validate_current_document "$work_dir/contract.json"
-        if ! diff -u "$RUNTIME_COPY" "$work_dir/contract.json"; then
+        # Git puede usar CRLF en Windows; el contenido generado sigue siendo el mismo.
+        if ! diff -u --strip-trailing-cr "$RUNTIME_COPY" "$work_dir/contract.json"; then
             echo "La copia incrustada no coincide con el contrato vigente 2.0.0; ejecuta generate" >&2
             exit 1
         fi
