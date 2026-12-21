@@ -21,6 +21,11 @@ namespace G1.Identity.Mock.Accounts
         private const string ExpiredFlow =
             "La solicitud de acceso no es válida o ha caducado. Vuelve a la aplicación e inicia sesión de nuevo.";
 
+        // Un único mensaje para correo inexistente, contraseña incorrecta, cuenta bloqueada y correo sin confirmar.
+        private const string LoginRejected =
+            "No has podido entrar. Revisa el correo y la contraseña. Si acabas de registrarte, confirma antes tu correo con el enlace "
+            + "que te hemos enviado. Tras varios intentos fallidos hay que esperar unos minutos.";
+
         /// <inheritdoc />
         public void RegisterEndpoints(WebApplication app)
         {
@@ -108,14 +113,11 @@ namespace G1.Identity.Mock.Accounts
             }
 
             var email = form[@"email"].ToString();
-            var result = await accounts.LoginAsync(email, form[@"password"], cancellationToken);
-            if (result.Status != LoginStatus.Succeeded)
+            var principal = await accounts.LoginAsync(email, form[@"password"], cancellationToken);
+            if (principal is null)
             {
-                var message = result.Status == LoginStatus.EmailNotConfirmed
-                    ? "Confirma tu correo antes de entrar. Te hemos enviado un enlace nuevo."
-                    : "El correo o la contraseña no son correctos, o la cuenta está bloqueada temporalmente.";
                 return await LoginPageAsync(
-                    context, antiforgery, binder, requestUri, clientId, email, message, cancellationToken);
+                    context, antiforgery, binder, requestUri, clientId, email, LoginRejected, cancellationToken);
             }
 
             // La vinculación se consume solo tras un login correcto, para poder reintentar la contraseña.
@@ -124,7 +126,7 @@ namespace G1.Identity.Mock.Accounts
                 return Invalid(ExpiredFlow);
             }
 
-            await SelectorEndpointDefinition.SignInBrowserAsync(context, result.Principal!, time);
+            await SelectorEndpointDefinition.SignInBrowserAsync(context, principal, time);
             context.Response.Headers.Location = QueryHelpers.AddQueryString(
                 context.Request.PathBase + Constants.Paths.Authorize,
                 new Dictionary<string, string?> { [@"client_id"] = clientId, [@"request_uri"] = requestUri });
@@ -163,7 +165,7 @@ namespace G1.Identity.Mock.Accounts
                 ? Html(AccountPages.Page(
                     "Correo confirmado",
                     "<p>Tu cuenta está activa. Vuelve a la aplicación e inicia sesión.</p>"))
-                : Invalid("El enlace no es válido, ha caducado o ya se ha usado. Si lo necesitas, inicia sesión y te enviaremos otro.");
+                : Invalid("El enlace no es válido, ha caducado o ya se ha usado. Si tu cuenta sigue sin confirmar, inicia sesión y te enviaremos otro.");
         }
 
         private static async Task<IResult> ForgotAsync(

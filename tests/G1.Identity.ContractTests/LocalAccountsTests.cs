@@ -47,8 +47,10 @@ public sealed class LocalAccountsTests : IDisposable
         using (var pending = await LoginAsync(client, flow, Email, Password))
         {
             Assert.Equal(HttpStatusCode.Unauthorized, pending.StatusCode);
-            Assert.Contains("Confirma tu correo", await TextAsync(pending));
         }
+
+        // El titular recibe un enlace nuevo aunque la respuesta no lo diga.
+        Assert.Equal(2, Messages().Count(text => text.Contains("Asunto: Confirma tu correo", StringComparison.Ordinal)));
 
         await ConfirmAsync(client);
         var tokens = await CompleteAsync(client, flow, Password);
@@ -113,6 +115,40 @@ public sealed class LocalAccountsTests : IDisposable
         using var known = await PostAsync(client, forgot, forgot, new() { ["email"] = Email });
         using var missing = await PostAsync(client, forgot, forgot, new() { ["email"] = "nadie@example.test" });
         Assert.Equal(await TextAsync(known), await TextAsync(missing));
+    }
+
+    [Fact]
+    public async Task EveryRejectedLoginGetsTheSameResponse()
+    {
+        await using var host = await CreateHostAsync();
+        using var client = host.CreateClient();
+        using var registered = await RegisterAsync(client);
+        var flow = await StartFlowAsync(client);
+        var responses = new Dictionary<string, (HttpStatusCode Status, string Error)>();
+
+        async Task TryAsync(string reason, string email, string password)
+        {
+            using var response = await LoginAsync(client, flow, email, password);
+            responses[reason] = (response.StatusCode, ErrorText(await TextAsync(response)));
+        }
+
+        // Quien registra un correo ajeno conoce la contraseña que ha puesto.
+        await TryAsync("correo sin confirmar", Email, Password);
+        await TryAsync("sin confirmar y contraseña incorrecta", Email, NewPassword);
+        await TryAsync("correo inexistente", "nadie@example.test", Password);
+        await ConfirmAsync(client);
+        await TryAsync("contraseña incorrecta", Email, NewPassword);
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            await TryAsync("intento fallido", Email, NewPassword);
+        }
+
+        await TryAsync("cuenta bloqueada", Email, Password);
+
+        var expected = responses["correo inexistente"];
+        Assert.Equal(HttpStatusCode.Unauthorized, expected.Status);
+        Assert.NotEmpty(expected.Error);
+        Assert.All(responses, response => Assert.Equal(expected, response.Value));
     }
 
     [Fact]

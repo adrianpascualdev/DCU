@@ -30,7 +30,8 @@ Sin `DatabasePath`, las cuentas se pierden al reiniciar.
 
 - Contraseñas de 12 a 128 caracteres, guardadas con el hash de ASP.NET Core Identity. Se rechazan las muy previsibles.
 - Bloqueo de 15 minutos tras 5 fallos y límite de envíos por IP.
-- Las respuestas no dicen si un correo está registrado.
+- Las respuestas no dicen si un correo está registrado. El login da el mismo mensaje para correo inexistente, contraseña incorrecta, cuenta bloqueada y correo sin confirmar; en este último caso, el titular recibe un enlace nuevo.
+- No se ha medido si el tiempo de respuesta delata el envío de un correo. Con un proveedor real, el envío debe hacerse en segundo plano.
 - Cambiar la contraseña revoca las sesiones de G1 y la cookie SSO. Un token ya emitido sigue valiendo en otras API hasta su `exp`.
 - `MessageDirectory` contiene enlaces de un solo uso: no debe ser público.
 

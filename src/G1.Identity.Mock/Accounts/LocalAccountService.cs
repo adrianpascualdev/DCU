@@ -14,17 +14,6 @@ using Microsoft.Extensions.Options;
 
 namespace G1.Identity.Mock.Accounts
 {
-    /// <summary>Resultado de un intento de login.</summary>
-    internal enum LoginStatus
-    {
-        Succeeded,
-        Rejected,
-        EmailNotConfirmed,
-    }
-
-    /// <summary>Resultado de un login con el principal que se guardará en la cookie SSO.</summary>
-    internal sealed record LoginResult(LoginStatus Status, ClaimsPrincipal? Principal = null);
-
     /// <summary>
     /// Casos de uso de las cuentas locales. Las respuestas no revelan si un correo está registrado.
     /// </summary>
@@ -130,34 +119,39 @@ namespace G1.Identity.Mock.Accounts
             return errors;
         }
 
-        /// <summary>Comprueba las credenciales sin iniciar sesión.</summary>
-        internal async Task<LoginResult> LoginAsync(string? email, string? password, CancellationToken cancellationToken)
+        /// <summary>
+        /// Comprueba las credenciales. Devuelve el principal de la cookie SSO o <see langword="null"/>, sin distinguir el motivo:
+        /// quien registre el correo de otra persona no debe averiguar así si esa persona ya tenía cuenta.
+        /// </summary>
+        internal async Task<ClaimsPrincipal?> LoginAsync(string? email, string? password, CancellationToken cancellationToken)
         {
             var address = NormalizeAddress(email);
             var account = address is null ? null : await users.FindByEmailAsync(address);
             if (string.IsNullOrEmpty(password) || password.Length > CommonPasswordValidator.MaximumLength)
             {
-                return new(LoginStatus.Rejected);
+                return null;
             }
 
             if (account is null || await users.IsLockedOutAsync(account))
             {
                 SpendHashingTime(password);
                 Audit(@"login", account?.Id, @"denied");
-                return new(LoginStatus.Rejected);
+                return null;
             }
 
             if (!await users.CheckPasswordAsync(account, password))
             {
                 await users.AccessFailedAsync(account);
                 Audit(@"login", account.Id, @"denied");
-                return new(LoginStatus.Rejected);
+                return null;
             }
 
             if (!account.EmailConfirmed)
             {
+                // Solo lo sabe el titular del correo, que recibe un enlace nuevo.
                 await SendConfirmationAsync(account, cancellationToken);
-                return new(LoginStatus.EmailNotConfirmed);
+                Audit(@"login", account.Id, @"denied");
+                return null;
             }
 
             var principal = await MockPersonaAuthenticationHandler.ResolvePrincipalAsync(
@@ -165,7 +159,7 @@ namespace G1.Identity.Mock.Accounts
             if (principal is null)
             {
                 Audit(@"login", account.Id, @"denied");
-                return new(LoginStatus.Rejected);
+                return null;
             }
 
             await users.ResetAccessFailedCountAsync(account);
@@ -175,7 +169,7 @@ namespace G1.Identity.Mock.Accounts
                 new Claim(SecurityStampClaim, await users.GetSecurityStampAsync(account)),
             ]);
             Audit(@"login", account.Id, @"success");
-            return new(LoginStatus.Succeeded, principal);
+            return principal;
         }
 
         /// <summary>Confirma el correo con el código del enlace.</summary>
