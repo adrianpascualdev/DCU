@@ -63,6 +63,8 @@ Sin estos ajustes el host usa claves efímeras y los límites de siempre, ahora 
 - Mientras ese cliente está limitado, otro con distinta IP recibe 200.
 - HTTP redirige a HTTPS.
 
+Que no haya otra vía de acceso se ha comprobado revisando la configuración. No es una auditoría de intrusión.
+
 ## Pendiente
 
 - Pipeline de GitHub Actions: necesita permisos de administración del repositorio y una identidad federada en Azure.
