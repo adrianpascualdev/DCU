@@ -64,8 +64,10 @@ resource settings 'Microsoft.Web/sites/config@2023-12-01' = {
   properties: {
     // Testing publica el selector y las personas ficticias, sin páginas de error de desarrollo.
     ASPNETCORE_ENVIRONMENT: 'Testing'
-    // Azure termina el HTTPS: el host lee X-Forwarded-Proto y X-Forwarded-For del proxy.
-    ASPNETCORE_FORWARDEDHEADERS_ENABLED: 'true'
+    // Azure termina el HTTPS y su frontal es la única entrada. No añadas ASPNETCORE_FORWARDEDHEADERS_ENABLED:
+    // procesaría las cabeceras dos veces y el host no arranca.
+    ForwardedHeaders__Enabled: 'true'
+    ForwardedHeaders__TrustAppServiceFrontEnd: 'true'
     SCM_DO_BUILD_DURING_DEPLOYMENT: 'false'
     Identity__Authority: 'https://${app.properties.defaultHostName}'
     Identity__Deployment__SigningKey: signingKey

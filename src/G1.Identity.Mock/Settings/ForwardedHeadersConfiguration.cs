@@ -63,6 +63,28 @@ namespace G1.Identity.Mock.Settings
         }
 
         /// <summary>
+        /// Comprueba que el modo App Service solo se use donde es seguro.
+        /// </summary>
+        /// <param name="settings">Configuración propia.</param>
+        /// <param name="configuration">Configuración del host, que incluye las variables de entorno.</param>
+        /// <returns><see langword="true"/> si el modo está desactivado o cumple todas las condiciones.</returns>
+        internal static bool IsAppServiceTrustValid(ForwardedHeadersOptions settings, IConfiguration configuration)
+        {
+            ArgumentNullException.ThrowIfNull(settings);
+            ArgumentNullException.ThrowIfNull(configuration);
+
+            // Con ASPNETCORE_FORWARDEDHEADERS_ENABLED el framework registra el middleware una segunda vez:
+            // tras consumir la IP real, tomaría la siguiente entrada, que puede haber escrito el cliente.
+            return !settings.TrustAppServiceFrontEnd
+                || (settings.Enabled
+                    && settings.ForwardLimit == 1
+                    && settings.KnownProxies.Count == 0
+                    && settings.KnownNetworks.Count == 0
+                    && !string.IsNullOrWhiteSpace(configuration[@"WEBSITE_SITE_NAME"])
+                    && !string.Equals(configuration[@"FORWARDEDHEADERS_ENABLED"], @"true", StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
         /// Aplica la configuración validada a las opciones del middleware de cabeceras reenviadas.
         /// </summary>
         /// <param name="target">Opciones de ASP.NET Core que se rellenan.</param>
@@ -108,13 +130,16 @@ namespace G1.Identity.Mock.Settings
 
             // Defensa en profundidad: el middleware de ASP.NET Core interpreta una lista de
             // confianza vacía como confianza en cualquier origen. Nunca se llega a ese estado.
-            if (target.KnownProxies.Count == 0 && target.KnownIPNetworks.Count == 0)
+            // La única excepción es el modo App Service, que se activa de forma explícita.
+            if (target.KnownProxies.Count == 0
+                && target.KnownIPNetworks.Count == 0
+                && !settings.TrustAppServiceFrontEnd)
             {
                 target.ForwardedHeaders = ForwardedHeaders.None;
                 throw new InvalidOperationException(IdentityMessages.ForwardedHeadersTrustRequired);
             }
 
-            target.ForwardedHeaders = ForwardedHeaders.XForwardedProto;
+            target.ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedFor;
             if (settings.AllowedHosts.Count > 0)
             {
                 target.ForwardedHeaders |= ForwardedHeaders.XForwardedHost;

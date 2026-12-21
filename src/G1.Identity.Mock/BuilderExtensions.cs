@@ -209,9 +209,13 @@ namespace Microsoft.Extensions.DependencyInjection
                 .ValidateDataAnnotations()
                 .Validate(
                     options => !options.Enabled
+                        || options.TrustAppServiceFrontEnd
                         || options.KnownProxies.Count > 0
                         || options.KnownNetworks.Count > 0,
                     IdentityMessages.ForwardedHeadersTrustRequired)
+                .Validate(
+                    options => ForwardedHeadersConfiguration.IsAppServiceTrustValid(options, builder.Configuration),
+                    IdentityMessages.ForwardedHeadersAppServiceInvalid)
                 .Validate(
                     options => options.KnownProxies.All(proxy =>
                         ForwardedHeadersConfiguration.TryParseProxy(proxy, out _)),

@@ -100,6 +100,9 @@
   <data name="ForwardedHeadersTrustRequired" xml:space="preserve">
     <value>Si las cabeceras reenviadas están habilitadas, debe configurarse al menos un proxy o una red de confianza.</value>
   </data>
+  <data name="ForwardedHeadersAppServiceInvalid" xml:space="preserve">
+    <value>TrustAppServiceFrontEnd solo funciona en Azure App Service, con Enabled=true, ForwardLimit=1, sin proxies ni redes de confianza y sin ASPNETCORE_FORWARDEDHEADERS_ENABLED.</value>
+  </data>
   <data name="ForwardedHeadersInvalidProxy" xml:space="preserve">
     <value>Los proxies de confianza deben ser direcciones IP válidas.</value>
   </data>

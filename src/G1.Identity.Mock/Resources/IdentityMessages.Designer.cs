@@ -88,6 +88,8 @@ namespace G1.Identity.Mock.Resources
 
         internal static string ForwardedHeadersTrustRequired => ResourceManager.GetString(nameof(ForwardedHeadersTrustRequired), resourceCulture)!;
 
+        internal static string ForwardedHeadersAppServiceInvalid => ResourceManager.GetString(nameof(ForwardedHeadersAppServiceInvalid), resourceCulture)!;
+
         internal static string ForwardedHeadersInvalidProxy => ResourceManager.GetString(nameof(ForwardedHeadersInvalidProxy), resourceCulture)!;
 
         internal static string ForwardedHeadersInvalidNetwork => ResourceManager.GetString(nameof(ForwardedHeadersInvalidNetwork), resourceCulture)!;

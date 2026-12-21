@@ -1,21 +1,35 @@
 # Configuración de proxy inverso y cabeceras reenviadas
 
-Esta nota documenta la adaptación de `G1.Identity.Mock` para ejecutarse detrás de un proxy inverso que termina TLS y reenvía las peticiones por HTTP. No elige un servicio de Azure concreto ni sustituye la configuración de red de DEV1.
+Esta nota documenta la adaptación de `G1.Identity.Mock` para ejecutarse detrás de un proxy inverso que termina TLS y reenvía las peticiones por HTTP. El despliegue en Azure App Service está en [`deploy/azure`](../../deploy/azure/README.md).
 
 ## Modelo de confianza
 
 - Por defecto `ForwardedHeaders:Enabled` es `false`. El host conserva el comportamiento local y no lee cabeceras reenviadas.
-- Al habilitarlo, se exige al menos una entrada en `KnownProxies` o `KnownNetworks`. Si no hay ninguna, la validación de opciones falla al arrancar; no se usa la lista implícita de loopback de ASP.NET Core ni se confía en todos los orígenes.
+- Al habilitarlo, se exige al menos una entrada en `KnownProxies` o `KnownNetworks`, salvo en el [modo App Service](#modo-app-service). Si no hay ninguna, la validación de opciones falla al arrancar; no se usa la lista implícita de loopback de ASP.NET Core ni se confía en todos los orígenes.
 - Las cabeceras solo se aceptan si la conexión inmediata procede de una dirección IP o red CIDR configurada explícitamente. No se incluyen rangos de Azure en el repositorio y se rechazan las redes universales (`/0`).
-- Solo se procesan `X-Forwarded-Proto` y, cuando `AllowedHosts` no está vacío, `X-Forwarded-Host`. `X-Forwarded-For` y `X-Forwarded-Prefix` no se procesan porque las URLs OIDC actuales no los necesitan.
+- Se procesan `X-Forwarded-Proto`, `X-Forwarded-For` y, cuando `AllowedHosts` no está vacío, `X-Forwarded-Host`. `X-Forwarded-Prefix` no se procesa.
+- El límite de peticiones usa `HttpContext.Connection.RemoteIpAddress` después del middleware y nunca lee la cabecera. Si `X-Forwarded-For` falta, cuenta la IP de la conexión, que es la del proxy.
 - `AllowedHosts` contiene nombres de host exactos, sin esquema, puerto ni comodines. Si está vacío, `X-Forwarded-Host` se ignora.
 - El middleware se registra al inicio del pipeline, antes de autenticación, CORS y OpenIddict. Las opciones de ASP.NET Core se mapean siempre desde la configuración propia para que variables como `ASPNETCORE_FORWARDEDHEADERS_ENABLED` no activen la confianza por defecto del framework.
+
+## Modo App Service
+
+App Service no publica la IP de su frontal, así que no se puede poner en una lista. `ForwardedHeaders:TrustAppServiceFrontEnd=true` acepta las cabeceras de cualquier conexión, con `ForwardLimit=1`: solo cuenta la última entrada de `X-Forwarded-For`, la que añade Azure. Las anteriores las puede escribir el cliente y se ignoran.
+
+**Solo es seguro si todas las peticiones llegan por el frontal de App Service.** Si hay otra vía hasta el proceso (otro proxy delante, un contenedor expuesto o una red privada que lo alcance directamente), cualquiera podría inyectar cabeceras. En ese caso, usa `KnownProxies` o `KnownNetworks`.
+
+El host no arranca con este modo si se cumple alguna de estas condiciones:
+
+- No está en App Service (falta `WEBSITE_SITE_NAME`).
+- Hay proxies o redes de confianza configurados, o `ForwardLimit` no es 1.
+- `ASPNETCORE_FORWARDEDHEADERS_ENABLED` está activa. El framework procesaría las cabeceras una segunda vez y aceptaría la IP escrita por el cliente.
 
 ## Claves de configuración
 
 | Clave | Variable de entorno equivalente | Valor por defecto | Descripción |
 | --- | --- | --- | --- |
 | `ForwardedHeaders:Enabled` | `ForwardedHeaders__Enabled` | `false` | Activa el procesamiento de cabeceras reenviadas. |
+| `ForwardedHeaders:TrustAppServiceFrontEnd` | `ForwardedHeaders__TrustAppServiceFrontEnd` | `false` | Confía en el frontal de App Service sin lista de IP. |
 | `ForwardedHeaders:KnownProxies` | `ForwardedHeaders__KnownProxies__0`, `...__1`, ... | `[]` | Direcciones IP de los proxies de confianza. |
 | `ForwardedHeaders:KnownNetworks` | `ForwardedHeaders__KnownNetworks__0`, `...__1`, ... | `[]` | Redes CIDR de los proxies de confianza. |
 | `ForwardedHeaders:ForwardLimit` | `ForwardedHeaders__ForwardLimit` | `1` | Saltos de proxy procesados por petición; rango `1..10`. |
@@ -43,4 +57,4 @@ Identity__Authority=https://<host-publico-de-identidad>
 
 ## Validación local
 
-Las pruebas `ForwardedHeadersTests` cubren valores por defecto, validación fail-fast, confianza por IP y por red CIDR, rechazo de orígenes no confiables, hosts no permitidos, `ForwardLimit`, discovery/JWKS con origen HTTPS externo simulado y la neutralización de la variable del framework. El resto de la suite de contrato, integración y OIDC se ejecuta como regresión.
+Las pruebas `ForwardedHeadersTests` cubren valores por defecto, validación fail-fast, confianza por IP y por red CIDR, rechazo de orígenes no confiables, hosts no permitidos, `ForwardLimit`, el modo App Service, la IP falsificada en `X-Forwarded-For`, el limitador por IP, discovery/JWKS con origen HTTPS externo simulado y la neutralización de la variable del framework. El resto de la suite de contrato, integración y OIDC se ejecuta como regresión.

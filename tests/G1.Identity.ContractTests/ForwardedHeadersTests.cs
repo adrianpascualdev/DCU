@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using G1.Identity.Mock.Extensions;
 using Microsoft.AspNetCore.Builder;
@@ -60,7 +62,7 @@ namespace G1.Identity.ContractTests
                 .Value;
 
             Assert.Equal(
-                ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost,
+                ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedHost,
                 framework.ForwardedHeaders);
             Assert.Equal(3, framework.ForwardLimit);
             Assert.False(framework.RequireHeaderSymmetry);
@@ -72,7 +74,7 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
-        public void WithoutAllowedHostsOnlyForwardedProtoIsProcessed()
+        public void WithoutAllowedHostsForwardedHostIsNotProcessed()
         {
             using var provider = CreateOptionsProvider(new Dictionary<string, string?>
             {
@@ -84,7 +86,7 @@ namespace G1.Identity.ContractTests
                 .GetRequiredService<IOptions<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>>()
                 .Value;
 
-            Assert.Equal(ForwardedHeaders.XForwardedProto, framework.ForwardedHeaders);
+            Assert.Equal(ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedFor, framework.ForwardedHeaders);
             Assert.Empty(framework.AllowedHosts);
         }
 
@@ -426,6 +428,104 @@ namespace G1.Identity.ContractTests
             Assert.Equal(host.Client.BaseAddress!.Authority, requestInfo.Host);
         }
 
+        [Theory]
+        [InlineData(@"198.51.100.99, 203.0.113.7:50123", @"203.0.113.7")]
+        [InlineData(@"203.0.113.7", @"203.0.113.7")]
+        [InlineData(@"198.51.100.99, [2001:db8::7]:50123", @"2001:db8::7")]
+        [InlineData(null, TrustedProxy)]
+        [InlineData(@"198.51.100.99, no-es-una-ip", TrustedProxy)]
+        public async Task AppServiceModeUsesOnlyTheAddressAddedByTheFrontEnd(string? forwardedFor, string expected)
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(AppServiceConfiguration(), cancellationToken);
+
+            var request = CreateRequest(@"/__test/request", (@"X-Forwarded-Proto", @"https"));
+            if (forwardedFor is not null)
+            {
+                request.Headers.TryAddWithoutValidation(@"X-Forwarded-For", forwardedFor);
+            }
+
+            using var response = await host.Client.SendAsync(request, cancellationToken);
+            Assert.Equal(expected, (await ReadRequestInfoAsync(response, cancellationToken)).RemoteIp);
+        }
+
+        [Fact]
+        public async Task UntrustedConnectionCannotChooseItsAddress()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await CreateHostAsync(
+                new Dictionary<string, string?>
+                {
+                    [@"ForwardedHeaders:Enabled"] = @"true",
+                    [@"ForwardedHeaders:KnownProxies:0"] = UntrustedProxy,
+                },
+                cancellationToken);
+
+            using var response = await host.Client.SendAsync(
+                CreateRequest(@"/__test/request", (@"X-Forwarded-For", @"203.0.113.7")),
+                cancellationToken);
+            Assert.Equal(TrustedProxy, (await ReadRequestInfoAsync(response, cancellationToken)).RemoteIp);
+        }
+
+        [Fact]
+        public async Task RateLimiterCountsTheRealClientAndIgnoresForgedAddresses()
+        {
+            const string secret = "secreto-de-prueba-g3-service";
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var configuration = AppServiceConfiguration();
+            configuration[@"Identity:RateLimits:Token"] = @"3";
+            configuration[@"Identity:IntegrationClients:ServiceClients:0:ClientId"] = @"g3-service";
+            configuration[@"Identity:IntegrationClients:ServiceClients:0:Scopes:0"] = @"identity.api";
+            configuration[@"Identity:IntegrationClients:ServiceClients:0:ClientSecret"] = secret;
+            await using var host = await CreateHostAsync(configuration, cancellationToken);
+
+            async Task<HttpStatusCode> RequestTokenAsync(string forwardedFor)
+            {
+                using var request = CreateRequest(
+                    @"/connect/token", (@"X-Forwarded-Proto", @"https"), (@"X-Forwarded-For", forwardedFor));
+                request.Method = HttpMethod.Post;
+                request.Headers.Authorization = new AuthenticationHeaderValue(
+                    @"Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"g3-service:{secret}")));
+                request.Content = new FormUrlEncodedContent(
+                    [new(@"grant_type", @"client_credentials"), new(@"scope", @"identity.api")]);
+                using var response = await host.Client.SendAsync(request, cancellationToken);
+                return response.StatusCode;
+            }
+
+            // El mismo cliente cambia la IP inventada y el puerto en cada petición.
+            for (var attempt = 1; attempt <= 3; attempt++)
+            {
+                Assert.Equal(HttpStatusCode.OK, await RequestTokenAsync($"198.51.100.{attempt}, 203.0.113.7:5000{attempt}"));
+            }
+
+            Assert.Equal(HttpStatusCode.TooManyRequests, await RequestTokenAsync(@"198.51.100.4, 203.0.113.7:50004"));
+            Assert.Equal(HttpStatusCode.OK, await RequestTokenAsync(@"203.0.113.8:50001"));
+        }
+
+        [Theory]
+        [InlineData(@"WEBSITE_SITE_NAME", null)]
+        [InlineData(@"ForwardedHeaders:Enabled", @"false")]
+        [InlineData(@"ForwardedHeaders:ForwardLimit", @"2")]
+        [InlineData(@"ForwardedHeaders:KnownProxies:0", TrustedProxy)]
+        [InlineData(@"ForwardedHeaders:KnownNetworks:0", @"10.0.0.0/8")]
+        [InlineData(@"FORWARDEDHEADERS_ENABLED", @"true")]
+        public void AppServiceModeIsRejectedWhereItIsNotSafe(string key, string? value)
+        {
+            var overrides = AppServiceConfiguration();
+            overrides[key] = value;
+
+            using var provider = CreateOptionsProvider(overrides);
+            var options = provider.GetRequiredService<IOptions<ForwardedHeadersSettings>>();
+            Assert.Throws<OptionsValidationException>(() => _ = options.Value);
+        }
+
+        private static Dictionary<string, string?> AppServiceConfiguration() => new()
+        {
+            [@"ForwardedHeaders:Enabled"] = @"true",
+            [@"ForwardedHeaders:TrustAppServiceFrontEnd"] = @"true",
+            [@"WEBSITE_SITE_NAME"] = @"g1-prueba",
+        };
+
         private static Dictionary<string, string?> TrustedProxyConfiguration(bool includeAllowedHost)
         {
             var configuration = new Dictionary<string, string?>
@@ -468,7 +568,8 @@ namespace G1.Identity.ContractTests
                 root.GetProperty(@"forwardedProto").GetString()!,
                 root.GetProperty(@"forwardedHost").GetString()!,
                 root.GetProperty(@"originalProto").GetString()!,
-                root.GetProperty(@"originalHost").GetString()!);
+                root.GetProperty(@"originalHost").GetString()!,
+                root.GetProperty(@"remoteIp").GetString()!);
         }
 
         private static ServiceProvider CreateOptionsProvider(
@@ -499,6 +600,7 @@ namespace G1.Identity.ContractTests
                     forwardedHost = context.Request.Headers[@"X-Forwarded-Host"].ToString(),
                     originalProto = context.Request.Headers[@"X-Original-Proto"].ToString(),
                     originalHost = context.Request.Headers[@"X-Original-Host"].ToString(),
+                    remoteIp = context.Connection.RemoteIpAddress?.ToString(),
                 }));
             await app.StartAsync(cancellationToken);
 
@@ -542,7 +644,8 @@ namespace G1.Identity.ContractTests
             string ForwardedProto,
             string ForwardedHost,
             string OriginalProto,
-            string OriginalHost);
+            string OriginalHost,
+            string RemoteIp);
 
         private sealed class ForwardingHost : IAsyncDisposable
         {

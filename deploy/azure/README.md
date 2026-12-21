@@ -41,7 +41,7 @@ Los secretos se generan una vez en `~/.g1-azure/<nombre>.env`, fuera del reposit
 
 | Punto | Solución |
 | --- | --- |
-| Proxy HTTPS | `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`: discovery y las cookies usan la URL pública. |
+| Proxy HTTPS e IP del cliente | `ForwardedHeaders:TrustAppServiceFrontEnd` ([modelo de confianza](../../docs/g1/configuracion-proxy-inverso.md)): discovery y las cookies usan la URL pública, y el limitador, la IP real. |
 | Claves efímeras | `Identity:Deployment:SigningKey` y `EncryptionKey`. |
 | Data Protection | `Identity:Deployment:DataProtectionDirectory`, en el almacenamiento persistente. |
 | Clientes y CORS | `clientes.json` de esta carpeta. |
@@ -53,5 +53,6 @@ Sin estos ajustes el host usa claves efímeras y los límites de siempre, ahora 
 ## Pendiente
 
 - Ejecutarlo en Azure: la plantilla compila, pero solo se ha ensayado en local, simulando el proxy.
+- Confirmar en App Service qué IP recibe el limitador.
 - Pipeline de GitHub Actions: necesita permisos de administración del repositorio y una identidad federada en Azure.
 - Las claves de Data Protection se guardan sin cifrar en el almacenamiento de la aplicación.
