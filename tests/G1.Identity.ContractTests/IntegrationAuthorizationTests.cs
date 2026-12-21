@@ -20,6 +20,8 @@ namespace G1.Identity.ContractTests
         [InlineData(IntegrationClients.G3WebClientId, "identity.api", IntegrationClients.IdentityApiAudience)]
         [InlineData(IntegrationClients.G4WebClientId, "g4.api", IntegrationClients.G4ApiAudience)]
         [InlineData(IntegrationClients.G4WebClientId, "identity.api", IntegrationClients.IdentityApiAudience)]
+        [InlineData(IntegrationClients.G4WebClientId, IntegrationClients.DeportivaApiScope, IntegrationClients.DeportivaApiAudience)]
+        [InlineData(IntegrationClients.G4WebClientId, IntegrationClients.SociosApiScope, IntegrationClients.SociosApiAudience)]
         public async Task AuthorizationCodeUsesTheAudienceOfTheRequestedApi(
             string clientId,
             string apiScope,
@@ -83,6 +85,8 @@ namespace G1.Identity.ContractTests
         [InlineData(IntegrationClients.G3WebClientId, IntegrationClients.IdentityApiScope, IntegrationClients.IdentityApiAudience)]
         [InlineData(IntegrationClients.G4WebClientId, IntegrationClients.G4ApiScope, IntegrationClients.G4ApiAudience)]
         [InlineData(IntegrationClients.G4WebClientId, IntegrationClients.IdentityApiScope, IntegrationClients.IdentityApiAudience)]
+        [InlineData(IntegrationClients.G4WebClientId, IntegrationClients.DeportivaApiScope, IntegrationClients.DeportivaApiAudience)]
+        [InlineData(IntegrationClients.G4WebClientId, IntegrationClients.SociosApiScope, IntegrationClients.SociosApiAudience)]
         public async Task TokensAndUserInfoOmitEmailClaimsWhenEmailScopeIsNotGranted(
             string clientId,
             string apiScope,
@@ -146,6 +150,14 @@ namespace G1.Identity.ContractTests
         [InlineData(
             IntegrationClients.G4WebClientId,
             "openid profile g4.api identity.api",
+            OpenIddictConstants.Errors.InvalidRequest)]
+        [InlineData(
+            IntegrationClients.G4WebClientId,
+            "openid profile deportiva.api socios.api",
+            OpenIddictConstants.Errors.InvalidRequest)]
+        [InlineData(
+            IntegrationClients.G3WebClientId,
+            "openid profile deportiva.api",
             OpenIddictConstants.Errors.InvalidRequest)]
         [InlineData(
             IntegrationClients.G2WebClientId,

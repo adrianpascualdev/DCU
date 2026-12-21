@@ -37,7 +37,7 @@ Los secretos se generan una vez en `~/.g1-azure/<nombre>.env`, fuera del reposit
 | Todos | Authority `https://<nombre>.azurewebsites.net` y, por privado, la contraseña de pruebas. |
 | G2 | `g2-web`, scope `openid profile deportiva.api`, audiencia `deportiva-api`. |
 | G3 | `g3-web`, scope `openid profile socios.api`, audiencia `socios-api`; por privado, el secreto de `g3-service`. |
-| G4 | `g4-web`, scope `openid profile g4.api`, audiencia `g4-api`; por privado, el secreto de `g4-service`. |
+| G4 | `g4-web`, scope `openid profile g4.api`, audiencia `g4-api`; la aplicación conjunta pide además, en tokens separados, `deportiva.api` y `socios.api`; por privado, el secreto de `g4-service`. |
 
 - El `issuer` de discovery y de los tokens termina en `/`. Validad el valor de discovery, no una copia escrita a mano.
 - Los frontends siguen en `https://localhost:5173`. Para registrar además una web publicada, añádela a `AdditionalRedirectUris`, `AdditionalPostLogoutRedirectUris` y `Cors:AllowedOrigins` en `clientes.json` y vuelve a desplegar. Las de G2 (web y administración), G3 y G4 ya están.

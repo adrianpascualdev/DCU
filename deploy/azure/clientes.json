@@ -44,7 +44,7 @@
           "PostLogoutRedirectUri": "https://localhost:5173/auth/logout-callback",
           "AdditionalRedirectUris": [ "https://rugby-g4-app-e8gnb2fcb7e5hkdf.italynorth-01.azurewebsites.net/auth/callback" ],
           "AdditionalPostLogoutRedirectUris": [ "https://rugby-g4-app-e8gnb2fcb7e5hkdf.italynorth-01.azurewebsites.net/auth/logout-callback" ],
-          "Scopes": [ "g4.api", "identity.api" ]
+          "Scopes": [ "g4.api", "identity.api", "deportiva.api", "socios.api" ]
         }
       ],
       "ServiceClients": [

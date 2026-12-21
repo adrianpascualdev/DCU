@@ -255,7 +255,7 @@
               "type": "string"
             },
             "example": "openid profile socios.api",
-            "description": "`openid` obligatorio, `profile` opcional y como máximo un scope de recurso\npermitido al cliente. `g2-web` solo puede solicitar `deportiva.api`; no se le\npermite `identity.api` mientras D-019 siga pendiente. `g3-web` y `g4-web`\npueden solicitar `identity.api` en un flujo separado de su API de módulo.\n`email` solo se admite si el cliente lo tiene registrado y una función lo\nnecesita. `offline_access` se rechaza con `invalid_scope`.\n"
+            "description": "`openid` obligatorio, `profile` opcional y como máximo un scope de recurso\npermitido al cliente. `g2-web` solo puede solicitar `deportiva.api`; no se le\npermite `identity.api` mientras D-019 siga pendiente. `g3-web` y `g4-web`\npueden solicitar `identity.api` en un flujo separado de su API de módulo.\n`g4-web` puede solicitar además `deportiva.api` y `socios.api`, siempre en\nautorizaciones separadas; G2 y G3 deciden los permisos en su API.\n`email` solo se admite si el cliente lo tiene registrado y una función lo\nnecesita. `offline_access` se rechaza con `invalid_scope`.\n"
           },
           {
             "name": "state",
@@ -3317,7 +3317,9 @@
         "openid",
         "profile",
         "identity.api",
-        "g4.api"
+        "g4.api",
+        "deportiva.api",
+        "socios.api"
       ],
       "redirectUris": [
         "https://localhost:5173/auth/callback"

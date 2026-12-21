@@ -32,7 +32,7 @@ Los clientes de navegador son públicos, no tienen secreto y usan Authorization 
 | --- | --- | --- | --- |
 | `g2-web` | `openid profile` | `deportiva.api` | `deportiva-api` |
 | `g3-web` | `openid profile` | `socios.api`, `identity.api` | `socios-api` o `identity-api` |
-| `g4-web` | `openid profile` | `g4.api`, `identity.api` | `g4-api` o `identity-api` |
+| `g4-web` | `openid profile` | `g4.api`, `identity.api`, `deportiva.api`, `socios.api` | `g4-api`, `identity-api`, `deportiva-api` o `socios-api` |
 
 Reglas de los clientes web:
 
@@ -135,7 +135,16 @@ grant_type=authorization_code
 
 No se envía `client_secret`. Una respuesta correcta contiene `access_token`, `id_token`, `token_type=Bearer`, `expires_in` y `scope`; no contiene `refresh_token` para estos clientes.
 
-Para llamar a `identity-api`, `g3-web` solicita una autorización con `scope=openid profile identity.api`. No reutiliza el token de `socios-api`. `g4-web` aplica la misma regla con `g4.api` e `identity.api`.
+Para llamar a `identity-api`, `g3-web` solicita una autorización con `scope=openid profile identity.api`. No reutiliza el token de `socios-api`. `g4-web` aplica la misma regla con `g4.api`, `identity.api`, `deportiva.api` y `socios.api`.
+
+### Aplicación conjunta de G4
+
+La aplicación conjunta usa `g4-web` con su propia URL publicada, sin sustituir las ya registradas:
+
+- Se pide una autorización por API; `prompt=login` solo en la primera, o se mostrará el selector cada vez.
+- El access token dura cinco minutos y no hay refresh token ni renovación en iframe: se vuelve a autorizar por redirección.
+- El token identifica a la persona (`sub`, `roles`), con `client_id=g4-web` y sin `permissions`. G2 y G3 validan la audiencia, deciden qué puede leer o modificar y añaden el origen a su CORS.
+- Se reutiliza `g4-web` porque el acuerdo fija cinco clientes y otro obligaría a G4 a aceptar un `client_id` nuevo. Para revertirlo basta con retirar los dos scopes y las URI añadidas.
 
 ## Client Credentials
 
