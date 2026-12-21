@@ -126,7 +126,7 @@ namespace G1.Identity.Mock.Accounts
                 return Invalid(ExpiredFlow);
             }
 
-            await SelectorEndpointDefinition.SignInBrowserAsync(context, principal, time);
+            await SelectorEndpointDefinition.SignInBrowserAsync(context, principal, time, requestUri);
             context.Response.Headers.Location = QueryHelpers.AddQueryString(
                 context.Request.PathBase + Constants.Paths.Authorize,
                 new Dictionary<string, string?> { [@"client_id"] = clientId, [@"request_uri"] = requestUri });

@@ -43,6 +43,9 @@ namespace G1.Identity.Mock.Endpoints
 
         private const string BrowserIdProperty = "browser_id";
 
+        /// <summary>Solicitud de autorización para la que la persona se ha identificado.</summary>
+        internal const string LoginRequestProperty = "login_request";
+
         /// <inheritdoc />
         public void RegisterEndpoints(WebApplication app)
         {
@@ -226,7 +229,7 @@ namespace G1.Identity.Mock.Endpoints
                 return Unavailable(context);
             }
 
-            await SignInBrowserAsync(context, principal, time).ConfigureAwait(false);
+            await SignInBrowserAsync(context, principal, time, requestUri).ConfigureAwait(false);
 
             // Destino fijo construido por el servidor: ningún parámetro del formulario controla la URL.
             // 303 evita que una recarga repita el POST de selección.
@@ -243,7 +246,8 @@ namespace G1.Identity.Mock.Endpoints
         }
 
         /// <summary>Emite la cookie SSO y conserva el identificador del navegador si la persona no cambia.</summary>
-        internal static async Task SignInBrowserAsync(HttpContext context, ClaimsPrincipal principal, TimeProvider time)
+        internal static async Task SignInBrowserAsync(
+            HttpContext context, ClaimsPrincipal principal, TimeProvider time, string requestUri)
         {
             var existingAuthentication = await context.AuthenticateAsync(
                 CookieAuthenticationDefaults.AuthenticationScheme).ConfigureAwait(false);
@@ -266,6 +270,7 @@ namespace G1.Identity.Mock.Endpoints
                 ExpiresUtc = time.GetUtcNow().Add(Constants.Selector.BindingLifetime),
             };
             properties.Items[BrowserIdProperty] = browserId;
+            properties.Items[LoginRequestProperty] = requestUri;
 
             await context.SignInAsync(
                 CookieAuthenticationDefaults.AuthenticationScheme,

@@ -63,7 +63,7 @@ namespace G1.Identity.Mock.Endpoints
             }
 
             var authentication = await context.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-            if (!authentication.Succeeded)
+            if (!authentication.Succeeded || RequiresNewLogin(request, authentication.Properties))
             {
                 if (!await binder.BindContextAsync(context, request, cancellationToken))
                 {
@@ -147,6 +147,24 @@ namespace G1.Identity.Mock.Endpoints
             await SessionCookieAuthentication.SignInAsync(context, session).ConfigureAwait(false);
 
             return TypedResults.SignIn(principal, authenticationScheme: OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+        }
+
+        /// <summary>
+        /// Indica si la aplicación pide elegir usuario (<c>prompt=login</c> o <c>select_account</c>) y aún no se ha hecho
+        /// para esta misma solicitud. La marca viaja cifrada en la cookie SSO y evita repetir el selector al volver de él.
+        /// </summary>
+        private static bool RequiresNewLogin(OpenIddictRequest request, AuthenticationProperties? properties)
+        {
+            if (!request.HasPromptValue(OpenIddictConstants.PromptValues.Login)
+                && !request.HasPromptValue(OpenIddictConstants.PromptValues.SelectAccount))
+            {
+                return false;
+            }
+
+            string? loginRequest = null;
+            properties?.Items.TryGetValue(SelectorEndpointDefinition.LoginRequestProperty, out loginRequest);
+            return string.IsNullOrEmpty(loginRequest)
+                || !string.Equals(loginRequest, request.RequestUri, StringComparison.Ordinal);
         }
 
         private static async Task<IResult> TokenAsync(
