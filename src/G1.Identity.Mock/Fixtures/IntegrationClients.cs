@@ -407,6 +407,11 @@ namespace G1.Identity.Mock.Fixtures
                 },
             };
 
+            descriptor.RedirectUris.UnionWith(
+                client.AdditionalRedirectUris.Select(static uri => new Uri(uri, UriKind.Absolute)));
+            descriptor.PostLogoutRedirectUris.UnionWith(
+                client.AdditionalPostLogoutRedirectUris.Select(static uri => new Uri(uri, UriKind.Absolute)));
+
             foreach (var scope in client.Scopes)
             {
                 descriptor.Permissions.Add(OpenIddictConstants.Permissions.Prefixes.Scope + scope);
@@ -455,16 +460,16 @@ namespace G1.Identity.Mock.Fixtures
                         $"El cliente web '{client.ClientId}' no está autorizado por los acuerdos intergrupales.");
                 }
 
-                ValidateRedirectUri(
-                    client.ClientId,
-                    client.RedirectUri,
-                    nameof(client.RedirectUri),
-                    environment);
-                ValidateRedirectUri(
-                    client.ClientId,
-                    client.PostLogoutRedirectUri,
-                    nameof(client.PostLogoutRedirectUri),
-                    environment);
+                foreach (var uri in client.AdditionalRedirectUris.Prepend(client.RedirectUri))
+                {
+                    ValidateRedirectUri(client.ClientId, uri, nameof(client.RedirectUri), environment);
+                }
+
+                foreach (var uri in client.AdditionalPostLogoutRedirectUris.Prepend(client.PostLogoutRedirectUri))
+                {
+                    ValidateRedirectUri(client.ClientId, uri, nameof(client.PostLogoutRedirectUri), environment);
+                }
+
                 ValidateScopes(client.ClientId, client.Scopes, allowedScopes);
             }
 

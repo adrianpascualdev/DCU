@@ -4,6 +4,7 @@ using G1.Identity.Mock.Abstractions;
 using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Endpoints;
 using G1.Identity.Mock.Exceptions;
+using G1.Identity.Mock.Hosting;
 using G1.Identity.Mock.OpenApi;
 using G1.Identity.Mock.Persistence;
 using G1.Identity.Mock.Resources;
@@ -13,8 +14,10 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.RateLimiting;
 using HeaderNames = Microsoft.Net.Http.Headers.HeaderNames;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using OpenIddict.Validation.AspNetCore;
+using ForwardedHeadersOptions = G1.Identity.Mock.Settings.ForwardedHeadersOptions;
 using SessionSettings = G1.Identity.Mock.Settings.SessionOptions;
 
 namespace Microsoft.Extensions.DependencyInjection
@@ -73,7 +76,7 @@ namespace Microsoft.Extensions.DependencyInjection
                 .AddProblemDetails()
                 .AddExceptionHandler<GlobalExceptionHandler>()
                 .ConfigureCors(builder.Configuration)
-                .ConfigureRateLimiter()
+                .ConfigureRateLimiter(builder.Configuration)
                 .ConfigureAntiforgery();
 
             return builder;
@@ -107,6 +110,7 @@ namespace Microsoft.Extensions.DependencyInjection
                 .Get<IntegrationClientsOptions>()
                 ?? new IntegrationClientsOptions();
             builder.Services.AddSingleton(integrationClients);
+            var deployment = builder.Configuration.GetDeployment();
 
             if (configurePersistence is null)
             {
@@ -119,7 +123,8 @@ namespace Microsoft.Extensions.DependencyInjection
 
             builder.Services
                 .AddSingleton<ILogoutConfirmationContextStore, LogoutConfirmationContextStore>()
-                .ConfigureOpenIddict(identityOptions, integrationClients.GetAllScopes());
+                .ConfigureOpenIddict(identityOptions, integrationClients.GetAllScopes(), deployment)
+                .AddPersistentDataProtection(deployment);
 
             return builder;
         }
@@ -199,6 +204,38 @@ namespace Microsoft.Extensions.DependencyInjection
                     options => options.AllowedOrigins.All(IsExactHttpsOrigin),
                     IdentityMessages.AllowedOriginsMustBeAbsolute);
 
+            builder.Services.AddOptionsWithValidateOnStart<ForwardedHeadersOptions>()
+                .Bind(builder.Configuration.GetSection(Constants.Configuration.ForwardedHeaders))
+                .ValidateDataAnnotations()
+                .Validate(
+                    options => !options.Enabled
+                        || options.TrustAppServiceFrontEnd
+                        || options.KnownProxies.Count > 0
+                        || options.KnownNetworks.Count > 0,
+                    IdentityMessages.ForwardedHeadersTrustRequired)
+                .Validate(
+                    options => ForwardedHeadersConfiguration.IsAppServiceTrustValid(options, builder.Configuration),
+                    IdentityMessages.ForwardedHeadersAppServiceInvalid)
+                .Validate(
+                    options => options.KnownProxies.All(proxy =>
+                        ForwardedHeadersConfiguration.TryParseProxy(proxy, out _)),
+                    IdentityMessages.ForwardedHeadersInvalidProxy)
+                .Validate(
+                    options => options.KnownNetworks.All(network =>
+                        ForwardedHeadersConfiguration.TryParseNetwork(network, out _)),
+                    IdentityMessages.ForwardedHeadersInvalidNetwork)
+                .Validate(
+                    options => options.AllowedHosts.All(host =>
+                        ForwardedHeadersConfiguration.IsValidAllowedHost(host)),
+                    IdentityMessages.ForwardedHeadersInvalidHost);
+
+            // El middleware de ASP.NET Core lee estas opciones desde DI. Se mapean siempre para que
+            // variables como ASPNETCORE_FORWARDEDHEADERS_ENABLED no activen la confianza por defecto
+            // del framework con cabeceras que esta aplicación no ha autorizado.
+            builder.Services.AddOptions<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>()
+                .Configure<IOptions<ForwardedHeadersOptions>>((options, settings) =>
+                    ForwardedHeadersConfiguration.Apply(options, settings.Value));
+
             return builder;
         }
 
@@ -226,8 +263,11 @@ namespace Microsoft.Extensions.DependencyInjection
             return services;
         }
 
-        private static IServiceCollection ConfigureRateLimiter(this IServiceCollection services)
+        private static IServiceCollection ConfigureRateLimiter(
+            this IServiceCollection services,
+            IConfiguration configuration)
         {
+            var limits = configuration.GetSection(@"Identity:RateLimits");
             services.AddRateLimiter(options =>
             {
                 options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -245,11 +285,11 @@ namespace Microsoft.Extensions.DependencyInjection
                         cancellationToken);
                 };
 
-                AddFixedWindowPolicy(options, Constants.Policies.Authorization, Constants.RateLimits.AuthorizationPermitLimit);
-                AddFixedWindowPolicy(options, Constants.Policies.Token, Constants.RateLimits.TokenPermitLimit);
+                AddFixedWindowPolicy(options, Constants.Policies.Authorization, limits.GetValue(@"Authorization", Constants.RateLimits.AuthorizationPermitLimit));
+                AddFixedWindowPolicy(options, Constants.Policies.Token, limits.GetValue(@"Token", Constants.RateLimits.TokenPermitLimit));
                 AddFixedWindowPolicy(options, Constants.Policies.MockLogin, Constants.RateLimits.MockLoginPermitLimit);
                 AddFixedWindowPolicy(options, Constants.Policies.Registration, Constants.RateLimits.RegistrationPermitLimit);
-                AddFixedWindowPolicy(options, Constants.Policies.Summary, Constants.RateLimits.SummaryPermitLimit);
+                AddFixedWindowPolicy(options, Constants.Policies.Summary, limits.GetValue(@"Summary", Constants.RateLimits.SummaryPermitLimit));
             });
 
             return services;
@@ -257,13 +297,16 @@ namespace Microsoft.Extensions.DependencyInjection
 
         private static void AddFixedWindowPolicy(RateLimiterOptions options, string policyName, int permitLimit)
         {
-            options.AddFixedWindowLimiter(policyName, limiter =>
-            {
-                limiter.PermitLimit = permitLimit;
-                limiter.Window = TimeSpan.FromSeconds(Constants.RateLimits.WindowSeconds);
-                limiter.QueueLimit = 0;
-                limiter.AutoReplenishment = true;
-            });
+            // Una ventana por dirección IP: un cliente no agota el límite de los demás.
+            options.AddPolicy(policyName, context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? string.Empty,
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = permitLimit,
+                    Window = TimeSpan.FromSeconds(Constants.RateLimits.WindowSeconds),
+                    QueueLimit = 0,
+                    AutoReplenishment = true,
+                }));
         }
 
         private static IServiceCollection ConfigureAntiforgery(this IServiceCollection services)
