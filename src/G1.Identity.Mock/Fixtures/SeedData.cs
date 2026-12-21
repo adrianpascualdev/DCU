@@ -1,3 +1,4 @@
+using G1.Identity.Mock.Accounts;
 using G1.Identity.Mock.Persistence;
 using G1.Identity.Mock.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -137,7 +138,10 @@ namespace G1.Identity.Mock.Fixtures
 
         private static async Task SeedPersonasAsync(G1IdentityDbContext context, CancellationToken cancellationToken)
         {
-            if (await context.MockPersonas.AnyAsync(cancellationToken))
+            // Las cuentas registradas no cuentan como fixtures: no deben impedir que se restauren.
+            if (await context.MockPersonas.AnyAsync(
+                    persona => persona.FixtureVersion != LocalAccount.ProfileMarker,
+                    cancellationToken))
             {
                 return;
             }
@@ -185,7 +189,10 @@ namespace G1.Identity.Mock.Fixtures
             G1IdentityDbContext context,
             CancellationToken cancellationToken)
         {
-            if (await context.UserPermissionAssignments.AnyAsync(cancellationToken))
+            if (await context.UserPermissionAssignments.AnyAsync(
+                    item => !context.MockPersonas.Any(persona =>
+                        persona.UserId == item.UserId && persona.FixtureVersion == LocalAccount.ProfileMarker),
+                    cancellationToken))
             {
                 return;
             }
@@ -250,7 +257,10 @@ namespace G1.Identity.Mock.Fixtures
             G1IdentityDbContext context,
             CancellationToken cancellationToken)
         {
-            if (await context.ContactChannelConsents.AnyAsync(cancellationToken))
+            if (await context.ContactChannelConsents.AnyAsync(
+                    item => !context.MockPersonas.Any(persona =>
+                        persona.UserId == item.UserId && persona.FixtureVersion == LocalAccount.ProfileMarker),
+                    cancellationToken))
             {
                 return;
             }

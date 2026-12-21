@@ -1,4 +1,5 @@
 using G1.Identity.Mock.Abstractions;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -18,11 +19,15 @@ namespace G1.Identity.Mock.Persistence
         /// </summary>
         /// <param name="services">La colección de servicios.</param>
         /// <param name="databaseName">Nombre de la base de datos InMemory para aislamiento.</param>
+        /// <param name="sqlitePath">Fichero SQLite; si se indica, sustituye a InMemory y los datos persisten.</param>
         /// <returns>La colección de servicios configurada.</returns>
         /// <exception cref="ArgumentNullException">
         /// Se produce cuando <paramref name="services"/> es nulo.
         /// </exception>
-        public static IServiceCollection AddIdentityPersistence(this IServiceCollection services, string? databaseName = null)
+        public static IServiceCollection AddIdentityPersistence(
+            this IServiceCollection services,
+            string? databaseName = null,
+            string? sqlitePath = null)
         {
             ArgumentNullException.ThrowIfNull(services);
 
@@ -32,7 +37,15 @@ namespace G1.Identity.Mock.Persistence
 
             services.AddDbContext<G1IdentityDbContext>(options =>
             {
-                options.UseInMemoryDatabase(resolvedDatabaseName);
+                if (string.IsNullOrWhiteSpace(sqlitePath))
+                {
+                    options.UseInMemoryDatabase(resolvedDatabaseName);
+                }
+                else
+                {
+                    options.UseSqlite(new SqliteConnectionStringBuilder { DataSource = sqlitePath }.ConnectionString);
+                }
+
                 options.UseOpenIddict();
             });
 
@@ -91,6 +104,10 @@ namespace G1.Identity.Mock.Persistence
 
             // Asegurar la creación del esquema InMemory (no soporta migraciones)
             await context.Database.EnsureCreatedAsync(cancellationToken);
+            if (!context.Database.IsInMemory())
+            {
+                return;
+            }
 
             logger.LogWarning("PERSISTENCIA VOLÁTIL ACTIVADA: Se está utilizando EF Core InMemory. Los datos no se persistirán y se perderán al reiniciar la aplicación (ADR-0002).");
         }

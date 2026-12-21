@@ -547,7 +547,8 @@ namespace G1.Identity.ContractTests
                 Action<IServiceCollection>? configureServices = null,
                 IReadOnlyDictionary<string, string?>? configuration = null,
                 string environmentName = "Testing",
-                bool mapCurrentIdentity = false)
+                bool mapCurrentIdentity = false,
+                bool mapMockPersonas = false)
             {
                 var contentRoot = SelectorTestAssets.CreateContentRoot();
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
@@ -595,6 +596,12 @@ namespace G1.Identity.ContractTests
                 {
                     app.MapIdentityEndpoints();
                 }
+
+                if (mapMockPersonas)
+                {
+                    app.MapMockPersonaEndpoints();
+                }
+
                 await app.StartAsync(cancellationToken);
 
                 var handler = new HttpClientHandler

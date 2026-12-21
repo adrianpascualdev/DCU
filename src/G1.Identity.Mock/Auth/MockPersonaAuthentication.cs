@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using G1.Identity.Mock.Accounts;
 using G1.Identity.Mock.Endpoints;
 using G1.Identity.Mock.Persistence;
 using G1.Identity.Mock.Persistence.Entities;
@@ -175,6 +176,9 @@ namespace G1.Identity.Mock.Auth
         /// <param name="personaIdentifier">Clave del fixture o <c>UserId</c> de la persona.</param>
         /// <param name="authenticationType">Tipo de autenticación asignado a la identidad.</param>
         /// <param name="cancellationToken">Token de cancelación.</param>
+        /// <param name="allowLocalAccounts">
+        /// Solo lo activa el login con contraseña: el selector no puede suplantar a una persona registrada.
+        /// </param>
         /// <returns>
         /// El principal autenticado si la persona existe y está activa; en caso contrario, <see langword="null"/>.
         /// </returns>
@@ -188,7 +192,8 @@ namespace G1.Identity.Mock.Auth
             G1IdentityDbContext dbContext,
             string personaIdentifier,
             string authenticationType,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool allowLocalAccounts = false)
         {
             ArgumentNullException.ThrowIfNull(dbContext);
             ArgumentException.ThrowIfNullOrWhiteSpace(authenticationType);
@@ -205,7 +210,9 @@ namespace G1.Identity.Mock.Auth
                     candidate => candidate.Key == normalizedIdentifier || candidate.UserId == normalizedIdentifier,
                     cancellationToken);
 
-            if (persona is null || !persona.CanAuthorize())
+            if (persona is null
+                || !persona.CanAuthorize()
+                || (persona.FixtureVersion == LocalAccount.ProfileMarker && !allowLocalAccounts))
             {
                 return null;
             }
@@ -261,8 +268,12 @@ namespace G1.Identity.Mock.Auth
                 new Claim(EmailVerifiedClaimType, FormatBooleanClaim(persona.EmailVerified)),
                 new Claim(PhoneVerifiedClaimType, FormatBooleanClaim(persona.PhoneVerified)),
                 new Claim(IsMinorClaimType, FormatBooleanClaim(persona.IsMinor)),
-                new Claim(MockClaimType, TrueClaimValue),
             };
+
+            if (persona.FixtureVersion != LocalAccount.ProfileMarker)
+            {
+                claims.Add(new Claim(MockClaimType, TrueClaimValue));
+            }
 
             if (!persona.IsMinor && !String.IsNullOrWhiteSpace(persona.Email))
             {

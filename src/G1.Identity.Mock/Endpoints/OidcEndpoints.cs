@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
 using G1.Identity.Mock.Abstractions;
+using G1.Identity.Mock.Accounts;
 using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Extensions;
 using G1.Identity.Mock.Fixtures;
@@ -69,8 +70,11 @@ namespace G1.Identity.Mock.Endpoints
                     return ForbidOpenIddict();
                 }
 
+                var loginPath = context.RequestServices.GetRequiredService<IConfiguration>().GetLocalAccounts().Enabled
+                    ? AccountEndpoints.LoginPath
+                    : Constants.Paths.Selector;
                 var selectorLocation = QueryHelpers.AddQueryString(
-                    context.Request.PathBase + Constants.Paths.Selector,
+                    context.Request.PathBase + loginPath,
                     new Dictionary<string, string?>
                     {
                         [@"clientId"] = request.ClientId,
@@ -88,7 +92,10 @@ namespace G1.Identity.Mock.Endpoints
             }
 
             var sessionId = $"ses_{Guid.NewGuid():N}";
-            IReadOnlyList<string> authenticationMethods = ["mock_persona"];
+            IReadOnlyList<string> authenticationMethods =
+            [
+                authentication.Principal?.FindFirst(LocalAccountService.AuthenticationMethodClaim)?.Value ?? "mock_persona",
+            ];
             var principal = await ClaimsTransformation.CreateAsync(
                 database,
                 userId,

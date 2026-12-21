@@ -1,3 +1,5 @@
+using G1.Identity.Mock.Accounts;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using G1.Identity.Mock.Persistence.Entities;
 
@@ -88,6 +90,20 @@ namespace G1.Identity.Mock.Persistence
 
             // Registrar las entidades de OpenIddict (requiere OpenIddict.EntityFrameworkCore)
             modelBuilder.UseOpenIddict();
+
+            // Credenciales de las cuentas locales (fase B); el perfil está en MockPersona.
+            modelBuilder.Entity<LocalAccount>(entity =>
+            {
+                entity.ToTable("LocalAccounts");
+                entity.HasIndex(e => e.NormalizedUserName).IsUnique();
+                entity.HasIndex(e => e.NormalizedEmail).IsUnique();
+                entity.Property(e => e.ConcurrencyStamp).IsConcurrencyToken();
+            });
+            modelBuilder.Entity<IdentityUserClaim<string>>().ToTable("LocalAccountClaims");
+            modelBuilder.Entity<IdentityUserLogin<string>>().ToTable("LocalAccountLogins")
+                .HasKey(login => new { login.LoginProvider, login.ProviderKey });
+            modelBuilder.Entity<IdentityUserToken<string>>().ToTable("LocalAccountTokens")
+                .HasKey(token => new { token.UserId, token.LoginProvider, token.Name });
 
             // Configuración de MockPersona
             modelBuilder.Entity<MockPersona>(entity =>
