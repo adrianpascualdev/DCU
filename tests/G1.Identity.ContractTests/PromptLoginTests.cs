@@ -47,6 +47,35 @@ namespace G1.Identity.ContractTests
             Assert.Equal("usr_player_minor", await ExchangeAsync(host.Client, second, cancellationToken));
         }
 
+        [Fact]
+        public async Task TheSsoSessionLastsTheIdleTimeoutAndIsRenewedWithUse()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var time = new MutableTimeProvider(DateTimeOffset.UtcNow);
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(
+                cancellationToken,
+                time,
+                configuration: new Dictionary<string, string?> { ["Identity:RateLimits:Authorization"] = "50" });
+            var first = await StartAsync(host.Client, null, cancellationToken);
+            await SelectAndExchangeAsync(host.Client, first, "player.minor", cancellationToken);
+
+            // Con el token de 5 minutos ya caducado, la aplicación obtiene otro sin volver al selector.
+            time.Advance(TimeSpan.FromMinutes(6));
+            var renewed = await StartAsync(host.Client, null, cancellationToken);
+            Assert.Equal("usr_player_minor", await ExchangeAsync(host.Client, renewed, cancellationToken));
+
+            // Usarla pasada la mitad del plazo la renueva: a los 40 minutos del acceso sigue activa.
+            time.Advance(TimeSpan.FromMinutes(14));
+            await StartAsync(host.Client, null, cancellationToken);
+            time.Advance(TimeSpan.FromMinutes(20));
+            var active = await StartAsync(host.Client, null, cancellationToken);
+            Assert.Equal(RedirectUri, active.GetLeftPart(UriPartial.Path));
+
+            time.Advance(TimeSpan.FromMinutes(31));
+            var expired = await StartAsync(host.Client, null, cancellationToken);
+            Assert.Equal("/identity/select-persona", expired.AbsolutePath);
+        }
+
         private static async Task<Uri> StartAsync(HttpClient client, string? prompt, CancellationToken cancellationToken)
         {
             var challenge = TokenValidationTests.CreateS256Challenge(Verifier);
@@ -107,6 +136,15 @@ namespace G1.Identity.ContractTests
             var payload = tokens.RootElement.GetProperty("access_token").GetString()!.Split('.')[1];
             using var claims = JsonDocument.Parse(WebEncoders.Base64UrlDecode(payload));
             return claims.RootElement.GetProperty("sub").GetString();
+        }
+
+        private sealed class MutableTimeProvider(DateTimeOffset now) : TimeProvider
+        {
+            private DateTimeOffset _now = now;
+
+            public override DateTimeOffset GetUtcNow() => _now;
+
+            internal void Advance(TimeSpan elapsed) => _now += elapsed;
         }
     }
 }
