@@ -213,7 +213,7 @@ namespace G1.Identity.ContractTests
             var channels = await dbContext.ContactChannelConsents
                 .AsNoTracking()
                 .ToListAsync(cancellationToken);
-            Assert.Equal(18, channels.Count);
+            Assert.Equal(19, channels.Count);
             Assert.All(channels, channel => Assert.Equal(@"club-notification", channel.Purpose));
 
             var memberActiveChannels = channels

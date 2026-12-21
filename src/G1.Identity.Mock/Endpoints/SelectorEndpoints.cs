@@ -12,7 +12,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using OpenIddict.Abstractions;
+using SessionSettings = G1.Identity.Mock.Settings.SessionOptions;
 
 namespace G1.Identity.Mock.Endpoints
 {
@@ -264,10 +266,12 @@ namespace G1.Identity.Mock.Endpoints
                 browserId = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
             }
 
+            // La sesión SSO dura lo que la inactividad permitida (D-004), no los 5 minutos del formulario del selector.
+            var session = context.RequestServices.GetRequiredService<IOptions<SessionSettings>>().Value;
             var properties = new AuthenticationProperties
             {
                 IsPersistent = false,
-                ExpiresUtc = time.GetUtcNow().Add(Constants.Selector.BindingLifetime),
+                ExpiresUtc = time.GetUtcNow().Add(session.IdleTimeout),
             };
             properties.Items[BrowserIdProperty] = browserId;
             properties.Items[LoginRequestProperty] = requestUri;

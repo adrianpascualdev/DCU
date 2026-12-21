@@ -133,6 +133,9 @@ cliente de inicio de sesión.
   Si se envía `post_logout_redirect_uri`, debe coincidir exactamente con la URI
   registrada. `POST /api/v1/identity/logout` revoca la sesión de la API. Como no hay
   refresh tokens para los clientes web, no hay canje silencioso que revocar.
+- La sesión SSO caduca tras 30 minutos sin uso (`Identity:Session:IdleTimeout`) y
+  se renueva con el uso. Cuando caduque el access token, repite
+  `/connect/authorize` sin `prompt`: G1 no vuelve a pedir la persona.
 - Mientras la sesión SSO siga activa, `/connect/authorize` devuelve a la misma
   persona. Para elegir otra, envía `prompt=login` (o `prompt=select_account`):
   G1 muestra siempre el selector. No sustituye al logout: borrar solo la sesión

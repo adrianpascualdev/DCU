@@ -17,6 +17,9 @@ la validación con proveedores o consumidores externos.
 
 ### Correcciones del mock
 
+- 2026-12-21: la sesión SSO dura 30 minutos de inactividad, como la sesión de G1
+  (D-004). Antes caducaba a los 5 minutos y el selector volvía a aparecer al
+  renovar el access token. El contrato no cambia.
 - 2026-12-21: los tokens de persona incluyen `roles` como lista, según la sección
   7 del contrato: siempre en el access token y, con el scope `profile`, en el ID
   token. Antes solo se emitía `role` en el access token; se conserva por
