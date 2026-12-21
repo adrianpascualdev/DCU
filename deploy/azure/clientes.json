@@ -8,6 +8,7 @@
     "Cors": {
       "AllowedOrigins": [
         "https://localhost:5173",
+        "https://rugby-g3-socios-2026-avf9c6hkereudrfk.spaincentral-01.azurewebsites.net",
         "https://rugby-g4-app-e8gnb2fcb7e5hkdf.italynorth-01.azurewebsites.net"
       ]
     },
@@ -23,6 +24,8 @@
           "ClientId": "g3-web",
           "RedirectUri": "https://localhost:5173/auth/callback",
           "PostLogoutRedirectUri": "https://localhost:5173/auth/logout-callback",
+          "AdditionalRedirectUris": [ "https://rugby-g3-socios-2026-avf9c6hkereudrfk.spaincentral-01.azurewebsites.net/auth/callback" ],
+          "AdditionalPostLogoutRedirectUris": [ "https://rugby-g3-socios-2026-avf9c6hkereudrfk.spaincentral-01.azurewebsites.net/auth/logout-callback" ],
           "Scopes": [ "socios.api", "identity.api" ]
         },
         {
