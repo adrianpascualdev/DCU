@@ -15,6 +15,13 @@ acuerdo. El mock integrado en la PR #41 sirve la 2.0.0 en `/openapi/v1.json`:
 Publicar el contrato no implica la aceptación formal de todas las tareas ni
 la validación con proveedores o consumidores externos.
 
+### Correcciones del mock
+
+- 2026-12-21: los tokens de persona incluyen `roles` como lista, según la sección
+  7 del contrato: siempre en el access token y, con el scope `profile`, en el ID
+  token. Antes solo se emitía `role` en el access token; se conserva por
+  compatibilidad. El contrato no cambia.
+
 ### Nuevo
 
 - Clientes `g2-web`, `g3-web` y `g4-web` (públicos, Authorization Code + PKCE

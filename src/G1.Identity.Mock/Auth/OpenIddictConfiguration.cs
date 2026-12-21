@@ -92,6 +92,11 @@ namespace Microsoft.Extensions.DependencyInjection
                             .Build())
                     .AddEventHandler(
                         OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ProcessSignInContext>()
+                            .UseSingletonHandler<RolesClaimHandler>()
+                            .SetOrder(OpenIddictServerHandlers.PrepareIdentityTokenPrincipal.Descriptor.Order + 500)
+                            .Build())
+                    .AddEventHandler(
+                        OpenIddictServerHandlerDescriptor.CreateBuilder<OpenIddictServerEvents.ProcessSignInContext>()
                             .UseScopedHandler<PrepareEdgeCaseAccessTokenHandler>()
                             .SetOrder(OpenIddictServerHandlers.PrepareAccessTokenPrincipal.Descriptor.Order + 500)
                             .Build())

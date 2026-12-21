@@ -408,6 +408,8 @@ midió el recorrido desde un clon limpio en **42 s** hasta el primer `/me` `200`
 - Usa `userId` de `/api/v1/identity/me` como referencia opaca. `roles` y
   `permissions` representan los códigos efectivos; no son el catálogo ni
   la matriz completa. Los claims del JWT son una fotografía al emitirlo.
+  En el JWT, lee `roles`, que siempre es una lista. `role` se mantiene en el
+  access token solo por compatibilidad.
 - Consulta `GET /api/v1/identity/catalog/roles` y
   `GET /api/v1/identity/catalog/permissions`: v1 define 10 roles y 3 permisos
   propios de G1, con `catalogVersion: 1.0.0-provisional`, `provisional: true` y
