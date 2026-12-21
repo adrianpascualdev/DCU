@@ -4,6 +4,7 @@ using G1.Identity.Mock.Middleware;
 using G1.Identity.Mock.Persistence;
 using G1.Identity.Mock.Settings;
 using Microsoft.AspNetCore.Http;
+using G1.Identity.Mock.Hosting;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
 
@@ -69,6 +70,7 @@ namespace G1.Identity.Mock.Extensions
             app.UseMiddleware<CorrelationIdMiddleware>();
             app.UseMiddleware<SecurityHeadersMiddleware>();
             app.UseCors(Constants.Policies.Cors);
+            app.UseTestAccess();
             app.UseMiddleware<OAuthAuthorizationErrorMiddleware>();
 
             // T030: el build del selector solo se publica en Development/Testing y

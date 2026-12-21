@@ -1,5 +1,6 @@
 using G1.Identity.Mock;
 using G1.Identity.Mock.Auth;
+using G1.Identity.Mock.Hosting;
 using G1.Identity.Mock.Settings;
 using OpenIddict.Abstractions;
 using OpenIddict.Server;
@@ -26,7 +27,8 @@ namespace Microsoft.Extensions.DependencyInjection
         public static IServiceCollection ConfigureOpenIddict(
             this IServiceCollection services,
             MockOptions options,
-            IEnumerable<string>? additionalScopes = null)
+            IEnumerable<string>? additionalScopes = null,
+            DeploymentOptions? deployment = null)
         {
             ArgumentNullException.ThrowIfNull(services);
             ArgumentNullException.ThrowIfNull(options);
@@ -112,8 +114,7 @@ namespace Microsoft.Extensions.DependencyInjection
                         options.CodeChallengeMethods.Clear())
                     .Configure(options =>
                         options.CodeChallengeMethods.Add(OpenIddictConstants.CodeChallengeMethods.Sha256))
-                    .AddEphemeralEncryptionKey()
-                     .AddEphemeralSigningKey()
+                    .AddServerKeys(deployment)
                      .DisableAccessTokenEncryption()
                     .UseAspNetCore()
                     .EnableAuthorizationEndpointPassthrough()
