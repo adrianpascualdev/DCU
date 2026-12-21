@@ -152,6 +152,7 @@ namespace G1.Identity.Mock.Fixtures
                 (new MockPersona { Key = @"sports.manager", UserId = @"usr_sports_manager", DisplayName = @"Gestor Deportivo", Email = @"sports@mock.g1.com", EmailVerified = true, PhoneVerified = true, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.SportsManager),
                 (new MockPersona { Key = @"coach.ana", UserId = @"usr_coach_ana", DisplayName = @"Ana Entrenadora", Email = @"ana.coach@mock.g1.com", EmailVerified = true, PhoneVerified = true, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.Coach),
                 (new MockPersona { Key = @"player.minor", UserId = @"usr_player_minor", DisplayName = @"Jugador Menor", Email = @"minor@mock.g1.com", EmailVerified = true, PhoneVerified = true, IsMinor = true, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" }, Labels = { @"minor" } }, Constants.Roles.Player),
+                (new MockPersona { Key = @"player.adult", UserId = @"usr_player_adult", DisplayName = @"Jugador Adulto", Email = @"adult@mock.g1.com", EmailVerified = true, PhoneVerified = true, IsMinor = false, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.Player),
                 (new MockPersona { Key = @"member.active", UserId = @"usr_member_active", DisplayName = @"Socio Activo", Email = @"member@mock.g1.com", EmailVerified = true, Phone = @"+34600000201", PhoneVerified = true, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.Member),
                 (new MockPersona { Key = @"member.phone-unverified", UserId = @"usr_member_unverified_phone", DisplayName = @"Socio Teléfono Pendiente", Email = @"unverified.phone@mock.g1.com", EmailVerified = true, PhoneVerified = false, Phone = @"+34600000001", FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" }, Labels = { @"unverified" } }, Constants.Roles.Member),
                 (new MockPersona { Key = @"tutor.familiar", UserId = @"usr_tutor_familiar", DisplayName = @"Tutor Familiar", Email = @"tutor@mock.g1.com", EmailVerified = true, Phone = @"+34600000202", PhoneVerified = true, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.Tutor),
@@ -312,6 +313,17 @@ namespace G1.Identity.Mock.Fixtures
                     ConsentedAtUtc = DefaultSeedTimestampUtc,
                     RevokedAtUtc = null,
                     GuardianUserId = @"usr_tutor_familiar",
+                },
+                new ContactChannelConsent
+                {
+                    Id = @"asg_chn_usr_player_adult_email",
+                    UserId = @"usr_player_adult",
+                    Type = EmailChannelType,
+                    Address = @"adult@mock.g1.com",
+                    Verified = true,
+                    Purpose = ClubNotificationPurpose,
+                    ConsentedAtUtc = DefaultSeedTimestampUtc,
+                    RevokedAtUtc = null,
                 },
                 new ContactChannelConsent
                 {
