@@ -461,7 +461,7 @@ namespace G1.Identity.ContractTests
 
         /// <summary>
         /// Verifica que <c>POST /api/v1/identity/users/lookup</c> nunca expone correo, teléfono ni datos de tutor
-        /// para ninguna de las 15 personas sembradas, incluyendo <c>player.minor</c> y personas con teléfono persistido.
+        /// para ninguna de las 16 personas sembradas, incluyendo <c>player.minor</c> y personas con teléfono persistido.
         /// </summary>
         [Fact]
         public async Task PostUserLookupNeverExposesEmailPhoneOrTutorDataAcrossAllSeededPersonas()
@@ -471,7 +471,7 @@ namespace G1.Identity.ContractTests
 
             await SetPersonaPhoneAsync(host.Services, @"usr_player_minor", SyntheticMinorPhone, cancellationToken);
             var seededPersonas = await GetAllPersonasAsync(host.Services, cancellationToken);
-            Assert.Equal(15, seededPersonas.Count);
+            Assert.Equal(16, seededPersonas.Count);
 
             await SeedActiveSessionAsync(
                 host.Services,
@@ -522,7 +522,7 @@ namespace G1.Identity.ContractTests
             var users = root.GetProperty(@"users").EnumerateArray().ToList();
             var missing = root.GetProperty(@"missing").EnumerateArray().ToList();
 
-            Assert.Equal(15, users.Count);
+            Assert.Equal(16, users.Count);
             Assert.Empty(missing);
 
             var personasById = seededPersonas.ToDictionary(persona => persona.UserId, StringComparer.Ordinal);
