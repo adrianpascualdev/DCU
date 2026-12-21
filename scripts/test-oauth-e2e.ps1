@@ -90,6 +90,15 @@ try {
             $output = & $dotnet $tests @filter -result-xml $report
             $exitCode = $LASTEXITCODE
             $output | Where-Object { $_ -match '^\s*G1\.Identity\.E2E\s+Total:' }
+            if ($exitCode) {
+                # Sin el detalle, en CI solo se vería el código de salida.
+                $start = [Math]::Max(0, [Array]::FindIndex([string[]]$output, [Predicate[string]] { $args[0] -match '\[FAIL\]' }))
+                $detail = ($output | Select-Object -Skip $start -First 25) -join "`n"
+                Write-Host $detail
+                if ($env:GITHUB_ACTIONS) {
+                    Write-Host "::error title=OAuth $Browser - $($scenario.Name)::$($detail.Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A'))"
+                }
+            }
             if ($exitCode) { throw "Falló el escenario $($scenario.Name) (código $exitCode)." }
             [xml]$result = Get-Content $report -Raw
             $assembly = $result.assemblies.assembly
