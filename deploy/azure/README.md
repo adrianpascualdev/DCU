@@ -40,7 +40,7 @@ Los secretos se generan una vez en `~/.g1-azure/<nombre>.env`, fuera del reposit
 | G4 | `g4-web`, scope `openid profile g4.api`, audiencia `g4-api`; por privado, el secreto de `g4-service`. |
 
 - El `issuer` de discovery y de los tokens termina en `/`. Validad el valor de discovery, no una copia escrita a mano.
-- Los frontends siguen en `https://localhost:5173`. Para registrar una web publicada, cambia sus URI y `Cors:AllowedOrigins` en `clientes.json` y vuelve a desplegar.
+- Los frontends siguen en `https://localhost:5173`. Para registrar además una web publicada, añádela a `AdditionalRedirectUris`, `AdditionalPostLogoutRedirectUris` y `Cors:AllowedOrigins` en `clientes.json` y vuelve a desplegar. La de G4 ya está.
 - El navegador pide la contraseña de pruebas al elegir persona. El usuario puede ser cualquiera.
 
 ## Qué resuelve de la auditoría de Azure

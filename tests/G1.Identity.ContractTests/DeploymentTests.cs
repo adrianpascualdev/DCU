@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using G1.Identity.Mock.Hosting;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
 
 namespace G1.Identity.ContractTests;
@@ -82,6 +83,46 @@ public sealed class DeploymentTests
         Assert.All(results.Take(expected), status => Assert.Equal(HttpStatusCode.OK, status));
         Assert.All(results.Skip(expected), status => Assert.Equal(HttpStatusCode.TooManyRequests, status));
     }
+
+    [Theory]
+    [InlineData("https://localhost:5173/auth/callback", true)]
+    [InlineData("https://g4.example.test/auth/callback", true)]
+    [InlineData("https://g4.example.test/auth/callback/", false)]
+    [InlineData("https://otro.example.test/auth/callback", false)]
+    public async Task AdditionalRedirectUrisAreRegisteredExactly(string redirectUri, bool accepted)
+    {
+        await using var host = await TokenValidationTests.OidcHost.CreateAsync(
+            _cancellation, configuration: PublishedG4("https://g4.example.test/auth/callback"));
+        using var client = host.CreateClient();
+
+        using var response = await client.GetAsync(
+            QueryHelpers.AddQueryString("/connect/authorize", new Dictionary<string, string?>
+            {
+                ["client_id"] = "g4-web",
+                ["redirect_uri"] = redirectUri,
+                ["response_type"] = "code",
+                ["scope"] = "openid profile g4.api",
+                ["state"] = "estado-g4",
+                ["nonce"] = "nonce-g4",
+                ["code_challenge"] = TokenValidationTests.CreateS256Challenge(new string('v', 50)),
+                ["code_challenge_method"] = "S256",
+            }),
+            _cancellation);
+
+        Assert.Equal(accepted ? HttpStatusCode.Redirect : HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("http://g4.example.test/auth/callback")]
+    [InlineData("https://*.example.test/auth/callback")]
+    public async Task UnsafeAdditionalRedirectUrisStopTheHost(string redirectUri) =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() => TokenValidationTests.OidcHost.CreateAsync(
+            _cancellation, configuration: PublishedG4(redirectUri)));
+
+    private static Dictionary<string, string?> PublishedG4(string redirectUri) => new()
+    {
+        ["Identity:IntegrationClients:WebClients:2:AdditionalRedirectUris:0"] = redirectUri,
+    };
 
     [Fact]
     public void IncompleteOrWeakSettingsStopTheHostWithoutLeakingSecrets()

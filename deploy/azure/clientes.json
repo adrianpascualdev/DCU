@@ -6,7 +6,10 @@
       "Summary": 120
     },
     "Cors": {
-      "AllowedOrigins": [ "https://localhost:5173" ]
+      "AllowedOrigins": [
+        "https://localhost:5173",
+        "https://rugby-g4-app-e8gnb2fcb7e5hkdf.italynorth-01.azurewebsites.net"
+      ]
     },
     "IntegrationClients": {
       "WebClients": [
@@ -26,6 +29,8 @@
           "ClientId": "g4-web",
           "RedirectUri": "https://localhost:5173/auth/callback",
           "PostLogoutRedirectUri": "https://localhost:5173/auth/logout-callback",
+          "AdditionalRedirectUris": [ "https://rugby-g4-app-e8gnb2fcb7e5hkdf.italynorth-01.azurewebsites.net/auth/callback" ],
+          "AdditionalPostLogoutRedirectUris": [ "https://rugby-g4-app-e8gnb2fcb7e5hkdf.italynorth-01.azurewebsites.net/auth/logout-callback" ],
           "Scopes": [ "g4.api", "identity.api" ]
         }
       ],

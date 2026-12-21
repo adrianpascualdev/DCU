@@ -55,6 +55,16 @@ namespace G1.Identity.Mock.Settings
         public string PostLogoutRedirectUri { get; init; } = string.Empty;
 
         /// <summary>
+        /// Otras URI exactas de retorno, por ejemplo la de la aplicación publicada además de la local.
+        /// </summary>
+        public IReadOnlyList<string> AdditionalRedirectUris { get; init; } = [];
+
+        /// <summary>
+        /// Otras URI exactas de retorno posterior al cierre de sesión.
+        /// </summary>
+        public IReadOnlyList<string> AdditionalPostLogoutRedirectUris { get; init; } = [];
+
+        /// <summary>
         /// Scopes de API solicitables por el cliente.
         /// </summary>
         public IReadOnlyList<string> Scopes { get; init; } = [];
