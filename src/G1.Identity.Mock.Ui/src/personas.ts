@@ -9,7 +9,8 @@ export async function fetchPersonas(signal: AbortSignal): Promise<readonly Perso
     const response = await fetch('/api/v1/identity/mock/personas?page=1&pageSize=100', {
         signal,
         headers: { Accept: 'application/json' },
-        credentials: 'omit',
+        // El entorno desplegado protege esta ruta con la contraseña de acceso, que el navegador solo envía así.
+        credentials: 'same-origin',
     });
 
     if (!response.ok) {
