@@ -593,7 +593,11 @@ paths:
       tags: [OIDC]
       operationId: logoutOidc
       summary: Fin de sesión OIDC (RP-initiated)
-      description: Cierra la sesión del proveedor y redirige a la URI de retorno registrada con coincidencia exacta.
+      description: |
+        Inicia el cierre de sesión del proveedor. El GET no revoca la sesión por sí solo:
+        muestra el formulario de confirmación protegido con antiforgery y la Uri de retorno
+        se valida con coincidencia exacta. El POST confirmado completa el cierre y responde
+        302 con la redirección registrada o 204 cuando no se solicita retorno.
       security: []
       parameters:
         - name: id_token_hint
@@ -620,6 +624,28 @@ paths:
           schema:
             type: string
       responses:
+        '200':
+          description: Formulario de confirmación de cierre de sesión.
+          headers:
+            Cache-Control:
+              description: Sin caché; el middleware antiforgery añade además no-cache.
+              schema:
+                type: string
+                pattern: 'no-store'
+              example: 'no-store, no-cache'
+          content:
+            text/html:
+              schema:
+                type: string
+                minLength: 1
+              example: '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Confirmar cierre de sesión</title></head><body><main><h1>Confirmar cierre de sesión</h1><form method="post" action="/connect/logout"><input type="hidden" name="confirmationId" value="confirmacion_ficticia"><input type="hidden" name="sessionId" value="ses_ficticia"><input type="hidden" name="__RequestVerificationToken" value="antiforgery_ficticio"><button type="submit">Cerrar sesión</button></form></main></body></html>'
+          x-success-example:
+            httpStatus: 200
+            headers:
+              Cache-Control: no-store
+              Content-Type: text/html; charset=utf-8
+            body: '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Confirmar cierre de sesión</title></head><body><main><h1>Confirmar cierre de sesión</h1><form method="post" action="/connect/logout"><input type="hidden" name="confirmationId" value="confirmacion_ficticia"><input type="hidden" name="sessionId" value="ses_ficticia"><input type="hidden" name="__RequestVerificationToken" value="antiforgery_ficticio"><button type="submit">Cerrar sesión</button></form></main></body></html>'
+            note: El GET solo presenta la confirmación; no revoca hasta el POST con antiforgery.
         '302':
           description: Redirección tras cerrar la sesión.
           headers:

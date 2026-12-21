@@ -124,6 +124,7 @@ namespace Microsoft.Extensions.DependencyInjection
                 {
                     validation.UseLocalServer();
                     validation.UseAspNetCore();
+                    validation.EnableTokenEntryValidation();
                 });
 
             services.PostConfigure<OpenIddictServerOptions>(server =>

@@ -4,6 +4,7 @@ using System.Text.Json;
 
 using G1.Identity.Mock;
 using G1.Identity.Mock.Auth;
+using G1.Identity.Mock.Endpoints;
 using G1.Identity.Mock.Filters;
 using G1.Identity.Mock.Fixtures;
 using G1.Identity.Mock.Persistence;
@@ -226,6 +227,17 @@ namespace G1.Identity.ContractTests
             Assert.False(PermissionPolicies.IsServiceGranted(user, Constants.Permissions.UserVerify));
             Assert.False(PermissionPolicies.IsServiceGranted(
                 CreateServicePrincipal("g3-service", "identity.admin"), "identity.admin"));
+        }
+
+        [Theory]
+        [InlineData(Constants.ErrorCodes.UserNotFound, StatusCodes.Status404NotFound)]
+        [InlineData(Constants.ErrorCodes.RequestInvalid, StatusCodes.Status400BadRequest)]
+        public void NonAuthorizationErrorsKeepTheirDocumentedStatusAndStableCode(
+            string errorCode,
+            int expectedStatus)
+        {
+            Assert.Equal(expectedStatus, ErrorMapping.GetStatusCode(errorCode));
+            Assert.Equal(errorCode, ErrorMapping.NormalizeErrorCode(errorCode));
         }
 
         [Fact]

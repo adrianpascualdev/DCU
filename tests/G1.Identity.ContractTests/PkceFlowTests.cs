@@ -39,10 +39,24 @@ namespace G1.Identity.ContractTests
                 cancellationToken);
 
             Assert.Equal(System.Net.HttpStatusCode.Redirect, initialResponse.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                initialResponse,
+                @"/connect/authorize",
+                @"get",
+                System.Net.HttpStatusCode.Redirect,
+                cancellationToken,
+                validateHeaders: true);
             var cachedRequestLocation = Assert.Single(initialResponse.Headers.GetValues("Location"));
             using var response = await host.Client.GetAsync(cachedRequestLocation, cancellationToken);
 
             Assert.Equal(System.Net.HttpStatusCode.Redirect, response.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                response,
+                @"/connect/authorize",
+                @"get",
+                System.Net.HttpStatusCode.Redirect,
+                cancellationToken,
+                validateHeaders: true);
             var location = Assert.Single(response.Headers.GetValues("Location"));
             var selectorUri = new Uri(host.Client.BaseAddress!, location);
             Assert.Equal("/identity/select-persona", selectorUri.AbsolutePath);
@@ -65,9 +79,7 @@ namespace G1.Identity.ContractTests
                 $"/connect/authorize?client_id={MockClients.ClientId}&redirect_uri={Uri.EscapeDataString(MockClients.RedirectUri)}&response_type=code&scope=openid&code_challenge=verificador&code_challenge_method=plain",
                 cancellationToken);
 
-            Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            Assert.Contains("invalid_request", body, StringComparison.Ordinal);
+            await AssertOAuthErrorWithoutTokensAsync(response, "invalid_request", cancellationToken);
         }
 
         [Fact]
@@ -323,7 +335,14 @@ namespace G1.Identity.ContractTests
             string error,
             CancellationToken cancellationToken)
         {
-            Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+            var request = Assert.IsType<HttpRequestMessage>(response.RequestMessage);
+            await ContractResponseAssertions.MatchesAsync(
+                response,
+                request.RequestUri!.AbsolutePath,
+                request.Method.Method,
+                System.Net.HttpStatusCode.BadRequest,
+                cancellationToken,
+                validateHeaders: true);
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
             Assert.Contains(error, body, StringComparison.Ordinal);
             Assert.DoesNotContain("access_token", body, StringComparison.Ordinal);

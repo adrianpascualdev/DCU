@@ -92,6 +92,13 @@ namespace G1.Identity.ContractTests
                 cancellationToken);
 
             Assert.Equal(HttpStatusCode.OK, tokenResponse.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                tokenResponse,
+                "/connect/token",
+                "post",
+                HttpStatusCode.OK,
+                cancellationToken,
+                validateHeaders: true);
             using var tokens = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync(cancellationToken));
             var accessToken = tokens.RootElement.GetProperty("access_token").GetString();
             var idToken = tokens.RootElement.GetProperty("id_token").GetString();
@@ -249,7 +256,8 @@ namespace G1.Identity.ContractTests
                 "/connect/userinfo",
                 "get",
                 HttpStatusCode.OK,
-                cancellationToken);
+                cancellationToken,
+                validateHeaders: true);
             using var getBody = JsonDocument.Parse(await getResponse.Content.ReadAsStringAsync(cancellationToken));
             Assert.False(getBody.RootElement.TryGetProperty("roles", out _));
 
@@ -265,7 +273,8 @@ namespace G1.Identity.ContractTests
                 "/connect/userinfo",
                 "post",
                 HttpStatusCode.OK,
-                cancellationToken);
+                cancellationToken,
+                validateHeaders: true);
             using var postBody = JsonDocument.Parse(await postResponse.Content.ReadAsStringAsync(cancellationToken));
             Assert.False(postBody.RootElement.TryGetProperty("roles", out _));
             Assert.Equal(getBody.RootElement.GetRawText(), postBody.RootElement.GetRawText());
@@ -281,7 +290,8 @@ namespace G1.Identity.ContractTests
                 "/connect/userinfo",
                 "get",
                 HttpStatusCode.Unauthorized,
-                cancellationToken);
+                cancellationToken,
+                validateHeaders: true);
 
             using var invalidPostRequest = new HttpRequestMessage(HttpMethod.Post, "/connect/userinfo")
             {
@@ -297,7 +307,8 @@ namespace G1.Identity.ContractTests
                 "/connect/userinfo",
                 "post",
                 HttpStatusCode.Unauthorized,
-                cancellationToken);
+                cancellationToken,
+                validateHeaders: true);
         }
 
         [Fact]

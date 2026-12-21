@@ -69,6 +69,7 @@ namespace G1.Identity.Mock.Extensions
             app.UseMiddleware<CorrelationIdMiddleware>();
             app.UseMiddleware<SecurityHeadersMiddleware>();
             app.UseCors(Constants.Policies.Cors);
+            app.UseMiddleware<OAuthAuthorizationErrorMiddleware>();
 
             // T030: el build del selector solo se publica en Development/Testing y
             // se sirve desde una ruta interna distinta de /api/v1/identity.

@@ -276,7 +276,7 @@ y detiene ambos procesos al terminar. No requiere cuentas externas.
 Resultado esperado:
 
 - Las suites de contrato y compatibilidad pasan; la matriz de éxito y error
-  por operación sigue abierta en [T052](../../tests/G1.Identity.ContractTests/README.md).
+  por operación de T052 está completa en [T052](../../tests/G1.Identity.ContractTests/README.md).
 - La suite general omite los seis casos OAuth sin un host configurado. La
   ejecución separada exige seis éxitos por navegador: autorización con PKCE,
   refresh, revocación, las dos variantes de logout y `/me`.
@@ -307,7 +307,7 @@ Para el cierre de CI programada, consulta el [registro T056](../../docs/g1/evide
 | Criterio | Comprobación | Tareas que lo cubren |
 | --- | --- | --- |
 | SC-001 | Un consumidor completa la guía y obtiene `200` de `/me` en 15 minutos o menos. | T024, T058, T065 |
-| SC-002 | Las 23 operaciones del contrato vigente 2.0.0 tienen ejemplo de éxito (`examples` o `x-success-example`) y error documentado; la matriz de pruebas HTTP por esquema se sigue cerrando en T052. La 1.0.0 conserva sus 19 operaciones como histórico. | T019, T052, T056 |
+| SC-002 | Las 23 operaciones del contrato vigente 2.0.0 tienen ejemplo de éxito (`examples` o `x-success-example`) y error documentado, y la matriz de pruebas HTTP por esquema está completa en T052. La 1.0.0 conserva sus 19 operaciones como histórico. | T019, T052, T056 |
 | SC-003 | Cambiar emisor, cliente y claves no requiere cambios en el código de negocio del consumidor (prueba de humo). | T072; T055 aporta la mitigación de proveedor |
 | SC-004 | Los errores devuelven el código y esquema documentados, sin trazas ni secretos. | T018, T033, T034, T068 |
 | SC-005 | El flujo Playwright pasa en Chromium en cada PR y en otro navegador en la ejecución programada. | T053, T056, T057 |

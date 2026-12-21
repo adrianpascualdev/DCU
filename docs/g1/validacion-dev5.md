@@ -711,3 +711,39 @@ responsables.
 [nvda]: ../../tests/G1.Identity.E2E/README.md#lectura-manual-con-nvda-windows
 [host-integrado]: https://github.com/adrianpascualdev/DCU/commit/80e6e8b8472c9d78ca48c1dd28b96241222dd8d3
 [muestras-t061]: evidencias-dev5/t061-80e6e8b-muestras.csv
+
+## Cierre final DEV5 — validación sobre la común y cierre T092 (2026-12-21)
+
+Verificación final ejecutada sobre la rama `dev1/cierre-final-g1-2.0.0`
+basada en `b0f663ecee1100baa4a022a135521078cec5f6dc` (PR #42 fusionada; `main`
+sin cambios en `dac8e40c32b6fc911cd527c85f20b06ba0ccf63f`). El detalle completo
+está en [`cierre-final-g1-2.0.0.md`](./cierre-final-g1-2.0.0.md).
+
+| Evidencia final | Resultado |
+| --- | --- |
+| `src/G1.Identity.Mock.Ui`: `npm ci`, `npm run typecheck`, `npm run build` | **Correcto** (React 19, TypeScript estricto, Vite) |
+| E2E Chromium con `G1_RUN_SELECTOR_E2E=1`, `G1_RUN_SELECTOR_ERROR_A11Y=1` | **28 total, 22 correctas, 6 omitidas OAuth, 0 fallidas** |
+| E2E Firefox con las mismas variables | **28 total, 22 correctas, 6 omitidas OAuth, 0 fallidas** |
+| `AuthorizationFlowSpecs` OAuth en Chromium (seis escenarios, host/callback HTTPS) | **6/6 correctas, 0 fallidas, 0 omitidas** |
+| `AuthorizationFlowSpecs` OAuth en Firefox | **6/6 correctas, 0 fallidas, 0 omitidas** |
+| `PerformanceTests` T061 con host real y Bearer | **1/1**, p95 **3.652 ms** (`n=100`, calentamiento 5) |
+| `AccessibilitySpecs` + selector (documentos 400/403/503, teclado, axe) | **7/7 en Chromium y 7/7 en Firefox**; NVDA consolidado en [`evidencias/t054-nvda.md`](./evidencias/t054-nvda.md) |
+| `ModuleClientSelectorSpecs` | **3/3 por navegador** con `g2-web`, `g3-web` y `g4-web`, sin refresh ni secretos |
+| `TokenStorageSpecs` y `SelectorMessageSpecs` | Incluidos en las suites verdes; almacenamiento web vacío y catálogo `.resx` en castellano |
+| T052 / SC-002 | Matriz de **23/23** operaciones con éxito y error contra esquema en [`tests/G1.Identity.ContractTests/README.md`](../../tests/G1.Identity.ContractTests/README.md) |
+| T057 | Quickstart §§5, 7, 8, 9 y 17 ejecutado en entorno controlado con resultados OK en [`validacion-fase-a.md`](./validacion-fase-a.md#11-cierre-final-g1-20-2026-12-21) |
+| CI de PR/push | El workflow ejecuta Chromium con el arnés OAuth; T056 sigue abierta por falta de run programado en `main` |
+
+### Aceptación US6 y US7 (T092)
+
+- **US6**: los escenarios 1–4 quedan cubiertos en el alcance local: cobertura
+  de las 23 operaciones (T052), flujo Playwright en Chromium y Firefox
+  (6/6 por navegador), detección de incompatibilidades con Redocly/oasdiff y
+  accesibilidad del selector con teclado/axe/NVDA.
+- **US7**: contrato 2.0.0, cinco clientes, permisos explícitos, los tres
+  endpoints intergrupales, rechazo cruzado de audiencia/permiso y auditoría
+  quedan cubiertos por ContractTests, T083 **34/34** y la validación
+  controlada de la sección 17 del quickstart.
+- **Límite**: la ejecución programada en `main` (T056) y la aceptación
+  externa de consumidores G2/G3/G4/Azure no se acreditan localmente; no se
+  declaran cerradas por inferencia.

@@ -345,3 +345,59 @@ La revisión `dev2/fix-userinfo-contract-t052-pr41`, basada en `fb83f3539ad6b103
 T052 se actualiza al contrato vigente v2 (23 operaciones): se conserva el crosswalk de las 19 operaciones de v1 por método/ruta, se agregan las tres operaciones intergrupales y POST UserInfo, y se mantiene `openapi.v1.yaml` intacto. Los cinco cambios incompatibles intencionados siguen documentados; `oasdiff` muestra además una sexta diferencia correctiva sobre el media type 401 de UserInfo, documentada como discrepancia previa contrato/runtime, sin cambio de runtime.
 
 Validaciones locales de esta rama: ContractTests **470/469/1**, CompatibilityTests **8/8**, grupos dirigidos DEV2 **93/93**, OpenAPI runtime/exportación OK, Redocly v2/v1 válido y oasdiff **6/6 diferencias documentadas**. T052 permanece `[ ]` porque aún no todas las respuestas HTTP de las 23 operaciones tienen aserción éxito/error contra esquema; la evidencia y los huecos están detallados en [`validacion-dev2-t052-userinfo.md`](./validacion-dev2-t052-userinfo.md).
+
+## 11. Cierre final G1 2.0.0 (2026-12-21)
+
+Validación ejecutada sobre la rama `dev1/cierre-final-g1-2.0.0`, basada en la
+común `b0f663ecee1100baa4a022a135521078cec5f6dc` (PR #42 fusionada), con
+`main` intacta en `dac8e40c32b6fc911cd527c85f20b06ba0ccf63f`. El detalle de
+comandos y resultados está en
+[`cierre-final-g1-2.0.0.md`](./cierre-final-g1-2.0.0.md).
+
+### T057 — US6, secciones 10 y 11 del quickstart
+
+| Comprobación | Resultado real |
+| --- | --- |
+| Build .NET Release de `G1.Identity.slnx` | Correcto, **0 avisos / 0 errores** |
+| Selector UI (`npm ci`, `typecheck`, `npm run build`) | **Correcto**, React 19/TypeScript estricto y Vite |
+| `G1.Identity.ContractTests` | **480 total, 479 correctas, 1 omitida (T061 sin `G1_ME_ORIGIN`), 0 fallidas** |
+| `G1.Identity.CompatibilityTests` | **8/8** |
+| E2E Chromium (`G1_RUN_SELECTOR_E2E=1`, `G1_RUN_SELECTOR_ERROR_A11Y=1`) | **28 total, 22 correctas, 6 omitidas OAuth por diseño, 0 fallidas** |
+| E2E Firefox (mismas variables) | **28 total, 22 correctas, 6 omitidas OAuth por diseño, 0 fallidas** |
+| `AuthorizationFlowSpecs` OAuth Chromium/Firefox (seis escenarios) | **6/6 correctas, 0 fallidas, 0 omitidas por navegador** |
+| T061 `PerformanceTests` con host real y Bearer | **1/1**, p95 **3.652 ms** (n=100, 5 calentamientos) |
+| Redocly v2 / v1 | Válidos; 6 / 5 avisos existentes, **0 errores** |
+| `check-openapi-2.0.sh` con oasdiff 1.43.0 | **6/6 diferencias conocidas**, ninguna inesperada |
+| `export-openapi.sh all` | **OK**; ETag publicado `"A8CC9F26A59FD9DE3226B9146D6D40D40B549AA97AFF17607DF47FFE8ED94444"`; v1 histórico conservado |
+| Auditoría NuGet | **Sin paquetes vulnerables** |
+| Escaneo de secretos y `git diff --check` | **Limpio** |
+| Quickstart controlado §§5, 7, 8, 9 y 17 | **OK**: `/me` 200/401, sesiones/logout/revocación, catálogos/ETag/304, 15 personas/reset, verificación/delegación/contactos y límite 101 → 400 |
+
+La CI remota de la rama publicada y la ejecución programada de `main` se
+verifican en el cierre de la PR; T056 permanece abierta porque no existe un
+run `event=schedule` de `main` que incluya esta integración. La matriz T052
+de las 23 operaciones está completa en
+[`tests/G1.Identity.ContractTests/README.md`](../../tests/G1.Identity.ContractTests/README.md).
+
+### Trazabilidad SC final (2026-12-21)
+
+| SC | Estado | Evidencia local | Límite externo |
+| --- | --- | --- | --- |
+| SC-001 | **Cumplido** | Quickstart controlado completo y SC-001 medido previamente en 42 s desde clon limpio | Aceptación de consumidor G2/G3/G4 real |
+| SC-002 | **Cumplido en local** | T052: 23/23 operaciones con éxito y error HTTP validados contra `openapi.v2.yaml`; ContractTests 480/479/1 | CI remota final de la PR |
+| SC-003 | **Cumplido en local** | `ProviderSubstitutionTests` y `CompatibilityTests` 8/8 | Proveedor/Azure real |
+| SC-004 | **Cumplido en local** | Errores RFC 9457/OAuth, `InvalidTokenTests` 6/6 y sin trazas/secretos | — |
+| SC-005 | **Cumplido en navegadores locales** | OAuth 6/6 en Chromium y Firefox; CI Chromium en push/PR | Ejecución programada de `main` bloqueada por T056 |
+| SC-006 | **Cumplido** | Redocly v1/v2 sin errores; oasdiff 6/6; `openapi.v1.yaml` intacto | — |
+| SC-007 | **Cumplido en local** | p95 **3.652 ms** < 200 ms, n=100 con Bearer real | Medición de producción fuera de alcance |
+| SC-008 | **Cumplido en local** | `AccessibilitySpecs` 7/7 en ambos navegadores; evidencia NVDA T054 | Revisión externa |
+| SC-009 | **Cumplido** | Escaneo de secretos limpio y NuGet sin vulnerabilidades | — |
+| SC-010 | **Cumplido en local** | Revocación de sesión/refresh en `RefreshTokenFlowTests`/`LogoutFlowTests`; TTL por separado | Consumidor externo |
+| SC-011 | **Cumplido en local** | `TokenAudienceTests`, `IntegrationAuthorizationTests` y T083 34/34 | APIs consumidoras reales |
+| SC-012 | **Cumplido en local** | UserInfo propio; contactos solo por endpoint consentido y T083 34/34 | Aceptación externa |
+| SC-013 | **Cumplido en local** | Cinco clientes alineados contrato/config/registro; `cli_mock_spa` aislado | Despliegue real |
+| SC-014 | **Cumplido en local** | Una audiencia/scope por token y rechazo cruzado en `IntegrationAuthorizationTests` y T083 | Aceptación externa |
+| SC-015 | **Cumplido** | Permisos explícitos sin deducción por roles; `AuthorizationTests`/`AuditTests` | — |
+| SC-016 | **Cumplido en local** | Tres endpoints intergrupales con esquema, auditoría y minimización; T083 34/34 | Aceptación externa |
+| SC-017 | **Cumplido en local** | Tokens de servicio sin `sid` y rechazados en endpoints de usuario; cookie dedicada A35 | Aceptación externa |
+| SC-018 | **Cumplido** | v1 histórico preservado y v2 publicado/validado; oasdiff 6/6 conocidas | — |
