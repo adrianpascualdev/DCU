@@ -11,7 +11,8 @@
         "https://rugby-g2-web.yellowgrass-ec2b7210.norwayeast.azurecontainerapps.io",
         "https://rugby-g2-admin.yellowgrass-ec2b7210.norwayeast.azurecontainerapps.io",
         "https://rugby-g3-socios-2026-avf9c6hkereudrfk.spaincentral-01.azurewebsites.net",
-        "https://rugby-g4-app-e8gnb2fcb7e5hkdf.italynorth-01.azurewebsites.net"
+        "https://rugby-g4-app-e8gnb2fcb7e5hkdf.italynorth-01.azurewebsites.net",
+        "https://rugby-global-app-htbvcbewdhdjexfs.italynorth-01.azurewebsites.net"
       ]
     },
     "IntegrationClients": {
@@ -42,9 +43,15 @@
           "ClientId": "g4-web",
           "RedirectUri": "https://localhost:5173/auth/callback",
           "PostLogoutRedirectUri": "https://localhost:5173/auth/logout-callback",
-          "AdditionalRedirectUris": [ "https://rugby-g4-app-e8gnb2fcb7e5hkdf.italynorth-01.azurewebsites.net/auth/callback" ],
-          "AdditionalPostLogoutRedirectUris": [ "https://rugby-g4-app-e8gnb2fcb7e5hkdf.italynorth-01.azurewebsites.net/auth/logout-callback" ],
-          "Scopes": [ "g4.api", "identity.api" ]
+          "AdditionalRedirectUris": [
+            "https://rugby-g4-app-e8gnb2fcb7e5hkdf.italynorth-01.azurewebsites.net/auth/callback",
+            "https://rugby-global-app-htbvcbewdhdjexfs.italynorth-01.azurewebsites.net/auth/callback"
+          ],
+          "AdditionalPostLogoutRedirectUris": [
+            "https://rugby-g4-app-e8gnb2fcb7e5hkdf.italynorth-01.azurewebsites.net/auth/logout-callback",
+            "https://rugby-global-app-htbvcbewdhdjexfs.italynorth-01.azurewebsites.net/auth/logout-callback"
+          ],
+          "Scopes": [ "g4.api", "identity.api", "deportiva.api", "socios.api" ]
         }
       ],
       "ServiceClients": [

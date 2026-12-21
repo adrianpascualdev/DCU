@@ -85,7 +85,10 @@ concesiones explícitas de la audiencia correspondiente. Si el módulo necesita
 cliente tiene ese scope registrado. Por decisión de DEV2 (2026-12-20),
 `g2-web` mantiene exclusivamente `openid profile deportiva.api` y no puede
 solicitar `identity.api` mientras D-019 siga pendiente; `g3-web` y `g4-web`
-sí pueden solicitar `identity.api` en un flujo separado. En la `2.0.0` las
+sí pueden solicitar `identity.api` en un flujo separado. `g4-web` puede
+solicitar también `deportiva.api` y `socios.api` para la aplicación conjunta,
+con un token por API; esos tokens no llevan permisos de G2 ni de G3, que los
+resuelven en su propia API. En la `2.0.0` las
 rutas de identidad siguen bajo `/api/v1/identity`.
 
 ### Qué hace el navegador y qué hace el backend

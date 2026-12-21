@@ -68,7 +68,7 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
-        public void EachWebClientDeclaresItsOwnSingleModuleScopeAndAudience()
+        public void EachWebClientDeclaresItsOwnModuleScopeAndAudience()
         {
             var contract = LoadContract();
             var clients = LoadClients(contract);
@@ -81,10 +81,13 @@ namespace G1.Identity.ContractTests
                 var moduleScopes = scopes.Where(ModuleResourceScopes.Contains).ToArray();
                 var defaultAudience = Scalar(client, @"defaultAudience");
 
-                Assert.Single(moduleScopes);
                 Assert.True(audiences.TryGetValue(defaultAudience, out var audienceScope),
                     $@"La audiencia {defaultAudience} de {clientId} no está declarada en x-audiences.");
-                Assert.Equal(audienceScope, Assert.Single(moduleScopes));
+                Assert.Contains(audienceScope, moduleScopes);
+
+                // Solo la aplicación conjunta de G4 puede pedir también las API de otros módulos.
+                var expectedModules = clientId == @"g4-web" ? ModuleResourceScopes : [audienceScope];
+                Assert.Equal(expectedModules.Order(StringComparer.Ordinal), moduleScopes.Order(StringComparer.Ordinal));
             }
         }
 
@@ -213,7 +216,7 @@ namespace G1.Identity.ContractTests
             {
                 [@"g2-web"] = [@"openid", @"profile", @"deportiva.api"],
                 [@"g3-web"] = [@"openid", @"profile", @"identity.api", @"socios.api"],
-                [@"g4-web"] = [@"openid", @"profile", @"identity.api", @"g4.api"],
+                [@"g4-web"] = [@"openid", @"profile", @"identity.api", @"g4.api", @"deportiva.api", @"socios.api"],
             };
 
             await using var host = await TokenValidationTests.OidcHost.CreateAsync(
