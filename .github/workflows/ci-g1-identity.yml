@@ -3,6 +3,7 @@ name: CI G1 Identity
 on:
   push:
     branches:
+      - main
       - 001-g1-identidad-contrato-mock
       - dev1/**
       - dev2/**
@@ -11,6 +12,7 @@ on:
       - dev5/**
   pull_request:
     branches:
+      - main
       - 001-g1-identidad-contrato-mock
   schedule:
     - cron: '0 3 * * *'
