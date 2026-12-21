@@ -177,7 +177,7 @@ Claims relevantes:
 | `scope` | Scope OAuth de la API solicitada |
 | `client_id` | Cliente que solicita o recibe el token |
 | `permissions` | Permisos emitidos por G1; en servicio, solo los de la audiencia |
-| `roles` | Roles de la persona, cuando corresponda |
+| `roles` | Lista JSON con los roles de la persona, también con uno solo; `[]` si no tiene. El access token conserva además `role` (texto con un rol, lista con varios) por compatibilidad: no lo uses en código nuevo |
 | `sid` | Sesión de la persona; no aparece en tokens de servicio |
 | `jti` | Identificador del token |
 | `nonce` | Solo en el ID token, cuando se solicitó |

@@ -98,7 +98,7 @@ namespace G1.Identity.ContractTests
                 permissions);
 
             Assert.DoesNotContain(access.Claims, claim => claim.Type == "sid");
-            Assert.DoesNotContain(access.Claims, claim => claim.Type == "role");
+            Assert.DoesNotContain(access.Claims, claim => claim.Type is "role" or "roles");
             Assert.DoesNotContain(access.Claims, claim => claim.Type == "name");
             Assert.DoesNotContain(access.Claims, claim => claim.Type == "email");
             Assert.DoesNotContain(access.Claims, claim => claim.Type == "auth_time");
