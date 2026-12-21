@@ -8,9 +8,9 @@ contrato histórico. Consulta las [reglas del contrato][contrato] y su
 
 > **Alcance contractual:** el runtime de esta rama publica el contrato `2.0.0`
 > en `/openapi/v1.json` y Swagger UI, con clientes, G1.Smart, permisos
-> explícitos y los tres endpoints intergrupales. La matriz T083 vigente es
-> **34/34**, con la cookie de sesión dedicada A35; la aceptación formal y el
-> cierre de decisiones abiertas siguen su curso independiente. Las secciones
+> explícitos y los tres endpoints intergrupales. T083 fue aceptada con
+> **34/34**, incluida la cookie de sesión dedicada A35; las demás decisiones
+> se cierran por separado. Las secciones
 > históricas de la `1.0.0` se conservan para consumidores existentes.
 
 ## Integración con el contrato 2.0.0 vigente
@@ -51,13 +51,16 @@ en G2, G3 ni G4.
 | `response_type` | `code`. |
 | `redirect_uri` | `https://localhost:5173/auth/callback` en desarrollo; la misma registrada, sin parámetros ni comodines. |
 | `scope` | `openid profile` más un único scope de recurso permitido para ese cliente. |
-| `email` | Solo si una función concreta necesita el correo. |
+| `email` | Solo si el cliente tiene concedido el scope y una función concreta necesita el correo. Ninguno de los tres clientes web intergrupales lo tiene concedido. |
 | `state` y `nonce` | Valores aleatorios nuevos por transacción; se validan en el callback. |
 | `code_challenge_method` | `S256`; `plain` se rechaza. |
 | `code_verifier` | Entre 43 y 128 caracteres; se conserva solo durante la transacción. |
 | `token_endpoint_auth_method` | `none` para los clientes web; sin secreto. |
 | `offline_access` y `refresh_token` | No se solicitan ni se aceptan para estos clientes. |
-| Scopes de recurso simultáneos | Un solo scope de recurso por token; dos devuelven `invalid_scope`. |
+| Scopes de recurso simultáneos | Un solo scope de recurso por token; dos devuelven HTTP `400` con `error=invalid_request`. Pedir `offline_access` en un cliente web intergrupal devuelve `invalid_scope`. |
+
+[`IntegrationAuthorizationTests`][integration-auth-tests] comprueba el rechazo
+de combinaciones de scopes y la ausencia de claims de correo sin su concesión.
 
 El canje se hace una sola vez en `POST /connect/token` con
 `grant_type=authorization_code`, `client_id`, `code`, la misma `redirect_uri` y
@@ -417,11 +420,15 @@ midió el recorrido desde un clon limpio en **42 s** hasta el primer `/me` `200`
 - Según [D-003][d003], cada módulo resuelve los ámbitos con `userId` y sus
   propios datos: por ejemplo, G2 resuelve los equipos de un entrenador. Un
   rol de G1 no acredita por sí solo acceso a un recurso del módulo.
-- Según [D-017][d017], `/me` expone el correo propio y `GET /connect/userinfo`
-  devuelve claims del usuario autenticado: `sub`, `name` cuando corresponda,
-  y `email` y `email_verified` con scope `email`. No hay scope `phone`.
+- Según [D-017][d017], `/me` expone el correo propio. `GET /connect/userinfo` y
+  `POST /connect/userinfo` devuelven los mismos claims del usuario autenticado:
+  `sub`, `name` cuando corresponda y, con el scope `email` concedido, `email`
+  y `email_verified` como booleano JSON. No devuelven `roles` y no hay scope
+  `phone`. Para POST, envía el Bearer por cabecera y un formulario vacío
+  `application/x-www-form-urlencoded`.
   Los resúmenes de terceros no incluyen correo, teléfono ni datos del tutor.
-  G4 obtiene el contacto de terceros de G3 cuando exista su contrato.
+  En la 2.0.0, el cliente de servicio autorizado de G4 obtiene únicamente los
+  canales verificados y consentidos mediante `/api/v1/identity/contacts/lookup`.
 
 ## Errores y cabeceras
 
@@ -442,11 +449,13 @@ son obligatorios en OpenAPI. `detail`, `instance` y `errors` pueden aparecer.
 Los errores del protocolo OAuth usan `error` y, según la respuesta,
 `error_description`, `error_uri` o `state`. Por ejemplo, un código reutilizado
 o un verifier incorrecto produce `invalid_grant` en el canje. Comprueba el
-estado y el `Content-Type` de cada respuesta: `userinfo` documenta
-`WWW-Authenticate: Bearer` y `application/problem+json` para `401`, y los
-`429` remiten al problema común. Usa `X-Correlation-ID` y `traceId` para
-diagnóstico; respeta `Cache-Control: no-store` y no intentes leer JSON de un
-`204` o del `200` vacío de `/connect/revoke`.
+estado y el `Content-Type` de cada respuesta. Para GET y POST de
+`/connect/userinfo`, el `401` lleva `WWW-Authenticate: Bearer` y **no tiene
+cuerpo**; el `429` remite al problema común. [`TokenValidationTests`][token-validation-tests]
+contrasta ambos métodos con el contrato, incluida la respuesta `401`.
+Usa `X-Correlation-ID` y `traceId` cuando estén disponibles para diagnóstico;
+respeta `Cache-Control: no-store` y no intentes leer JSON de un `401` de
+UserInfo, un `204` o el `200` vacío de `/connect/revoke`.
 
 ## Logout, revocación y expiración
 
@@ -495,20 +504,19 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
 
 ## Validación pendiente
 
-- **DEV1:** T064/T065/T093 técnicamente completadas y documentadas en
-  [`cierre-dev1-t093-t064-t065.md`](./cierre-dev1-t093-t064-t065.md); revisión
-  formal de la PR y aceptación externa de la guía/CHANGELOG siguen pendientes.
-- **DEV5:** repetir la prueba E2E de `/me` y el rechazo tras el logout en
-  la composición definitiva (T053/T092).
+- **DEV1:** T064/T065/T093 se cerraron tras la fusión de la PR #41. Véanse
+  la [evidencia técnica](./cierre-dev1-t093-t064-t065.md) y el
+  [registro de cierre](./clasificacion-tareas-cierre-2.0.0.md).
+  La revisión externa de esta guía y del CHANGELOG sigue pendiente.
+- **DEV5:** el E2E local de `/me` y rechazo tras el logout pasó en `440c70c`;
+  la aceptación de US6 y el cierre de T053/T092 siguen pendientes.
 - **G2, G3 o G4:** cuando el host integre el registro del cliente, OIDC,
   fixtures y `/me`, seguir la guía desde un clon y registrar un `200` de
   `/me` en 15 minutos o menos (SC-001). Falta además ejecutar con el host
   integrado las comprobaciones de audiencias, contacto y revocación.
 - **2.0.0 vigente en runtime:** publicada en `/openapi/v1.json` con los cinco
-  clientes, la emisión y los tres endpoints intergrupales; la matriz T083 vigente
-  es **34/34**, incluida la cookie de sesión dedicada A35. Las conformidades
-  formales y determinadas decisiones siguen abiertas y no se declara por ello
-  un cierre administrativo completo.
+  clientes, la emisión y los tres endpoints intergrupales. El cierre de T083
+  con **34/34** no acredita la aceptación externa de los grupos consumidores.
 - **T056:** las ejecuciones programadas existentes en `main` corresponden a
   `main@dac8e40`; no existe una ejecución programada de esta rama/PR y no se
   declara superada por ello.
@@ -521,6 +529,8 @@ proveedor desplegado por el servidor definitivo sigue sin verificarse.
 [cierre-dev1]: ./cierre-dev1-t093-t064-t065.md
 [pr27]: https://github.com/adrianpascualdev/DCU/pull/27
 [module-e2e]: ../../tests/G1.Identity.E2E/ModuleClientSelectorSpecs.cs
+[integration-auth-tests]: ../../tests/G1.Identity.ContractTests/IntegrationAuthorizationTests.cs
+[token-validation-tests]: ../../tests/G1.Identity.ContractTests/TokenValidationTests.cs
 [oauth-composicion]: https://github.com/adrianpascualdev/DCU/blob/ff8c1621df111244301a35611f5466849382bf12/docs/g1/integracion-oauth-intergrupal.md#clientes-de-navegador
 [opcion-b]: validacion-dev5.md#opción-b-aceptación-en-azure
 [contrato]: ../../specs/001-g1-identidad-contrato-mock/contracts/README.md

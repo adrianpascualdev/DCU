@@ -85,8 +85,13 @@ jobs:
       - name: Ejecutar pruebas
         env:
           G1_RUN_SELECTOR_E2E: '1'
+          G1_RUN_SELECTOR_ERROR_A11Y: '1'
           G1_PLAYWRIGHT_BROWSER: 'chromium'
         run: dotnet test --solution G1.Identity.slnx --configuration Release --no-build
+
+      - name: Ejecutar OAuth con host local en Chromium
+        shell: pwsh
+        run: ./scripts/test-oauth-e2e.ps1 -Browser chromium
 
       - name: Validar el contrato con Redocly
         run: npx --yes @redocly/cli@2.83.0 lint "$CONTRACT"
@@ -111,11 +116,8 @@ jobs:
           echo "$dir" >> "$GITHUB_PATH"
           "$dir/oasdiff" --version
 
-      # Los 5 cambios incompatibles intencionados de 1.0.0→2.0.0 están
-      # documentados en specs/001-g1-identidad-contrato-mock/contracts/MIGRATION-v2.md.
-      # El paso no bloquea por esos cambios, pero sí ante errores de ejecución
-      # o cambios inesperados. Validación local: bash scripts/check-openapi-2.0.sh
-      - name: Comparar 1.0.0 con 2.0.0 (informativo)
+      # Cinco cambios intencionados y la corrección del 401 de UserInfo.
+      - name: Comprobar las seis diferencias conocidas de 1.0.0 a 2.0.0
         run: bash scripts/check-openapi-2.0.sh
 
       - name: Comprobar la copia runtime del contrato
@@ -201,8 +203,13 @@ jobs:
       - name: Ejecutar pruebas con Firefox
         env:
           G1_RUN_SELECTOR_E2E: '1'
+          G1_RUN_SELECTOR_ERROR_A11Y: '1'
           G1_PLAYWRIGHT_BROWSER: 'firefox'
         run: dotnet test --solution G1.Identity.slnx --configuration Release --no-build
+
+      - name: Ejecutar OAuth con host local en Firefox
+        shell: pwsh
+        run: ./scripts/test-oauth-e2e.ps1 -Browser firefox
 
       - name: Validar el contrato con Redocly
         run: npx --yes @redocly/cli@2.83.0 lint "$CONTRACT"

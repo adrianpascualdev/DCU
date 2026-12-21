@@ -2,17 +2,18 @@
 
 Contratos versionados en `specs/001-g1-identidad-contrato-mock/contracts/`:
 [`openapi.v1.yaml`][openapi] (`1.0.0`, histórico) y [`openapi.v2.yaml`][openapi2]
-(`2.0.0`, propuesta). La versión del documento no es la versión de la ruta:
+(`2.0.0`, vigente en el mock). La versión del documento no es la versión de la ruta:
 G1.md fija las rutas en `/api/v1/identity`.
 
-## 2.0.0 — propuesta (acuerdo del 2026-12-02, revisión del 2026-12-07)
+## 2.0.0 — contrato vigente del mock
 
 Alinea el contrato con el acuerdo de integración [`G1.md`][g1] v1.1. Es
 incompatible con la 1.x: cambia clientes, audiencias, permisos, refresh tokens
 y códigos de error. Las rutas siguen en `/api/v1/identity` porque así lo fija el
-acuerdo. **La implementación de referencia de esta rama sigue sirviendo la
-1.0.0**; la 2.0.0 es una propuesta pendiente de T073–T093 y no se declara
-cumplida por el runtime.
+acuerdo. El mock integrado en la PR #41 sirve la 2.0.0 en `/openapi/v1.json`:
+21 rutas y 23 operaciones, frente a las 19 operaciones de la 1.0.0 histórica.
+Publicar el contrato no implica la aceptación formal de todas las tareas ni
+la validación con proveedores o consumidores externos.
 
 ### Nuevo
 
@@ -33,6 +34,10 @@ cumplida por el runtime.
   `socios.recipients.resolve`.
 - Metadatos `x-oauth-clients`, `x-audiences`, `x-service-permissions` y
   `x-permission-model` en el contrato.
+- POST de `/connect/userinfo`, ya admitido por el host, documentado junto con
+  GET. Ambos usan `401` sin cuerpo con `WWW-Authenticate`; UserInfo no publica
+  `roles`. La corrección del `401` es la sexta diferencia de `oasdiff`, además
+  de los cinco cambios intencionados descritos en [`MIGRATION-v2.md`][migracion].
 
 ### Cambiado
 

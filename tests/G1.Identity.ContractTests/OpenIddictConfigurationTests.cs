@@ -110,7 +110,8 @@ namespace G1.Identity.ContractTests
                 using var client = new HttpClient(handler) { BaseAddress = new Uri(app.Urls.Single()) };
                 using var discovery = await client.GetAsync("/.well-known/openid-configuration", cancellationToken);
 
-                Assert.True(discovery.IsSuccessStatusCode);
+                await ContractResponseAssertions.MatchesAsync(
+                    discovery, "/.well-known/openid-configuration", "get", HttpStatusCode.OK, cancellationToken);
 
                 var discoveryJson = await discovery.Content.ReadAsStringAsync(cancellationToken);
                 using var discoveryDocument = JsonDocument.Parse(discoveryJson);
@@ -126,7 +127,8 @@ namespace G1.Identity.ContractTests
                 Assert.Equal("/.well-known/jwks.json", jwksEndpoint.AbsolutePath);
 
                 using var jwks = await client.GetAsync(jwksEndpoint.PathAndQuery, cancellationToken);
-                Assert.True(jwks.IsSuccessStatusCode);
+                await ContractResponseAssertions.MatchesAsync(
+                    jwks, "/.well-known/jwks.json", "get", HttpStatusCode.OK, cancellationToken);
 
                 var jwksJson = await jwks.Content.ReadAsStringAsync(cancellationToken);
                 Assert.Contains("\"authorization_code\"", discoveryJson, StringComparison.Ordinal);
