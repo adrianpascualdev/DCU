@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -367,8 +368,11 @@ namespace G1.Identity.E2E
 
             var callback = await callbackTask;
             Assert.Equal(200, callback.Status);
-            // La respuesta ya se ha recibido: esperar al evento Load puede perderlo si se disparó antes.
-            await page.WaitForURLAsync($"{Callback}?*", new() { WaitUntil = WaitUntilState.Commit });
+            // La respuesta ya se ha recibido. Se consulta la URL en lugar de usar WaitForURLAsync, que espera además
+            // un evento de navegación y se queda bloqueado si ya se disparó.
+            await Assertions.Expect(page).ToHaveURLAsync(
+                new Regex($"^{Regex.Escape(Callback)}\\?"),
+                new() { Timeout = 30_000 });
             var query = QueryHelpers.ParseQuery(new Uri(callback.Url).Query);
             Assert.False(query.ContainsKey("error"));
             Assert.Equal(state, Assert.Single(query["state"]));
