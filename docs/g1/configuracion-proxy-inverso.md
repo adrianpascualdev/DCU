@@ -22,7 +22,7 @@ El host no arranca con este modo si se cumple alguna de estas condiciones:
 
 - No está en App Service (falta `WEBSITE_SITE_NAME`).
 - Hay proxies o redes de confianza configurados, o `ForwardLimit` no es 1.
-- `ASPNETCORE_FORWARDEDHEADERS_ENABLED` está activa. El framework procesaría las cabeceras una segunda vez y aceptaría la IP escrita por el cliente.
+- `ASPNETCORE_FORWARDEDHEADERS_ENABLED` está activa. El framework procesaría las cabeceras una segunda vez y aceptaría la IP escrita por el cliente. La imagen de .NET de App Service para Linux la trae activada: hay que ponerla a `false` en la configuración de la aplicación, como hace la plantilla.
 
 ## Claves de configuración
 
