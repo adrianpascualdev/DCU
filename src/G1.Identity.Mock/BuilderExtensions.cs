@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using G1.Identity.Mock;
 using G1.Identity.Mock.Abstractions;
+using G1.Identity.Mock.Accounts;
 using G1.Identity.Mock.Auth;
 using G1.Identity.Mock.Endpoints;
 using G1.Identity.Mock.Exceptions;
@@ -110,7 +111,9 @@ namespace Microsoft.Extensions.DependencyInjection
 
             if (configurePersistence is null)
             {
-                builder.Services.AddIdentityPersistence();
+                var accounts = builder.Configuration.GetLocalAccounts();
+                builder.Services.AddIdentityPersistence(
+                    sqlitePath: accounts.Enabled ? accounts.DatabasePath : null);
             }
             else
             {
@@ -120,6 +123,7 @@ namespace Microsoft.Extensions.DependencyInjection
             builder.Services
                 .AddSingleton<ILogoutConfirmationContextStore, LogoutConfirmationContextStore>()
                 .ConfigureOpenIddict(identityOptions, integrationClients.GetAllScopes());
+            builder.Services.AddLocalAccounts(builder.Configuration);
 
             return builder;
         }

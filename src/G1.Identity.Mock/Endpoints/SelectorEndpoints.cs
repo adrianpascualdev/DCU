@@ -226,6 +226,25 @@ namespace G1.Identity.Mock.Endpoints
                 return Unavailable(context);
             }
 
+            await SignInBrowserAsync(context, principal, time).ConfigureAwait(false);
+
+            // Destino fijo construido por el servidor: ningún parámetro del formulario controla la URL.
+            // 303 evita que una recarga repita el POST de selección.
+            var location = QueryHelpers.AddQueryString(
+                context.Request.PathBase + Constants.Paths.Authorize,
+                new Dictionary<string, string?>
+                {
+                    [@"client_id"] = clientId,
+                    [@"request_uri"] = requestUri,
+                });
+            context.Response.Headers.Location = location;
+
+            return Results.StatusCode(StatusCodes.Status303SeeOther);
+        }
+
+        /// <summary>Emite la cookie SSO y conserva el identificador del navegador si la persona no cambia.</summary>
+        internal static async Task SignInBrowserAsync(HttpContext context, ClaimsPrincipal principal, TimeProvider time)
+        {
             var existingAuthentication = await context.AuthenticateAsync(
                 CookieAuthenticationDefaults.AuthenticationScheme).ConfigureAwait(false);
             string? browserId = null;
@@ -252,19 +271,6 @@ namespace G1.Identity.Mock.Endpoints
                 CookieAuthenticationDefaults.AuthenticationScheme,
                 principal,
                 properties).ConfigureAwait(false);
-
-            // Destino fijo construido por el servidor: ningún parámetro del formulario controla la URL.
-            // 303 evita que una recarga repita el POST de selección.
-            var location = QueryHelpers.AddQueryString(
-                context.Request.PathBase + Constants.Paths.Authorize,
-                new Dictionary<string, string?>
-                {
-                    [@"client_id"] = clientId,
-                    [@"request_uri"] = requestUri,
-                });
-            context.Response.Headers.Location = location;
-
-            return Results.StatusCode(StatusCodes.Status303SeeOther);
         }
 
         private static IResult InvalidRequest(HttpContext context) => Error(
@@ -315,7 +321,7 @@ namespace G1.Identity.Mock.Endpoints
         /// validar contra la aplicación registrada. Un mismo origen conserva la CSP estricta; un
         /// origen no registrado también falla cerrado.
         /// </remarks>
-        private static async Task<string?> TryGetValidatedRedirectOriginAsync(
+        internal static async Task<string?> TryGetValidatedRedirectOriginAsync(
             HttpContext context,
             IServiceProvider services,
             IAuthorizationContextBinder binder,

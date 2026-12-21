@@ -1,3 +1,4 @@
+using G1.Identity.Mock.Accounts;
 using System.Globalization;
 using G1.Identity.Mock.Fixtures;
 using G1.Identity.Mock.Persistence;
@@ -84,10 +85,12 @@ namespace G1.Identity.Mock.Endpoints
 
             var total = await dbContext.MockPersonas
                 .AsNoTracking()
+                .Where(persona => persona.FixtureVersion != LocalAccount.ProfileMarker)
                 .CountAsync(cancellationToken);
 
             var fixtureVersion = await dbContext.MockPersonas
                 .AsNoTracking()
+                .Where(persona => persona.FixtureVersion != LocalAccount.ProfileMarker)
                 .OrderBy(persona => persona.Key)
                 .Select(persona => persona.FixtureVersion)
                 .FirstOrDefaultAsync(cancellationToken)
@@ -108,6 +111,7 @@ namespace G1.Identity.Mock.Endpoints
 
             var personas = await dbContext.MockPersonas
                 .AsNoTracking()
+                .Where(persona => persona.FixtureVersion != LocalAccount.ProfileMarker)
                 .OrderBy(persona => persona.Key)
                 .Skip((int)skipCount)
                 .Take(pageSize)
@@ -223,17 +227,30 @@ namespace G1.Identity.Mock.Endpoints
             await _resetLock.WaitAsync(cancellationToken);
             try
             {
+                // Las personas registradas no son fixtures: el reset conserva su perfil, roles, permisos y contactos.
+                var accountIds = await dbContext.MockPersonas
+                    .Where(persona => persona.FixtureVersion == LocalAccount.ProfileMarker)
+                    .Select(persona => persona.UserId)
+                    .ToListAsync(cancellationToken);
                 var sessionTokens = await dbContext.SessionTokens.ToListAsync(cancellationToken);
                 var sessions = await dbContext.Sessions.ToListAsync(cancellationToken);
                 var auditEvents = await dbContext.AuditEvents.ToListAsync(cancellationToken);
                 var openIddictTokens = await dbContext.Set<OpenIddictEntityFrameworkCoreToken>().ToListAsync(cancellationToken);
                 var openIddictAuthorizations = await dbContext.Set<OpenIddictEntityFrameworkCoreAuthorization>().ToListAsync(cancellationToken);
                 var guardianDelegations = await dbContext.GuardianDelegations.ToListAsync(cancellationToken);
-                var contactChannelConsents = await dbContext.ContactChannelConsents.ToListAsync(cancellationToken);
-                var userPermissionAssignments = await dbContext.UserPermissionAssignments.ToListAsync(cancellationToken);
-                var roleAssignments = await dbContext.RoleAssignments.ToListAsync(cancellationToken);
+                var contactChannelConsents = await dbContext.ContactChannelConsents
+                    .Where(item => !accountIds.Contains(item.UserId))
+                    .ToListAsync(cancellationToken);
+                var userPermissionAssignments = await dbContext.UserPermissionAssignments
+                    .Where(item => !accountIds.Contains(item.UserId))
+                    .ToListAsync(cancellationToken);
+                var roleAssignments = await dbContext.RoleAssignments
+                    .Where(item => !accountIds.Contains(item.UserId))
+                    .ToListAsync(cancellationToken);
                 var rolePermissions = await dbContext.RolePermissions.ToListAsync(cancellationToken);
-                var personas = await dbContext.MockPersonas.ToListAsync(cancellationToken);
+                var personas = await dbContext.MockPersonas
+                    .Where(persona => persona.FixtureVersion != LocalAccount.ProfileMarker)
+                    .ToListAsync(cancellationToken);
                 var roles = await dbContext.Roles.ToListAsync(cancellationToken);
                 var permissions = await dbContext.Permissions.ToListAsync(cancellationToken);
                 var catalogSnapshots = await dbContext.CatalogSnapshots.ToListAsync(cancellationToken);

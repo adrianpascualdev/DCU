@@ -1,0 +1,51 @@
+# Fase B: cuentas locales (propuesta en revisión)
+
+Registro, verificación de correo, login con contraseña y recuperación, sobre ASP.NET Core Identity (ADR-0001). Está **desactivado por defecto**: sin la configuración de abajo, el host se comporta como en la fase A. No cambia el contrato OpenAPI 2.0.0 ni lo que usan G2, G3 y G4.
+
+## Probarlo
+
+Desde `src/G1.Identity.Mock`, en PowerShell:
+
+```powershell
+$env:Identity__LocalAccounts__Enabled = 'true'
+$env:Identity__LocalAccounts__MessageDirectory = "$env:TEMP\g1-correos"
+$env:Identity__LocalAccounts__DatabasePath = "$env:TEMP\g1-fase-b.db"
+dotnet run
+```
+
+1. Abre `https://localhost:7180/identity/account/register` y crea una cuenta.
+2. Abre el enlace del último fichero de `g1-correos` (los correos son simulados) y confirma.
+3. Inicia sesión desde una aplicación cliente: `/connect/authorize` lleva ahora a la página de login.
+
+Sin `DatabasePath`, las cuentas se pierden al reiniciar.
+
+## Cómo encaja
+
+- El código está en `src/G1.Identity.Mock/Accounts/`. Una cuenta son sus credenciales (`LocalAccount`) y un perfil en `MockPersonas` con el mismo `userId`, así que `/me`, los tokens y los contratos intergrupales funcionan sin cambios.
+- Una cuenta nueva no tiene roles ni permisos. `amr` vale `pwd`.
+- El selector, `mock_persona`, la lista de personas y el reset no alcanzan a las cuentas registradas.
+- Los enlaces de los correos usan el emisor configurado (`Identity:Issuer` u `OIDC_AUTHORITY`).
+
+## Seguridad
+
+- Contraseñas de 12 a 128 caracteres, guardadas con el hash de ASP.NET Core Identity. Se rechazan las muy previsibles.
+- Bloqueo de 15 minutos tras 5 fallos y límite de envíos por IP.
+- Las respuestas no dicen si un correo está registrado.
+- Cambiar la contraseña revoca las sesiones de G1 y la cookie SSO. Un token ya emitido sigue valiendo en otras API hasta su `exp`.
+- `MessageDirectory` contiene enlaces de un solo uso: no debe ser público.
+
+## Valores provisionales que debe decidir el equipo
+
+| Decisión | Valor provisional |
+| --- | --- |
+| D-007, menores | Solo se registran mayores de 18 años, por declaración propia. |
+| D-007, teléfono y términos | No se piden todavía. |
+| D-010, correo | Simulado en ficheros; se sustituye implementando `IAccountMessageSender`. |
+| ADR-0002, base de datos | SQLite opcional, creado con `EnsureCreated`, sin migraciones. |
+
+## Pendiente
+
+- Segundo factor (D-006) y verificación de teléfono.
+- Asignar roles a las personas registradas: no hay administración. En `Production` tampoco se cargan los catálogos de roles y permisos.
+- Migraciones, claves de firma persistentes y sesiones persistentes.
+- Revisión visual y de accesibilidad de las páginas en navegador (Playwright y axe-core).
