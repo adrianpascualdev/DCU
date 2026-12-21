@@ -130,6 +130,10 @@ cliente de inicio de sesión.
   Si se envía `post_logout_redirect_uri`, debe coincidir exactamente con la URI
   registrada. `POST /api/v1/identity/logout` revoca la sesión de la API. Como no hay
   refresh tokens para los clientes web, no hay canje silencioso que revocar.
+- Mientras la sesión SSO siga activa, `/connect/authorize` devuelve a la misma
+  persona. Para elegir otra, envía `prompt=login` (o `prompt=select_account`):
+  G1 muestra siempre el selector. No sustituye al logout: borrar solo la sesión
+  local o llamar a `/connect/revoke` no cierra la sesión SSO.
 
 ### Seguridad del almacenamiento
 
