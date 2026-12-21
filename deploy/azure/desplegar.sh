@@ -11,7 +11,7 @@ set -euo pipefail
 app="${1:?Indica el nombre de la aplicación, por ejemplo g1-identidad-rugby}"
 sku="${2:-F1}"
 location="${3:-spaincentral}"
-group="rg-$app"
+group="${GRUPO:-rg-$app}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$root/artifacts/azure"
 secrets="$HOME/.g1-azure/$app.env"

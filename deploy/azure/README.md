@@ -20,6 +20,12 @@ Un App Service Linux con .NET 10 y **una sola instancia**, porque las sesiones y
    deploy/azure/desplegar.sh g1-identidad-rugby F1
    ```
 
+El entorno actual está en Austria con B1, porque no había capacidad en España:
+
+   ```bash
+   GRUPO=rg-g1-identidad-rugby-eu deploy/azure/desplegar.sh g1-identidad-rugby B1 austriaeast
+   ```
+
 El script muestra la suscripción y pide confirmación antes de crear nada. Después publica y ejecuta `comprobar.sh`. Con `SOLO_PREPARAR=1` genera el paquete sin tocar Azure.
 
 Los secretos se generan una vez en `~/.g1-azure/<nombre>.env`, fuera del repositorio, y se reutilizan en los siguientes despliegues. Si se pierden y se generan otros, cambian las claves de firma y los secretos de servicio.
@@ -50,9 +56,14 @@ Los secretos se generan una vez en `~/.g1-azure/<nombre>.env`, fuera del reposit
 
 Sin estos ajustes el host usa claves efímeras y los límites de siempre, ahora contados por IP.
 
+## Comprobado en Azure (21 de diciembre de 2026)
+
+- Login completo de `g3-web`, y mismas claves de firma tras reiniciar.
+- 135 peticiones con una IP inventada distinta en cada `X-Forwarded-For`: el limitador las cuenta como un solo cliente y responde 429 al superar 120.
+- Mientras ese cliente está limitado, otro con distinta IP recibe 200.
+- HTTP redirige a HTTPS.
+
 ## Pendiente
 
-- Ejecutarlo en Azure: la plantilla compila, pero solo se ha ensayado en local, simulando el proxy.
-- Confirmar en App Service qué IP recibe el limitador.
 - Pipeline de GitHub Actions: necesita permisos de administración del repositorio y una identidad federada en Azure.
 - Las claves de Data Protection se guardan sin cifrar en el almacenamiento de la aplicación.
