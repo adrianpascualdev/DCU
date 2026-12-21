@@ -42,7 +42,7 @@ check "verificación de identidad con g3-service" 200 \
   "$(status --header "Authorization: Bearer $token" "$base/api/v1/identity/users/usr_coach_ana/verification")"
 
 codes=""
-for _ in $(seq 1 12); do codes+="$(status --data 'grant_type=client_credentials' "$base/connect/token") "; done
-check "12 peticiones de token seguidas sin 429" 0 "$(grep -c 429 <<< "$codes" || true)"
+for _ in $(seq 1 12); do codes+="$(status --user "g3-service:$G3_SERVICE_SECRET" --data 'grant_type=client_credentials&scope=identity.api' "$base/connect/token") "; done
+check "12 tokens válidos seguidos" 12 "$(grep -o 200 <<< "$codes" | wc -l | tr -d ' ')"
 
 [[ "$failed" == 0 ]] && echo "Todo correcto." || { echo "Hay comprobaciones fallidas." >&2; exit 1; }

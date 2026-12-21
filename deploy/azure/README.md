@@ -52,6 +52,6 @@ Sin estos ajustes el host usa claves efímeras y los límites de siempre, ahora 
 
 ## Pendiente
 
-- Ejecutarlo en una suscripción real: hasta ahora solo se ha ensayado en local, simulando el proxy.
+- Ejecutarlo en Azure: la plantilla compila, pero solo se ha ensayado en local, simulando el proxy.
 - Pipeline de GitHub Actions: necesita permisos de administración del repositorio y una identidad federada en Azure.
 - Las claves de Data Protection se guardan sin cifrar en el almacenamiento de la aplicación.

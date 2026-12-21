@@ -48,22 +48,39 @@ public sealed class DeploymentTests
         Assert.Equal(HttpStatusCode.OK, discovery.StatusCode);
     }
 
-    [Fact]
-    public async Task TokenLimitCanBeRaisedByConfiguration()
+    [Theory]
+    [InlineData(null, 10)]
+    [InlineData("13", 13)]
+    public async Task TokenLimitIsConfigurableAndKeepsItsDefault(string? configured, int expected)
     {
-        await using var host = await TokenValidationTests.OidcHost.CreateAsync(
-            _cancellation,
-            configuration: new Dictionary<string, string?> { ["Identity:RateLimits:Token"] = "50" });
-        using var client = host.CreateClient();
+        const string secret = "secreto-de-prueba-g3-service";
+        var configuration = new Dictionary<string, string?>
+        {
+            ["Identity:IntegrationClients:ServiceClients:0:ClientSecret"] = secret,
+        };
+        if (configured is not null)
+        {
+            configuration["Identity:RateLimits:Token"] = configured;
+        }
 
+        await using var host = await TokenValidationTests.OidcHost.CreateAsync(_cancellation, configuration: configuration);
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"g3-service:{secret}")));
+
+        // Peticiones válidas: las mal formadas se rechazan antes de llegar al limitador.
+        var results = new List<HttpStatusCode>();
         for (var attempt = 0; attempt < 15; attempt++)
         {
             using var response = await client.PostAsync(
                 "/connect/token",
-                new FormUrlEncodedContent([new("grant_type", "client_credentials")]),
+                new FormUrlEncodedContent([new("grant_type", "client_credentials"), new("scope", "identity.api")]),
                 _cancellation);
-            Assert.NotEqual(HttpStatusCode.TooManyRequests, response.StatusCode);
+            results.Add(response.StatusCode);
         }
+
+        Assert.All(results.Take(expected), status => Assert.Equal(HttpStatusCode.OK, status));
+        Assert.All(results.Skip(expected), status => Assert.Equal(HttpStatusCode.TooManyRequests, status));
     }
 
     [Fact]

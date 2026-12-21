@@ -55,6 +55,7 @@ read -r -p "Se creará o actualizará '$app' ($sku, $location) en esa suscripci�
 [[ "$answer" == "s" ]] || exit 1
 
 echo "==> Infraestructura"
+az provider register --namespace Microsoft.Web --wait
 az group create --name "$group" --location "$location" --output none
 # Los secretos van en un fichero temporal: en la línea de órdenes serían visibles para otros procesos.
 parameters="$work/parametros.json"
