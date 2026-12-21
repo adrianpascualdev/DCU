@@ -68,7 +68,24 @@ public sealed class LocalAccountsTests : IDisposable
         var body = JsonDocument.Parse(await me.Content.ReadAsStringAsync(_cancellation)).RootElement;
         Assert.Equal(userId, body.GetProperty("userId").GetString());
         Assert.True(body.GetProperty("emailVerified").GetBoolean());
-        Assert.Empty(body.GetProperty("roles").EnumerateArray());
+        Assert.Equal(["supporter"], body.GetProperty("roles").EnumerateArray().Select(role => role.GetString()));
+        Assert.Empty(body.GetProperty("permissions").EnumerateArray());
+
+        // El rol inicial no abre ningún recurso protegido.
+        foreach (var path in new[] { "users/usr_coach_ana/summary", "users/usr_coach_ana/verification", "users/lookup", "contacts/lookup" })
+        {
+            using var denied = new HttpRequestMessage(
+                path.EndsWith("lookup", StringComparison.Ordinal) ? HttpMethod.Post : HttpMethod.Get, $"/api/v1/identity/{path}");
+            denied.Headers.Authorization = request.Headers.Authorization;
+            if (denied.Method == HttpMethod.Post)
+            {
+                denied.Content = new StringContent(
+                    """{"purpose":"club-notification","userIds":["usr_coach_ana"]}""", System.Text.Encoding.UTF8, "application/json");
+            }
+
+            using var response = await client.SendAsync(denied, _cancellation);
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
 
         await using var scope = host.Services.CreateAsyncScope();
         var account = await scope.ServiceProvider.GetRequiredService<G1IdentityDbContext>()

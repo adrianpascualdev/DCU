@@ -82,7 +82,7 @@ namespace G1.Identity.Mock.Accounts
                 return errors;
             }
 
-            // El perfil y las credenciales se guardan juntos en el SaveChanges de CreateAsync.
+            // El perfil, el rol inicial y las credenciales se guardan juntos en el SaveChanges de CreateAsync.
             var profile = new MockPersona
             {
                 Key = account.Id,
@@ -92,13 +92,25 @@ namespace G1.Identity.Mock.Accounts
                 FixtureVersion = LocalAccount.ProfileMarker,
                 AuthenticationMethods = [PasswordMethod],
             };
+            // supporter no concede acceso ni permisos: los demás roles los asigna el administrador del club.
+            var initialRole = new RoleAssignment
+            {
+                AssignmentId = $"asg_{Guid.NewGuid():N}",
+                UserId = account.Id,
+                RoleCode = Constants.Roles.Supporter,
+                GrantedBy = @"system",
+                GrantedAt = account.CreatedAtUtc,
+                Reason = "Rol inicial del registro",
+            };
             database.MockPersonas.Add(profile);
+            database.RoleAssignments.Add(initialRole);
             try
             {
                 var created = await users.CreateAsync(account, password!);
                 if (!created.Succeeded)
                 {
                     database.Entry(profile).State = EntityState.Detached;
+                    database.Entry(initialRole).State = EntityState.Detached;
                     return created.Errors.Select(error => error.Description).ToArray();
                 }
             }

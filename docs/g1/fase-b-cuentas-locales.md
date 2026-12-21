@@ -22,7 +22,7 @@ Sin `DatabasePath`, las cuentas se pierden al reiniciar.
 ## Cómo encaja
 
 - El código está en `src/G1.Identity.Mock/Accounts/`. Una cuenta son sus credenciales (`LocalAccount`) y un perfil en `MockPersonas` con el mismo `userId`, así que `/me`, los tokens y los contratos intergrupales funcionan sin cambios.
-- Una cuenta nueva no tiene roles ni permisos. `amr` vale `pwd`.
+- Una cuenta nueva recibe solo el rol `supporter`, que en G1 no concede permisos ni acceso a recursos protegidos. `amr` vale `pwd`.
 - El selector, `mock_persona`, la lista de personas y el reset no alcanzan a las cuentas registradas.
 - Los enlaces de los correos usan el emisor configurado (`Identity:Issuer` u `OIDC_AUTHORITY`).
 
@@ -42,12 +42,12 @@ Sin `DatabasePath`, las cuentas se pierden al reiniciar.
 | --- | --- |
 | D-007, menores | Solo se registran mayores de 18 años, por declaración propia. |
 | D-007, teléfono y términos | No se piden todavía. |
-| D-010, correo | Simulado en ficheros; se sustituye implementando `IAccountMessageSender`. |
+| D-010, correo | Simulado en ficheros para la entrega (acordado). El envío real se configura implementando `IAccountMessageSender`. |
 | ADR-0002, base de datos | SQLite opcional, creado con `EnsureCreated`, sin migraciones. |
 
 ## Pendiente
 
-- Segundo factor (D-006) y verificación de teléfono.
-- Asignar roles a las personas registradas: no hay administración. En `Production` tampoco se cargan los catálogos de roles y permisos.
+- Segundo factor (D-006), verificación de teléfono y registro de menores: fuera de la entrega salvo que el profesor los exija.
+- Página para que el administrador del club asigne los siete roles comunes, con autorización y auditoría. `sports_manager` lo asigna G2; `kit_staff` y `communications_staff`, G4. La creación del primer administrador la define DEV1. En `Production` tampoco se cargan los catálogos de roles y permisos.
 - Migraciones y sesiones persistentes. Las claves de firma ya lo son si se configura `Identity:Deployment`.
 - Pruebas de navegador automáticas de estas páginas. El 21 de diciembre de 2026 se revisaron con Chromium y axe-core mediante un recorrido que no está en el repositorio: flujo completo, teclado, 320 px y modos claro y oscuro. Falta un lector de pantalla y Firefox.
