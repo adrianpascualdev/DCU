@@ -367,7 +367,8 @@ namespace G1.Identity.E2E
 
             var callback = await callbackTask;
             Assert.Equal(200, callback.Status);
-            await page.WaitForURLAsync($"{Callback}?*");
+            // La respuesta ya se ha recibido: esperar al evento Load puede perderlo si se disparó antes.
+            await page.WaitForURLAsync($"{Callback}?*", new() { WaitUntil = WaitUntilState.Commit });
             var query = QueryHelpers.ParseQuery(new Uri(callback.Url).Query);
             Assert.False(query.ContainsKey("error"));
             Assert.Equal(state, Assert.Single(query["state"]));
