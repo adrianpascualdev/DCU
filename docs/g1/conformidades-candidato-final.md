@@ -7,7 +7,7 @@
 - **Corrección de logout OIDC integrada**: `47d3244` (merge `fc53be6`)
 - **Correcciones de revisión**: `9096075ce5f7ae7a7a4957141cb9259c072bbd6f`
 - **Publicación técnica OpenAPI 2.0.0 / cierre DEV1**: `71173d4dc0e03c042bd37f1ae8f2a76cc73eb4d3`; PR #41 fusionada en `cdd7250c61674171e673997872b2609ec02ac40a` (2026-12-20T22:33:08Z) sobre `001-g1-identidad-contrato-mock`, con CI remota verde.
-- **Estado global**: PR #41 integrada en la rama común; `main` sin modificaciones. DEV4 aprobó formalmente `440c70c` y cerró T088/T089/T090/D-022 conjuntamente con la conformidad de DEV2 sobre D-022/T090 ya registrada. T083 queda cerrada por aceptación formal expresa de DEV2 sobre el HEAD `440c70c` con evidencia de 34/34 comprobaciones correctas. T093/T064/T065 quedan cerradas tras fusión y CI remota verde. T052 y T056 permanecen abiertas.
+- **Estado global**: PR #41 integrada en la rama común; `main` sin modificaciones. DEV4 aprobó formalmente `440c70c` y cerró T088/T089/T090/D-022 conjuntamente con la conformidad de DEV2 sobre D-022/T090 ya registrada. T083 queda cerrada por aceptación formal expresa de DEV2 sobre el HEAD `440c70c` con evidencia de 34/34 comprobaciones correctas. T093/T064/T065 quedan cerradas tras fusión y CI remota verde. **Actualización final 2026-12-21**: T052 queda cerrada con matriz 23/23 y evidencia en [`cierre-final-g1-2.0.0.md`](./cierre-final-g1-2.0.0.md); el resto de tareas abiertas se cerraron con evidencia objetiva salvo **T056**, que permanece abierta por no existir ejecución programada en `main` (92/93 cerradas).
 
 ## Conformidades expresamente comunicadas
 

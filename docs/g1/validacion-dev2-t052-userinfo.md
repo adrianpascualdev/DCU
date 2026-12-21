@@ -64,3 +64,29 @@ Estos son resultados locales del worktree de esta rama. No son resultados de CI 
 - **NuGet / secretos**: sin paquetes vulnerables y sin hallazgos de secretos; `git diff --check` OK.
 - **T052**: **permanece abierta**; no se marca como completada y sigue pendiente la validación HTTP éxito/error contra esquema de todas las operaciones.
 - **D-022/T090**: conformidad de DEV2 registrada en `conformidades-candidato-final.md`; T090 no se cierra en esta integración.
+
+## Cierre final de T052 (2026-12-21)
+
+Sobre la común `b0f663ecee1100baa4a022a135521078cec5f6dc` se completó la
+matriz de las 23 operaciones de `openapi.v2.yaml`:
+
+- `OpenIddictConfigurationTests` provoca fallo propio de discovery y JWKS y
+  valida el `500 application/problem+json`; mantiene el `200` contra esquema.
+- `PkceFlowTests` valida el `302` de autorización con `Location` y
+  `Cache-Control: no-store`, y los errores `400 OAuthError` JSON.
+- `TokenValidationTests` valida `/connect/token` 200 con cabeceras y esquema,
+  y UserInfo GET/POST 200/401 (cabeceras y cuerpo vacío).
+- `RefreshTokenFlowTests` valida revocación 200 vacía y error 400 JSON.
+- `LogoutFlowTests` valida GET 200 HTML de confirmación con `Cache-Control`
+  y POST 204/302/400 contra `openapi.v2.yaml`; el contrato documenta el
+  `200 text/html` añadido de forma aditiva.
+- Se corrigieron defectos concretos detectados: cabeceras `no-store` en
+  respuestas OIDC, normalización a JSON de errores OAuth no redirigidos y
+  validación de entradas de token revocadas en `/me` (con `InvalidTokenTests`).
+
+Resultado final: **T052 cerrada**, matriz **23/23** operaciones con éxito y
+error contra esquema; ContractTests **480 total, 479 correctas, 1 omitida
+(T061 sin host), 0 fallidas**; `PerformanceTests` aparte **1/1** con p95
+**3.652 ms**. `openapi.v1.yaml` permanece sin cambios y `oasdiff` conserva
+las seis diferencias conocidas. Véase
+[`cierre-final-g1-2.0.0.md`](./cierre-final-g1-2.0.0.md).

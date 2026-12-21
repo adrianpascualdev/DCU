@@ -31,6 +31,7 @@ La 2.0.0 no es solo aditiva: cambia el modelo de clientes, la audiencia de los t
 
 ## Cambios aditivos
 
+- `GET /connect/logout` documenta la respuesta `200 text/html` del formulario de confirmación que ya devolvía el runtime; el POST confirmado mantiene `302`/`204` y el GET no revoca sesión por sí solo. La corrección no añade una incompatibilidad detectada por `oasdiff` (la lista estricta de seis diferencias se conserva).
 - `GET /api/v1/identity/users/{userId}/verification` (G3).
 - `GET /api/v1/identity/me/delegations/{subjectUserId}` (G2 y G3).
 - `POST /api/v1/identity/contacts/lookup` (G4).

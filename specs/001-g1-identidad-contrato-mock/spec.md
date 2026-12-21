@@ -421,7 +421,7 @@ La verificación de versiones y la evidencia de compatibilidad se documentan en 
 | POST | `/connect/token` | `client_id` y secreto si es confidencial | Canje de código y refresco | 200 | 400, 401, 429 |
 | GET | `/connect/userinfo` | Bearer | Claims OIDC del usuario | 200 | 401 |
 | POST | `/connect/revoke` | `client_id` y secreto si es confidencial | Revocación de token | 200 | 400, 401 |
-| GET, POST | `/connect/logout` | Sesión o `id_token_hint` | Fin de sesión OIDC | 302, 204 | 400 |
+| GET, POST | `/connect/logout` | Sesión o `id_token_hint` | Fin de sesión OIDC (el GET muestra la confirmación; el POST la completa) | 200 HTML de confirmación; 302, 204 | 400 |
 
 `/connect/introspect` no forma parte de v1. La introspección podrá añadirse de forma aditiva en una versión posterior si se ratifica D-005 para producción. La validación JWT con JWKS no aporta revocación inmediata: un access token sigue siendo aceptado hasta su `exp`.
 

@@ -74,6 +74,56 @@ namespace G1.Identity.ContractTests
         }
 
         /// <summary>
+        /// Comprueba que discover y JWKS devuelven el problema 500 contractual si falla su propia operación.
+        /// </summary>
+        [Theory]
+        [InlineData(@"/.well-known/openid-configuration", true)]
+        [InlineData(@"/.well-known/jwks.json", false)]
+        public async Task DiscoveryAndJwksErrorsMatchTheContractProblem(string path, bool failConfiguration)
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var host = await TokenValidationTests.OidcHost.CreateAsync(
+                cancellationToken,
+                configureServices: services =>
+                {
+                    services.AddOpenIddict().AddServer(options =>
+                    {
+                        if (failConfiguration)
+                        {
+                            options.AddEventHandler(
+                                OpenIddictServerHandlerDescriptor
+                                    .CreateBuilder<OpenIddictServerEvents.HandleConfigurationRequestContext>()
+                                    .UseSingletonHandler<FailingConfigurationHandler>()
+                                    .SetOrder(OpenIddictServerHandlers.Discovery.HandleConfigurationRequest.Descriptor.Order + 500)
+                                    .Build());
+                        }
+                        else
+                        {
+                            options.AddEventHandler(
+                                OpenIddictServerHandlerDescriptor
+                                    .CreateBuilder<OpenIddictServerEvents.HandleJsonWebKeySetRequestContext>()
+                                    .UseSingletonHandler<FailingJwksHandler>()
+                                    .SetOrder(OpenIddictServerHandlers.Discovery.HandleJsonWebKeySetRequest.Descriptor.Order + 500)
+                                    .Build());
+                        }
+                    });
+                });
+
+            using var response = await host.Client.GetAsync(path, cancellationToken);
+
+            await ContractResponseAssertions.MatchesAsync(
+                response,
+                path,
+                @"get",
+                HttpStatusCode.InternalServerError,
+                cancellationToken);
+
+            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            Assert.Equal(@"identity.internal_error", problem.RootElement.GetProperty(@"code").GetString());
+            Assert.Equal(500, problem.RootElement.GetProperty(@"status").GetInt32());
+        }
+
+        /// <summary>
         /// Publica el descubrimiento y las claves públicas de firma sin requerir una persona autenticada.
         /// </summary>
         [Fact]
@@ -147,6 +197,24 @@ namespace G1.Identity.ContractTests
             {
                 await app.StopAsync(cancellationToken);
                 await app.DisposeAsync();
+            }
+        }
+
+        private sealed class FailingConfigurationHandler
+            : IOpenIddictServerHandler<OpenIddictServerEvents.HandleConfigurationRequestContext>
+        {
+            public ValueTask HandleAsync(OpenIddictServerEvents.HandleConfigurationRequestContext context)
+            {
+                throw new InvalidOperationException(@"Fallo controlado de discover en la prueba T052.");
+            }
+        }
+
+        private sealed class FailingJwksHandler
+            : IOpenIddictServerHandler<OpenIddictServerEvents.HandleJsonWebKeySetRequestContext>
+        {
+            public ValueTask HandleAsync(OpenIddictServerEvents.HandleJsonWebKeySetRequestContext context)
+            {
+                throw new InvalidOperationException(@"Fallo controlado de JWKS en la prueba T052.");
             }
         }
 

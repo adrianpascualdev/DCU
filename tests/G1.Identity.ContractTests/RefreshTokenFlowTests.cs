@@ -488,6 +488,12 @@ namespace G1.Identity.ContractTests
 
             using var revoked = await RevokeAsync(host, issued.RefreshToken, cancellationToken);
             Assert.Equal(HttpStatusCode.OK, revoked.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                revoked,
+                "/connect/revoke",
+                "post",
+                HttpStatusCode.OK,
+                cancellationToken);
             await AssertEmptyResponseAsync(revoked, cancellationToken);
             Assert.True(sessions.IsRefreshTokenActive(issued.SessionId, tokenId));
 
@@ -496,6 +502,12 @@ namespace G1.Identity.ContractTests
 
             using var repeated = await RevokeAsync(host, issued.RefreshToken, cancellationToken);
             Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                repeated,
+                "/connect/revoke",
+                "post",
+                HttpStatusCode.OK,
+                cancellationToken);
             await AssertEmptyResponseAsync(repeated, cancellationToken);
             using var unknown = await RevokeAsync(host, "unknown-refresh-token", cancellationToken);
             Assert.Equal(HttpStatusCode.OK, unknown.StatusCode);
@@ -506,6 +518,13 @@ namespace G1.Identity.ContractTests
                 ["client_id"] = MockClients.ClientId,
             }), cancellationToken);
             Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                invalid,
+                "/connect/revoke",
+                "post",
+                HttpStatusCode.BadRequest,
+                cancellationToken,
+                validateHeaders: true);
             using var error = JsonDocument.Parse(await invalid.Content.ReadAsStringAsync(cancellationToken));
             Assert.Equal(OpenIddictConstants.Errors.InvalidRequest, error.RootElement.GetProperty("error").GetString());
         }
@@ -636,6 +655,14 @@ namespace G1.Identity.ContractTests
         private static async Task AssertInvalidGrantAsync(HttpResponseMessage response, CancellationToken cancellationToken)
         {
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var request = Assert.IsType<HttpRequestMessage>(response.RequestMessage);
+            await ContractResponseAssertions.MatchesAsync(
+                response,
+                request.RequestUri!.AbsolutePath,
+                request.Method.Method,
+                HttpStatusCode.BadRequest,
+                cancellationToken,
+                validateHeaders: true);
             using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
             Assert.Equal(OpenIddictConstants.Errors.InvalidGrant, body.RootElement.GetProperty("error").GetString());
             Assert.False(body.RootElement.TryGetProperty("access_token", out _));

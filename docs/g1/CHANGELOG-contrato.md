@@ -38,6 +38,10 @@ la validación con proveedores o consumidores externos.
   GET. Ambos usan `401` sin cuerpo con `WWW-Authenticate`; UserInfo no publica
   `roles`. La corrección del `401` es la sexta diferencia de `oasdiff`, además
   de los cinco cambios intencionados descritos en [`MIGRATION-v2.md`][migracion].
+- `GET /connect/logout` documenta su respuesta real `200 text/html` de
+  confirmación (con `Cache-Control: no-store`), sin revocar la sesión hasta el
+  POST protegido con antiforgery. Es un cambio aditivo que no altera las seis
+  diferencias estrictas de `oasdiff`.
 
 ### Cambiado
 
@@ -168,8 +172,7 @@ adicionales ni navegación común.
    incompatibles. Actualiza el README del contrato, la [guía de consumo][guia],
    este historial y los ejemplos según el cambio.
 
-**Revisión pendiente:** DEV1 debe confirmar la exactitud contractual de la
-entrada `1.0.0` y de la política de versionado (T063/FR-050).
+**Revisión:** DEV1 confirmó el 2026-12-21 la exactitud contractual de la entrada `1.0.0`, la política de versionado, la entrada `2.0.0` y la documentación del logout GET/POST frente a `openapi.v2.yaml`, `MIGRATION-v2.md` y la guía de consumo. La revisión no modifica las decisiones abiertas ni declara conformidades externas.
 
 [openapi]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
 [openapi2]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml

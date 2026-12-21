@@ -54,6 +54,7 @@ namespace G1.Identity.Mock.Endpoints
             IAuthorizationContextBinder binder,
             CancellationToken cancellationToken)
         {
+            context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
             var request = context.GetOpenIddictServerRequest();
             if (request is null)
             {
@@ -148,6 +149,7 @@ namespace G1.Identity.Mock.Endpoints
             IUserPermissionAssignmentService assignments,
             CancellationToken cancellationToken)
         {
+            context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
             var request = context.GetOpenIddictServerRequest();
             if (request is null)
             {
@@ -219,6 +221,7 @@ namespace G1.Identity.Mock.Endpoints
 
         private static async Task<IResult> UserInfoAsync(HttpContext context)
         {
+            context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
             var authentication = await context.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
             if (!authentication.Succeeded || authentication.Principal is null)
             {
@@ -244,6 +247,7 @@ namespace G1.Identity.Mock.Endpoints
             ILogoutConfirmationContextStore confirmations,
             IAntiforgery antiforgery)
         {
+            context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
             var request = context.GetOpenIddictServerRequest();
             if (request is null)
             {

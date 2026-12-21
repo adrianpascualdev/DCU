@@ -23,6 +23,13 @@ namespace G1.Identity.ContractTests
 
             using var confirmation = await StartLogoutAsync(host.Client, issued.IdToken, MockClients.PostLogoutRedirectUri, "logout-state", cancellationToken);
             Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                confirmation,
+                "/connect/logout",
+                "get",
+                HttpStatusCode.OK,
+                cancellationToken,
+                validateHeaders: true);
             var fields = ExtractFields(await confirmation.Content.ReadAsStringAsync(cancellationToken));
             Assert.True(fields.ContainsKey("confirmationId"));
             Assert.True(fields.ContainsKey("__RequestVerificationToken"));
@@ -36,6 +43,13 @@ namespace G1.Identity.ContractTests
 
             using var completed = await CompleteLogoutAsync(host.Client, fields, cancellationToken);
             Assert.Equal(HttpStatusCode.Redirect, completed.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                completed,
+                "/connect/logout",
+                "post",
+                HttpStatusCode.Redirect,
+                cancellationToken,
+                validateHeaders: true);
             var redirect = new Uri(Assert.Single(completed.Headers.GetValues("Location")));
             Assert.Equal(MockClients.PostLogoutRedirectUri, redirect.GetLeftPart(UriPartial.Path));
             Assert.Equal("logout-state", QueryHelpers.ParseQuery(redirect.Query)["state"].ToString());
@@ -52,8 +66,21 @@ namespace G1.Identity.ContractTests
 
             using var confirmation = await StartLogoutAsync(host.Client, null, null, null, cancellationToken);
             Assert.Equal(HttpStatusCode.OK, confirmation.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                confirmation,
+                "/connect/logout",
+                "get",
+                HttpStatusCode.OK,
+                cancellationToken,
+                validateHeaders: true);
             using var completed = await CompleteLogoutAsync(host.Client, ExtractFields(await confirmation.Content.ReadAsStringAsync(cancellationToken)), cancellationToken);
             Assert.Equal(HttpStatusCode.NoContent, completed.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                completed,
+                "/connect/logout",
+                "post",
+                HttpStatusCode.NoContent,
+                cancellationToken);
             Assert.False(completed.Headers.Location?.IsAbsoluteUri ?? false);
             Assert.Null(completed.Headers.Location);
             using var renewal = await RenewAsync(host.Client, issued.RefreshToken, cancellationToken);
@@ -91,6 +118,13 @@ namespace G1.Identity.ContractTests
 
             using var response = await StartLogoutAsync(client, null, null, null, cancellationToken);
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                response,
+                "/connect/logout",
+                "get",
+                HttpStatusCode.BadRequest,
+                cancellationToken,
+                validateHeaders: true);
         }
 
         [Fact]
@@ -122,10 +156,24 @@ namespace G1.Identity.ContractTests
 
             using var invalidPost = await host.Client.PostAsync("/connect/logout", new FormUrlEncodedContent(missingAntiforgery), cancellationToken);
             Assert.Equal(HttpStatusCode.BadRequest, invalidPost.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                invalidPost,
+                "/connect/logout",
+                "post",
+                HttpStatusCode.BadRequest,
+                cancellationToken,
+                validateHeaders: true);
             using var completed = await CompleteLogoutAsync(host.Client, fields, cancellationToken);
             Assert.Equal(HttpStatusCode.Redirect, completed.StatusCode);
             using var reused = await CompleteLogoutAsync(host.Client, fields, cancellationToken);
             Assert.Equal(HttpStatusCode.BadRequest, reused.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                reused,
+                "/connect/logout",
+                "post",
+                HttpStatusCode.BadRequest,
+                cancellationToken,
+                validateHeaders: true);
             using var renewal = await RenewAsync(host.Client, issued.RefreshToken, cancellationToken);
             await AssertInvalidGrantAsync(renewal, cancellationToken);
         }
@@ -676,6 +724,14 @@ namespace G1.Identity.ContractTests
         private static async Task AssertInvalidGrantAsync(HttpResponseMessage response, CancellationToken cancellationToken)
         {
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var request = Assert.IsType<HttpRequestMessage>(response.RequestMessage);
+            await ContractResponseAssertions.MatchesAsync(
+                response,
+                request.RequestUri!.AbsolutePath,
+                request.Method.Method,
+                HttpStatusCode.BadRequest,
+                cancellationToken,
+                validateHeaders: true);
             using var error = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
             Assert.Equal("invalid_grant", error.RootElement.GetProperty("error").GetString());
         }

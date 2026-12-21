@@ -125,9 +125,10 @@ cliente de inicio de sesión.
   `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND`, `NOT_FOUND`,
   `RATE_LIMITED`. Los endpoints existentes conservan `identity.*`, incluido
   `identity.internal_error`. Consulta la [nota de migración][migracion].
-- `GET`/`POST /connect/logout` cierra la sesión del proveedor. Si se envía
-  `post_logout_redirect_uri`, debe coincidir exactamente con la URI registrada.
-  `POST /api/v1/identity/logout` revoca la sesión de la API. Como no hay
+- `GET /connect/logout` muestra la confirmación de cierre y no revoca por sí
+  solo; el `POST /connect/logout` confirmado cierra la sesión del proveedor.
+  Si se envía `post_logout_redirect_uri`, debe coincidir exactamente con la URI
+  registrada. `POST /api/v1/identity/logout` revoca la sesión de la API. Como no hay
   refresh tokens para los clientes web, no hay canje silencioso que revocar.
 
 ### Seguridad del almacenamiento
@@ -464,16 +465,17 @@ UserInfo, un `204` o el `200` vacío de `/connect/revoke`.
   `DELETE /api/v1/identity/sessions/{sessionId}` o envía
   `{"keepCurrentSession":true}` a `POST /api/v1/identity/sessions/revoke-all`
   para conservar la actual. La API devuelve `204` en éxito.
-- `GET` o `POST /connect/logout` cierra la sesión del proveedor OIDC. Si
-  envías `post_logout_redirect_uri`, debe coincidir exactamente con una URI
+- `GET /connect/logout` muestra el formulario de confirmación y no revoca por
+  sí solo; `POST /connect/logout` con el contexto confirmado cierra la sesión
+  del proveedor OIDC y elimina sus cookies. Si envías
+  `post_logout_redirect_uri`, debe coincidir exactamente con una URI
   registrada. `POST /connect/revoke` revoca un token mediante RFC 7009; su
   `200` vacío tampoco distingue un token ya inválido.
-- En G1, la revocación de la sesión o del refresh debe surtir efecto en la
+- En G1, la revocación de la sesión o del refresh surte efecto en la
   siguiente validación: tras el logout, `/me`, `/summary` y `/lookup` rechazan
   la sesión con `401 identity.session.invalid`, y el refresh revocado no puede
-  volver a canjearse. Las pruebas de contrato de la rama cubren la revocación
-  con sesiones de prueba; falta repetirlo con sesiones emitidas por el
-  proveedor integrado.
+  volver a canjearse. Las pruebas de contrato y la validación controlada del
+  2026-12-21 lo comprobaron con sesiones emitidas por el proveedor integrado.
 - Un access token JWT ya emitido puede seguir siendo válido en otra API que
   lo acepte expresamente y lo valide de forma local hasta su `exp`. Su vida
   por defecto es de cinco minutos en desarrollo y pruebas. No hay
@@ -502,21 +504,23 @@ consumidor de prueba cambió de emisor, cliente y firma sin cambiar su
 código de negocio, con discovery y JWKS controlados. La sustitución de un
 proveedor desplegado por el servidor definitivo sigue sin verificarse.
 
-## Validación pendiente
+## Validación y revisión de la guía
 
-- **DEV1:** T064/T065/T093 se cerraron tras la fusión de la PR #41. Véanse
-  la [evidencia técnica](./cierre-dev1-t093-t064-t065.md) y el
-  [registro de cierre](./clasificacion-tareas-cierre-2.0.0.md).
-  La revisión externa de esta guía y del CHANGELOG sigue pendiente.
-- **DEV5:** el E2E local de `/me` y rechazo tras el logout pasó en `440c70c`;
-  la aceptación de US6 y el cierre de T053/T092 siguen pendientes.
-- **G2, G3 o G4:** cuando el host integre el registro del cliente, OIDC,
-  fixtures y `/me`, seguir la guía desde un clon y registrar un `200` de
-  `/me` en 15 minutos o menos (SC-001). Falta además ejecutar con el host
-  integrado las comprobaciones de audiencias, contacto y revocación.
+- **Revisión contractual DEV1 (2026-12-21):** la guía, el CHANGELOG y
+  `openapi.v2.yaml` se contrastaron con `MIGRATION-v2.md`; se revisaron
+  clientes, PKCE, audiencias, permisos explícitos, errores, logout con
+  confirmación y almacenamiento. El quickstart controlado completó SC-001 y
+  las secciones 5–9 y 17; el detalle está en
+  [`cierre-final-g1-2.0.0.md`](./cierre-final-g1-2.0.0.md).
+- **DEV1/DEV5:** T052, T053, T054, T057, T061, T062, T070, T072 y T092
+  quedaron cubiertas con la suite final (ContractTests 480/479/1, E2E
+  Chromium/Firefox 28/22/6/0, OAuth 6/6 por navegador, T061 p95 3.652 ms).
+- **G2, G3 o G4:** la validación externa con consumidores reales y despliegue
+  en Azure sigue fuera de esta guía; no se declara conformidad externa.
 - **2.0.0 vigente en runtime:** publicada en `/openapi/v1.json` con los cinco
-  clientes, la emisión y los tres endpoints intergrupales. El cierre de T083
-  con **34/34** no acredita la aceptación externa de los grupos consumidores.
+  clientes, la emisión y los tres endpoints intergrupales; T083 **34/34** es
+  evidencia técnica y no acredita aceptación externa de los grupos
+  consumidores.
 - **T056:** las ejecuciones programadas existentes en `main` corresponden a
   `main@dac8e40`; no existe una ejecución programada de esta rama/PR y no se
   declara superada por ello.
