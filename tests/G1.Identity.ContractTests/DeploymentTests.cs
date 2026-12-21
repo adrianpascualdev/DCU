@@ -6,6 +6,8 @@ using System.Text.Json;
 using G1.Identity.Mock.Hosting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using OpenIddict.Abstractions;
 
 namespace G1.Identity.ContractTests;
 
@@ -110,6 +112,40 @@ public sealed class DeploymentTests
             _cancellation);
 
         Assert.Equal(accepted ? HttpStatusCode.Redirect : HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task EachClientAcceptsOnlyItsOwnReturnUris()
+    {
+        string[] clients = ["g2-web", "g3-web", "g4-web"];
+        var configuration = new Dictionary<string, string?>();
+        for (var index = 0; index < clients.Length; index++)
+        {
+            var section = $"Identity:IntegrationClients:WebClients:{index}";
+            configuration[$"{section}:AdditionalRedirectUris:0"] = $"https://{clients[index]}.example.test/auth/callback";
+            configuration[$"{section}:AdditionalPostLogoutRedirectUris:0"] = $"https://{clients[index]}.example.test/auth/logout-callback";
+        }
+
+        await using var host = await TokenValidationTests.OidcHost.CreateAsync(_cancellation, configuration: configuration);
+        await using var scope = host.Services.CreateAsyncScope();
+        var manager = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+
+        foreach (var client in clients)
+        {
+            var application = await manager.FindByClientIdAsync(client, _cancellation);
+            Assert.NotNull(application);
+            foreach (var owner in clients)
+            {
+                var login = $"https://{owner}.example.test/auth/callback";
+                var logout = $"https://{owner}.example.test/auth/logout-callback";
+                Assert.Equal(client == owner, await manager.ValidateRedirectUriAsync(application, login, _cancellation));
+                Assert.Equal(client == owner, await manager.ValidatePostLogoutRedirectUriAsync(application, logout, _cancellation));
+
+                // Una URI de login no vale para el logout, ni al revés.
+                Assert.False(await manager.ValidateRedirectUriAsync(application, logout, _cancellation));
+                Assert.False(await manager.ValidatePostLogoutRedirectUriAsync(application, login, _cancellation));
+            }
+        }
     }
 
     [Theory]
