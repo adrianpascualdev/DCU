@@ -72,7 +72,7 @@ resource settings 'Microsoft.Web/sites/config@2023-12-01' = {
     Identity__Deployment__EncryptionKey: encryptionKey
     Identity__Deployment__DataProtectionDirectory: '/home/g1/data-protection'
     Identity__Deployment__TestAccessPassword: testAccessPassword
-    // Los índices siguen el orden de ServiceClients en appsettings.Testing.json.
+    // Los índices siguen el orden de ServiceClients en clientes.json.
     Identity__IntegrationClients__ServiceClients__0__ClientSecret: g3ServiceSecret
     Identity__IntegrationClients__ServiceClients__1__ClientSecret: g4ServiceSecret
   }

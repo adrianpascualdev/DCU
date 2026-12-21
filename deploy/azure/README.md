@@ -34,7 +34,7 @@ Los secretos se generan una vez en `~/.g1-azure/<nombre>.env`, fuera del reposit
 | G4 | `g4-web`, scope `openid profile g4.api`, audiencia `g4-api`; por privado, el secreto de `g4-service`. |
 
 - El `issuer` de discovery y de los tokens termina en `/`. Validad el valor de discovery, no una copia escrita a mano.
-- Los frontends siguen en `https://localhost:5173`. Para registrar una web publicada, cambia sus URI y `Cors:AllowedOrigins` en `appsettings.Testing.json` y vuelve a desplegar.
+- Los frontends siguen en `https://localhost:5173`. Para registrar una web publicada, cambia sus URI y `Cors:AllowedOrigins` en `clientes.json` y vuelve a desplegar.
 - El navegador pide la contraseña de pruebas al elegir persona. El usuario puede ser cualquiera.
 
 ## Qué resuelve de la auditoría de Azure
@@ -44,7 +44,7 @@ Los secretos se generan una vez en `~/.g1-azure/<nombre>.env`, fuera del reposit
 | Proxy HTTPS | `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`: discovery y las cookies usan la URL pública. |
 | Claves efímeras | `Identity:Deployment:SigningKey` y `EncryptionKey`. |
 | Data Protection | `Identity:Deployment:DataProtectionDirectory`, en el almacenamiento persistente. |
-| Clientes y CORS | `appsettings.Testing.json` de esta carpeta. |
+| Clientes y CORS | `clientes.json` de esta carpeta. |
 | Restricción de acceso | `Identity:Deployment:TestAccessPassword` protege el selector y los endpoints del mock. |
 | Límite de peticiones | Por IP y configurable en `Identity:RateLimits`; aquí, 120 por minuto. |
 

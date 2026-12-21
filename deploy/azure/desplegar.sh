@@ -41,7 +41,7 @@ echo "==> Compilando"
 rm -rf "$work"
 mkdir -p "$work"
 dotnet publish "$root/src/G1.Identity.Mock" -c Release -o "$work/app"
-cp "$root/deploy/azure/appsettings.Testing.json" "$work/app/"
+cp "$root/deploy/azure/clientes.json" "$work/app/appsettings.Testing.json"
 test -f "$work/app/wwwroot/selector/index.html" || { echo "Falta el selector en el paquete." >&2; exit 1; }
 
 if [[ "${SOLO_PREPARAR:-0}" == "1" ]]; then
