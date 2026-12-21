@@ -47,5 +47,5 @@ Sin `DatabasePath`, las cuentas se pierden al reiniciar.
 
 - Segundo factor (D-006) y verificación de teléfono.
 - Asignar roles a las personas registradas: no hay administración. En `Production` tampoco se cargan los catálogos de roles y permisos.
-- Migraciones, claves de firma persistentes y sesiones persistentes.
-- Revisión visual y de accesibilidad de las páginas en navegador (Playwright y axe-core).
+- Migraciones y sesiones persistentes. Las claves de firma ya lo son si se configura `Identity:Deployment`.
+- Pruebas de navegador automáticas de estas páginas. El 21 de diciembre de 2026 se revisaron con Chromium y axe-core mediante un recorrido que no está en el repositorio: flujo completo, teclado, 320 px y modos claro y oscuro. Falta un lector de pantalla y Firefox.

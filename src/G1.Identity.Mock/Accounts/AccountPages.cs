@@ -8,19 +8,19 @@ namespace G1.Identity.Mock.Accounts
     internal static class AccountPages
     {
         internal const string Styles = """
-            :root { color-scheme: light dark; --accent: #0b5cad; --on-accent: #fff; --danger: #b3261e; --border: #767b84; }
-            @media (prefers-color-scheme: dark) { :root { --accent: #8abfff; --on-accent: #06203d; --danger: #ffb4ab; --border: #a0a5ae; } }
-            body { font-family: system-ui, sans-serif; line-height: 1.5; margin: 0; }
+            :root { color-scheme: light dark; --accent: #0b5cad; --on-accent: #fff; --danger: #b3261e; --border: #767b84; --background: #fff; --text: #1a1c1f; }
+            @media (prefers-color-scheme: dark) { :root { --accent: #8abfff; --on-accent: #06203d; --danger: #ffb4ab; --border: #a0a5ae; --background: #15181c; --text: #eceef1; } }
+            body { font-family: system-ui, sans-serif; line-height: 1.5; margin: 0; background: var(--background); color: var(--text); }
             main { max-width: 26rem; margin: 0 auto; padding: 2rem 1rem; }
             .field { margin: 0 0 1rem; }
             label { display: block; font-weight: 600; }
             .check label { display: inline; font-weight: 400; }
-            input:not([type=checkbox]) { box-sizing: border-box; width: 100%; font: inherit; padding: .6rem; border: 1px solid var(--border); border-radius: .375rem; }
+            input:not([type=checkbox]) { box-sizing: border-box; width: 100%; font: inherit; padding: .6rem; border: 1px solid var(--border); border-radius: .375rem; background: var(--background); color: var(--text); }
             button { width: 100%; font: inherit; font-weight: 600; padding: .7rem; border: 0; border-radius: .375rem; background: var(--accent); color: var(--on-accent); cursor: pointer; }
             a { color: var(--accent); }
             .hint { font-size: .9rem; margin: .25rem 0 0; }
             .errors { border: 2px solid var(--danger); color: var(--danger); border-radius: .375rem; padding: .75rem 1rem; margin-bottom: 1rem; }
-            .errors ul { margin: 0; padding-left: 1rem; }
+            .errors ul { margin: 0; padding: 0; list-style: none; }
             :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
             """;
 
