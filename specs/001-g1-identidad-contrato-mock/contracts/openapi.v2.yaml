@@ -119,7 +119,7 @@ x-oauth-clients:
     browser: true
     refreshTokens: false
     defaultAudience: g4-api
-    scopes: [openid, profile, identity.api, g4.api]
+    scopes: [openid, profile, identity.api, g4.api, deportiva.api, socios.api]
     redirectUris: [https://localhost:5173/auth/callback]
     postLogoutRedirectUris: [https://localhost:5173/auth/logout-callback]
   - clientId: g3-service
@@ -315,6 +315,8 @@ paths:
             permitido al cliente. `g2-web` solo puede solicitar `deportiva.api`; no se le
             permite `identity.api` mientras D-019 siga pendiente. `g3-web` y `g4-web`
             pueden solicitar `identity.api` en un flujo separado de su API de módulo.
+            `g4-web` puede solicitar además `deportiva.api` y `socios.api`, siempre en
+            autorizaciones separadas; G2 y G3 deciden los permisos en su API.
             `email` solo se admite si el cliente lo tiene registrado y una función lo
             necesita. `offline_access` se rechaza con `invalid_scope`.
         - name: state

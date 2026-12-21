@@ -40,7 +40,7 @@ Los clientes web usan `token_endpoint_auth_method=none`, no tienen secreto y no 
 | API de socios G3 | `socios-api` | `socios.api` |
 | API de G4 | `g4-api` | `g4.api` |
 
-- Cada access token tiene **una sola audiencia**: la del único scope de recurso pedido. Pedir dos scopes de recurso devuelve `invalid_scope`.
+- Cada access token tiene **una sola audiencia**: la del único scope de recurso pedido. Pedir dos scopes de recurso devuelve `invalid_request`.
 - Scopes OIDC: `openid profile`; `email` solo si una función lo necesita. `offline_access` está deshabilitado en la primera versión: no se emiten refresh tokens a los frontends.
 - `permissions` son concesiones explícitas, no se deducen de los roles, y cada token solo lleva las de su audiencia.
 
