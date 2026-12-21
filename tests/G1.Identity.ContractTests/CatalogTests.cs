@@ -43,7 +43,8 @@ namespace G1.Identity.ContractTests
             using var conditional = new HttpRequestMessage(HttpMethod.Get, Constants.Paths.RoleCatalog);
             conditional.Headers.TryAddWithoutValidation(Constants.Headers.IfNoneMatch, etag);
             using var notModified = await host.Client.SendAsync(conditional, cancellationToken);
-            Assert.Equal(HttpStatusCode.NotModified, notModified.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                notModified, Constants.Paths.RoleCatalog, @"get", HttpStatusCode.NotModified, cancellationToken);
             Assert.Equal(etag, Assert.Single(notModified.Headers.GetValues(Constants.Headers.ETag)));
         }
 
@@ -56,7 +57,8 @@ namespace G1.Identity.ContractTests
             using var response = await host.Client.GetAsync(Constants.Paths.PermissionCatalog, cancellationToken);
 
             await ContractResponseAssertions.MatchesAsync(response, Constants.Paths.PermissionCatalog, @"get", HttpStatusCode.OK, cancellationToken);
-            Assert.Equal(Constants.Catalog.PermissionsEntityTag, Assert.Single(response.Headers.GetValues(Constants.Headers.ETag)));
+            var etag = Assert.Single(response.Headers.GetValues(Constants.Headers.ETag));
+            Assert.Equal(Constants.Catalog.PermissionsEntityTag, etag);
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
             var permissions = document.RootElement.GetProperty(@"items").EnumerateArray().ToArray();
             Assert.Equal(3, permissions.Length);
@@ -66,6 +68,13 @@ namespace G1.Identity.ContractTests
             Assert.Contains(
                 permissions,
                 permission => permission.GetProperty(@"code").GetString() == Constants.Permissions.IdentityAdmin);
+
+            using var conditional = new HttpRequestMessage(HttpMethod.Get, Constants.Paths.PermissionCatalog);
+            conditional.Headers.TryAddWithoutValidation(Constants.Headers.IfNoneMatch, etag);
+            using var notModified = await host.Client.SendAsync(conditional, cancellationToken);
+            await ContractResponseAssertions.MatchesAsync(
+                notModified, Constants.Paths.PermissionCatalog, @"get", HttpStatusCode.NotModified, cancellationToken);
+            Assert.Equal(etag, Assert.Single(notModified.Headers.GetValues(Constants.Headers.ETag)));
         }
 
         [Theory]

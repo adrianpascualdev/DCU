@@ -8,7 +8,7 @@ pruebas e inyecta su análisis WCAG 2.1 AA en Playwright.
 
 ## Ejecutar desde la raíz
 
-Con Node.js LTS, npm, .NET SDK `10.0.404` y PowerShell:
+Con Node.js LTS, npm, .NET SDK `10.0.405` y PowerShell:
 
 ```powershell
 npm ci --prefix src/G1.Identity.Mock.Ui

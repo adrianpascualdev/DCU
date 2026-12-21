@@ -29,10 +29,12 @@ contexto del host en `#root`, habilita **Continuar** y envía un formulario
 nativo a `POST /identity/select-persona`. El host reanuda `/connect/authorize`
 mediante un `303`. El build aislado, sin ese contexto, oculta la acción.
 
-El arranque normal de esta rama aún no registra el proveedor OAuth, la
-persistencia ni el listado de personas. El montaje y el POST se comprobaron
-con el arnés del host; el recorrido OAuth con el proveedor de DEV2 se probó
-por separado en un entorno temporal. Véase el [README E2E](../../tests/G1.Identity.E2E/README.md#flujo-oauth-con-proveedor-externo-t053t070).
+El host integrado registra el proveedor OAuth, la persistencia y el listado de
+personas. El selector no fija un `client_id`: reenvía en el POST nativo el
+recibido del host (`g2-web`, `g3-web` o `g4-web`) sin añadir
+`offline_access`, `refresh_token` ni secretos. La prueba de entrega y el flujo
+OAuth real están documentados en el
+[README E2E](../../tests/G1.Identity.E2E/README.md#flujo-oauth-con-proveedor-externo-t053t070).
 
 La UI no canjea códigos ni almacena tokens. Usa componentes Bootstrap y
 tokens visuales locales mientras no esté disponible `myadmon-theme`.

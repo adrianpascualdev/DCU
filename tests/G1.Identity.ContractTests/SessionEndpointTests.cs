@@ -86,7 +86,8 @@ namespace G1.Identity.ContractTests
             using var response = await host.Client.GetAsync(
                 $@"{Constants.Paths.Sessions}?page=0", cancellationToken);
 
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            await ContractResponseAssertions.MatchesAsync(
+                response, Constants.Paths.Sessions, @"get", HttpStatusCode.BadRequest, cancellationToken);
             Assert.Equal(Constants.Headers.NoStore, Assert.Single(response.Headers.GetValues(Constants.Headers.CacheControl)));
         }
 

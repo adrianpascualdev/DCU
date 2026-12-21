@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -21,6 +22,7 @@ namespace G1.Identity.E2E
         private const string Callback = "https://localhost:3000/callback";
         private const string PostLogoutRedirect = "https://localhost:3000/";
         private const string SessionCookie = "__Host-g1.session";
+        private const string DedicatedSessionCookie = "__Host-g1.api-session";
         private const string EnableInstructions = "Arranca el proveedor OAuth real y configura G1_OIDC_ORIGIN y G1_RUN_SELECTOR_E2E=1.";
         private const string MeEnableInstructions = "Arranca el proveedor OAuth real y el host con /me, y configura G1_OIDC_ORIGIN, G1_ME_ORIGIN y G1_RUN_SELECTOR_E2E=1.";
 
@@ -63,10 +65,11 @@ namespace G1.Identity.E2E
             Assert.Equal(0, Volatile.Read(ref browserTokenRequests));
             await AssertEmptyBrowserStorageAsync(page);
             var cookies = await context.CookiesAsync();
-            Assert.Equal(3, cookies.Count);
+            Assert.Equal(4, cookies.Count);
             Assert.Contains(cookies, cookie => cookie.Name.StartsWith("__Host-g1.flow.", StringComparison.Ordinal));
             Assert.Contains(cookies, cookie => cookie.Name == "__Host-g1.antiforgery");
             Assert.Contains(cookies, cookie => cookie.Name == SessionCookie);
+            Assert.Contains(cookies, cookie => cookie.Name == DedicatedSessionCookie);
             Assert.All(cookies, cookie => Assert.True(cookie.Secure && cookie.HttpOnly));
         }
 
@@ -212,6 +215,7 @@ namespace G1.Identity.E2E
             }
 
             Assert.DoesNotContain(await context.CookiesAsync(), cookie => cookie.Name == SessionCookie);
+            Assert.DoesNotContain(await context.CookiesAsync(), cookie => cookie.Name == DedicatedSessionCookie);
             await AssertInvalidGrantAsync(await RenewAsync(api, origin, activeRefresh!));
             await AssertEmptyBrowserStorageAsync(page);
         }
@@ -364,7 +368,11 @@ namespace G1.Identity.E2E
 
             var callback = await callbackTask;
             Assert.Equal(200, callback.Status);
-            await page.WaitForURLAsync($"{Callback}?*");
+            // La respuesta ya se ha recibido. Se consulta la URL en lugar de usar WaitForURLAsync, que espera además
+            // un evento de navegación y se queda bloqueado si ya se disparó.
+            await Assertions.Expect(page).ToHaveURLAsync(
+                new Regex($"^{Regex.Escape(Callback)}\\?"),
+                new() { Timeout = 30_000 });
             var query = QueryHelpers.ParseQuery(new Uri(callback.Url).Query);
             Assert.False(query.ContainsKey("error"));
             Assert.Equal(state, Assert.Single(query["state"]));

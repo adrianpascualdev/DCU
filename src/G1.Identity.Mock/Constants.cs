@@ -11,9 +11,12 @@ namespace G1.Identity.Mock
         internal static class Configuration
         {
             internal const string Identity = @"Identity";
+            internal const string OidcAuthority = @"OIDC_AUTHORITY";
             internal const string Lifetimes = @"Identity:Lifetimes";
             internal const string Session = @"Identity:Session";
             internal const string Cors = @"Identity:Cors";
+            internal const string IntegrationClients = @"Identity:IntegrationClients";
+            internal const string ForwardedHeaders = @"ForwardedHeaders";
         }
 
         /// <summary>
@@ -28,6 +31,8 @@ namespace G1.Identity.Mock
             internal const string RequestInvalid = @"identity.request.invalid";
             internal const string RateLimited = @"identity.rate_limited";
             internal const string InternalError = @"identity.internal_error";
+            internal const string IntegrationUnauthenticated = @"UNAUTHENTICATED";
+            internal const string IntegrationForbidden = @"FORBIDDEN";
         }
 
         /// <summary>
@@ -42,6 +47,8 @@ namespace G1.Identity.Mock
             internal const string RequestInvalid = @"https://identity.example.test/errors/request-invalid";
             internal const string RateLimited = @"https://identity.example.test/errors/rate-limited";
             internal const string InternalError = @"https://identity.example.test/errors/internal";
+            internal const string IntegrationUnauthenticated = @"https://identity.example.test/errors/unauthenticated";
+            internal const string IntegrationForbidden = @"https://identity.example.test/errors/forbidden";
         }
 
         /// <summary>
@@ -84,6 +91,7 @@ namespace G1.Identity.Mock
             internal const string MockLogin = @"g1-mock-login";
             internal const string Registration = @"g1-registration";
             internal const string Summary = @"g1-summary";
+            internal const string MeUser = @"g1-me-user";
         }
 
         /// <summary>
@@ -94,6 +102,8 @@ namespace G1.Identity.Mock
             internal const string UserSummaryRead = @"identity.users.summary.read";
             internal const string UserLookup = @"identity.users.lookup";
             internal const string IdentityAdmin = @"identity.admin";
+            internal const string UserVerify = @"identity.users.verify";
+            internal const string ContactsRead = @"identity.contacts.read";
         }
 
         /// <summary>
@@ -105,6 +115,9 @@ namespace G1.Identity.Mock
             internal const string Roles = @"roles";
             internal const string Subject = @"sub";
             internal const string SessionId = @"sid";
+            internal const string ClientId = @"client_id";
+            internal const string Audience = @"aud";
+            internal const string Scope = @"scope";
         }
 
         /// <summary>
@@ -190,10 +203,10 @@ namespace G1.Identity.Mock
             internal const string DocumentName = @"v1";
             internal const string SpecificationField = @"openapi";
             internal const string SpecificationVersion = @"3.1.0";
-            internal const string ApiVersion = @"1.0.0";
+            internal const string ApiVersion = @"2.0.0";
             internal const string CacheControl = @"no-cache";
             internal const string SwaggerRoutePrefix = @"swagger";
-            internal const string SwaggerTitle = @"G1 Identity API 1.0.0";
+            internal const string SwaggerTitle = @"G1 Identity API 2.0.0";
         }
 
         /// <summary>
@@ -265,6 +278,9 @@ namespace G1.Identity.Mock
             internal const string Logout = @"logout";
             internal const string SessionRevoked = @"session_revoked";
             internal const string TokenRevoked = @"token_revoked";
+            internal const string IdentityVerification = @"identity_verification";
+            internal const string GuardianDelegation = @"guardian_delegation";
+            internal const string ContactsLookup = @"contacts_lookup";
         }
 
         /// <summary>
@@ -285,6 +301,17 @@ namespace G1.Identity.Mock
         {
             internal const string CookieName = @"__Host-g1.antiforgery";
             internal const string SessionCookieName = @"__Host-g1.session";
+        }
+
+        /// <summary>
+        /// Cookie de sesión dedicada de la API, independiente de la cookie SSO.
+        /// </summary>
+        internal static class SessionCookie
+        {
+            internal const string Scheme = @"G1.Session";
+            internal const string Name = @"__Host-g1.api-session";
+            internal const string BrowserIdClaim = @"g1_browser_id";
+            internal const string SessionIdPrefix = @"ses_";
         }
     }
 }

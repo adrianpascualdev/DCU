@@ -97,6 +97,24 @@
   <data name="IdleLessThanAbsolute" xml:space="preserve">
     <value>El tiempo de inactividad debe ser menor que la duración absoluta de la sesión.</value>
   </data>
+  <data name="ForwardedHeadersTrustRequired" xml:space="preserve">
+    <value>Si las cabeceras reenviadas están habilitadas, debe configurarse al menos un proxy o una red de confianza.</value>
+  </data>
+  <data name="ForwardedHeadersAppServiceInvalid" xml:space="preserve">
+    <value>TrustAppServiceFrontEnd solo funciona en Azure App Service, con Enabled=true, ForwardLimit=1, sin proxies ni redes de confianza y sin ASPNETCORE_FORWARDEDHEADERS_ENABLED.</value>
+  </data>
+  <data name="ForwardedHeadersInvalidProxy" xml:space="preserve">
+    <value>Los proxies de confianza deben ser direcciones IP válidas.</value>
+  </data>
+  <data name="ForwardedHeadersInvalidNetwork" xml:space="preserve">
+    <value>Las redes de confianza deben ser rangos CIDR válidos y no universales.</value>
+  </data>
+  <data name="ForwardedHeadersInvalidHost" xml:space="preserve">
+    <value>Los hosts permitidos para cabeceras reenviadas deben ser nombres exactos sin esquema, puerto ni comodines.</value>
+  </data>
+  <data name="ForwardedHeadersLimitRange" xml:space="preserve">
+    <value>El límite de cabeceras reenviadas debe estar entre 1 y 10.</value>
+  </data>
   <data name="ErrorSessionRequiredTitle" xml:space="preserve">
     <value>Sesión requerida</value>
   </data>

@@ -319,8 +319,7 @@ namespace G1.Identity.Mock.Endpoints
                 return false;
             }
 
-            var token = await tokens.FindByReferenceIdAsync(identifier, cancellationToken).ConfigureAwait(false)
-                ?? await tokens.FindByIdAsync(identifier, cancellationToken).ConfigureAwait(false);
+            var token = await tokens.FindByReferenceIdAsync(identifier, cancellationToken).ConfigureAwait(false);
             if (token is null
                 || !await tokens.HasTypeAsync(
                         token,

@@ -1,0 +1,53 @@
+# T083 — matriz HTTP 33/33 (evidencia reproducible)
+
+- Fecha: 2026-12-13
+- Rama: `dev1/integracion-g1-2.0.0-final-evidence`
+- Código validado: `4ed511b7cb9a2986274445b36312a0269fcaa976`
+- Base del candidato: `3ba9b13fe9bb33f87c4aa2de1ccf9f190de84703`
+- SDK: `10.0.405` · runtime: `10.0.16`
+- Comando: `G1_T083_G3_SECRET=... G1_T083_G4_SECRET=... bash scripts/validate-t083.sh`
+- Host: `Development`, `https://localhost:7180`, tokens reales
+
+La matriz es una validación HTTP reproducible de 33 casos. No sustituye la suite del repositorio:
+- `AuthorizationTests` + `AuditTests`: **32/32**.
+- `G1.Identity.ContractTests`: **410 total, 409 correctos, 1 omitido, 0 fallos**.
+
+```text
+#     M    Ruta                                             Esperado  Real Resultado Detalle
+A01   GET  /api/v1/identity/me                                   401   401 OK       
+A02   GET  /api/v1/identity/me                                   401   401 OK       
+A03   GET  /api/v1/identity/me                                   401   401 OK       
+A04   GET  /api/v1/identity/me                                   401   401 OK       
+A05   GET  /api/v1/identity/me                                   401   401 OK       
+A06   GET  /api/v1/identity/me                                   401   401 OK       
+A07   GET  /api/v1/identity/me                                   401   401 OK       
+A08   GET  /api/v1/identity/me                                   403   403 OK       
+A09   GET  /api/v1/identity/me                                   403   403 OK       
+A10   GET  /api/v1/identity/me                                   200   200 OK       
+A11   GET  /api/v1/identity/me                                   200   200 OK       
+A12   GET  /api/v1/identity/me                                   401   401 OK       
+A13   GET  /api/v1/identity/me                                   200   200 OK       
+A14   GET  /api/v1/identity/me                                   401   401 OK       
+B15   GET  /api/v1/identity/users/usr_member_active/verification      401   401 OK       
+B16   GET  /api/v1/identity/users/usr_member_active/verification      401   401 OK       
+B17   GET  /api/v1/identity/users/usr_member_active/verification      200   200 OK       
+B18   GET  /api/v1/identity/users/usr_inactive/verification      200   200 OK       
+B19   GET  /api/v1/identity/users/usr_does_not_exist/verification      404   404 OK       
+B20   GET  /api/v1/identity/users/usr_member_active/verification      401   401 OK       
+B21   GET  /api/v1/identity/users/usr_member_active/verification      403   403 OK       
+B22   GET  /api/v1/identity/users/usr_member_active/verification      403   403 OK       
+C23   POST /api/v1/identity/contacts/lookup                      401   401 OK       
+C24   POST /api/v1/identity/contacts/lookup                      401   401 OK       
+C25   POST /api/v1/identity/contacts/lookup                      200   200 OK       
+C26   POST /api/v1/identity/contacts/lookup                      401   401 OK       
+C28   POST /api/v1/identity/contacts/lookup                      403   403 OK       
+C29   POST /api/v1/identity/contacts/lookup                      403   403 OK       
+D30   GET  /api/v1/identity/me/delegations/usr_player_minor      401   401 OK       
+D31   GET  /api/v1/identity/me/delegations/usr_player_minor      403   403 OK       
+D32   GET  /api/v1/identity/me/delegations/usr_player_minor      403   403 OK       
+D33   GET  /api/v1/identity/me/delegations/usr_player_minor      200   200 OK       
+D34   GET  /api/v1/identity/me/delegations/usr_player_minor      401   401 OK       
+Total: 33; correctos: 33; fallos: 0
+Adicional (cookie-only /me): esperado 200, real 401
+  code=identity.session.invalid
+```

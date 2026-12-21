@@ -1,6 +1,6 @@
 # Data Model: identidad y mock (fase A)
 
-**Feature**: `001-g1-identidad-contrato-mock` | **Fecha**: 2026-11-24
+**Feature**: `001-g1-identidad-contrato-mock` | **Fecha**: 2026-11-24 (actualizado 2026-12-07)
 
 Modelo de datos del mock de identidad. No es el modelo definitivo de producción: describe las entidades necesarias para que el contrato sea ejecutable y verificable en la fase A. El modelo es agnóstico del proveedor y se implementa con EF Core InMemory según ADR-0002, **ratificado por equipo G1 el 2026-11-25 como excepción académica**; la excepción no cubre datos reales ni producción y la persistencia relacional sigue pendiente en D-009.
 
@@ -83,6 +83,8 @@ Matriz explícita rol-permiso.
 | `granted` | boolean | Sí | En v1 solo se almacenan concesiones; la ausencia deniega. |
 
 **Invariante**: la matriz publicada coincide exactamente con la tabla de la especificación (5.5). Cualquier permiso no listado se deniega.
+
+**Actualización G1.md v1.1 (2026-12-02)**: `RolePermission` puede seguir existiendo para la autorización interna de G1, pero **no se usa para rellenar el claim `permissions` de los tokens intergrupales**. Los roles no conceden permisos automáticamente. Los permisos de servicio son concesiones explícitas por audiencia (sección 6) y los permisos internos de usuario se asignan explícitamente (sección 7, D-018).
 
 | Rol | `identity.users.summary.read` | `identity.users.lookup` | `identity.admin` |
 | --- | --- | --- | --- |
@@ -330,3 +332,162 @@ El conjunto normativo se publica en `GET /api/v1/identity/mock/personas` y es de
 - Datos de salud, tutores legales reales o consentimientos legalmente válidos.
 - Claves de producción, key ring persistente y auditoría duradera.
 - Introspección y denylist de access tokens.
+
+## 6. Modelo propuesto para la actualización 2.0.0 (G1.md v1.1)
+
+Este modelo es **contractual y de datos**, no una implementación. Se documenta para que DEV2, DEV3 y DEV4 puedan repartir el trabajo sin inventar campos ni permisos. Nada de esta sección se declara implementado hasta completar T073–T093.
+
+### 6.1 OAuthClient
+
+Cliente OAuth registrado. Los cinco clientes intergrupales son normativos; `cli_mock_spa` es un fixture interno separado.
+
+| Campo | Tipo | Obligatorio | Reglas |
+| --- | --- | --- | --- |
+| `clientId` | string | Sí | `g2-web`, `g3-web`, `g4-web`, `g3-service`, `g4-service`; `cli_mock_spa` solo como fixture interno. |
+| `type` | enum | Sí | `public` o `confidential`. |
+| `grantTypes` | string[] | Sí | `authorization_code` para web; `client_credentials` para servicio. |
+| `tokenEndpointAuthMethod` | enum | Sí | `none` para web; `client_secret_basic`/`client_secret_post` para servicio. |
+| `pkce` | enum | No | `S256` obligatorio en web. |
+| `browser` | boolean | Sí | `true` solo para web; los servicios nunca se usan en navegador. |
+| `refreshTokens` | boolean | Sí | `false` para los clientes intergrupales; no hay `offline_access`. |
+| `redirectUris` | string[] | No | Coincidencia exacta; solo web. |
+| `postLogoutRedirectUris` | string[] | No | Coincidencia exacta; solo web. |
+| `scopes` | string[] | Sí | OIDC + un scope de recurso permitido. |
+| `audiences` | string[] | Sí | Audiencias que el cliente puede solicitar; una por token. |
+| `secretSource` | string | No | Gestor de secretos del entorno; nunca en repositorio. |
+| `intergroup` | boolean | Sí | `false` solo para `cli_mock_spa`. |
+
+**Invariantes**:
+
+- Un cliente público no tiene secreto.
+- Un cliente de servicio no puede usar `/connect/authorize` ni ejecutarse en navegador.
+- `cli_mock_spa` no se publica como cliente intergrupal ni se usa en G2/G3/G4.
+
+### 6.2 ServicePermissionGrant
+
+Concesión explícita de un permiso a un cliente de servicio para una audiencia.
+
+| Campo | Tipo | Obligatorio | Reglas |
+| --- | --- | --- | --- |
+| `clientId` | string | Sí | `g3-service` o `g4-service`. |
+| `permissionCode` | string | Sí | Código exacto de G1.md. |
+| `audience` | string | Sí | Audiencia que consume el permiso. |
+| `source` | string | Sí | `G1.md v1.1`. |
+| `grantedAt` | datetime | Sí | UTC. |
+
+**Concesiones normativas**:
+
+| Cliente | Audiencia | Permisos |
+| --- | --- | --- |
+| `g3-service` | `identity-api` | `identity.users.verify` |
+| `g4-service` | `identity-api` | `identity.contacts.read` |
+| `g4-service` | `deportiva-api` | `deportiva.scope.read`, `deportiva.integration.read` |
+| `g4-service` | `socios-api` | `socios.quota.status.read`, `socios.events.read`, `socios.recipients.resolve` |
+
+**Invariante**: un permiso solo se emite en un token cuya audiencia coincida con la del permiso. No se emiten permisos de otra audiencia.
+
+### 6.3 UserPermissionAssignment (propuesta, D-018)
+
+Asignación explícita de un permiso interno a una persona. **No se deduce de roles ni de `RolePermission`.**
+
+Propuesta de DEV3, acordada por DEV1/DEV3/DEV4 y pendiente de confirmación final de DEV2:
+
+| Campo | Tipo | Obligatorio | Reglas |
+| --- | --- | --- | --- |
+| `Id` | string/entero | Sí | Identificador de la asignación. |
+| `UserId` | string | Sí | FK lógica a `MockPersona.userId`. |
+| `PermissionCode` | string | Sí | Permiso explícito. |
+| `AssignedAtUtc` | datetime | Sí | UTC. |
+| `RevokedAtUtc` | datetime? | No | Si existe, la asignación no concede. |
+
+**Invariantes propuestas**:
+
+- Las asignaciones activas (`RevokedAtUtc` nulo) son la **fuente de verdad** de los permisos internos de usuario.
+- `UserPermissionAssignment` es **independiente de `RolePermission`**; ningún permiso se deduce de un rol.
+- No puede haber dos asignaciones activas duplicadas para el mismo `UserId` y `PermissionCode`.
+- Toda concesión y revocación queda auditada con actor, objetivo, resultado y marca temporal.
+- La misma fuente compartida alimenta la emisión de permisos, `/me` y la autenticación del mock.
+- `PermissionPolicies` autoriza mediante los permisos del token validado, respetando tipo de token, audiencia y demás requisitos; no consulta roles para conceder permisos.
+- Las concesiones de servicio (`ServicePermissionGrant`) están separadas de las asignaciones de usuario.
+
+**Revocación (D-022, propuesta pendiente de aceptación)**:
+
+- Las nuevas emisiones y `/me` reflejan las asignaciones vigentes.
+- Un JWT ya emitido puede conservar sus claims de permiso hasta `exp`.
+- Se mantienen las garantías de revocación de sesiones de G1.
+- No se promete revocación inmediata en APIs externas que validan JWT localmente.
+- No se introduce introspección ni mecanismo distribuido sin aprobación.
+
+El modelo concreto lo acuerdan DEV2, DEV3 y DEV4; este documento fija la semántica, no la tabla definitiva, y DEV1 no implementa la entidad.
+
+### 6.4 GuardianDelegation (propuesta)
+
+Relación tutor-menor consultada por `GET /api/v1/identity/me/delegations/{subjectUserId}`.
+
+| Campo | Tipo | Obligatorio | Reglas |
+| --- | --- | --- | --- |
+| `guardianUserId` | string | Sí | `userId` del tutor; se obtiene del `sub`, no del cliente. |
+| `subjectUserId` | string | Sí | `userId` del menor. |
+| `status` | enum | Sí | `active` para responder 200; cualquier otro estado no se devuelve como activo. |
+| `modules` | string[] | Sí | Subconjunto de `deportiva`, `socios`; mínimo uno. |
+| `validFrom` | datetime | Sí | UTC. |
+| `validUntil` | datetime? | No | UTC. |
+| `revokedAt` | datetime? | No | Si existe, no hay delegación activa. |
+
+**Invariantes**:
+
+- El actor se obtiene del `sub`; un `guardianUserId` enviado por el cliente se ignora o se rechaza.
+- Sin delegación activa se responde `404 DELEGATION_NOT_FOUND`.
+- El rol `tutor` por sí solo no concede acceso; G2/G3 aplican sus propios permisos y ámbitos.
+
+### 6.5 ContactChannelConsent (propuesta, D-021)
+
+Consentimiento de un canal de contacto para un propósito.
+
+| Campo | Tipo | Obligatorio | Reglas |
+| --- | --- | --- | --- |
+| `userId` | string | Sí | Persona titular. |
+| `type` | enum | Sí | `email` o `phone`. |
+| `address` | string | Sí | Correo o teléfono en formato E.164 para teléfono. |
+| `verified` | boolean | Sí | Solo los canales verificados se devuelven. |
+| `purpose` | enum | Sí | `club-notification` en esta versión. |
+| `consentedAt` | datetime | Sí | UTC; se devuelve en la respuesta. |
+| `revokedAt` | datetime? | No | Si existe, el canal no se devuelve. |
+| `guardianUserId` | string? | No | Tutor que consiente en el caso de menores. |
+
+**Invariantes**:
+
+- Solo se devuelven canales `verified=true` y consentidos para el propósito solicitado.
+- Una persona sin canal autorizado no aparece en `items`.
+- G4 no conserva copias de los contactos.
+- El tratamiento de menores exige consentimiento del tutor y auditoría.
+
+### 6.6 FederativeRecord, licencias y seguros (documentado, no implementado)
+
+G1.md atribuye a G1 la fuente de verdad de licencias, seguros y expediente federativo oficial/trámites. La constitución atribuye datos deportivos y federados a G2. **No se modelan campos ni tablas en esta entrega**: primero debe resolverse D-020 y, si corresponde, la enmienda de alcance. No se implementan endpoints adicionales.
+
+## 7. Reglas de validación de la 2.0.0 propuesta
+
+| Regla | Origen |
+| --- | --- |
+| Un cliente web no tiene secreto ni refresh token; usa PKCE S256 | FR-059 |
+| Un cliente de servicio no se usa en navegador y su secreto es externo | FR-059, NFR-011 |
+| Una sola audiencia y un solo scope de recurso por access token | FR-061 |
+| `permissions` solo con concesiones explícitas de la audiencia | FR-063 a FR-065 |
+| Verificación: `userId` y `status`, sin perfil ni contacto | FR-066 |
+| Delegación: actor desde `sub`; `modules` de `deportiva`/`socios` | FR-067 |
+| Contactos: `purpose=club-notification`, 1 a 100 `userIds`, solo verificados y consentidos | FR-068 |
+| Token de servicio sin `sid` ni roles; endpoints de usuario siguen validando sesión | FR-069 |
+| Errores exactos de G1.md y auditoría de las tres operaciones | FR-070 |
+| Límite de 100 y `429 RATE_LIMITED` con `Retry-After` | FR-071 |
+| 1.0.0 histórica; 2.0.0 propuesta; rutas `/api/v1/identity` | FR-072 |
+| `oasdiff` + nota de migración para cambios semánticos | FR-073 |
+| Licencias, seguros y expediente federativo solo documentados | FR-074, D-020 |
+
+## 8. Datos que no se modelan en la 2.0.0 propuesta
+
+- Implementación runtime de clientes, tokens, permisos o endpoints.
+- Tablas definitivas de `UserPermissionAssignment`, consentimiento o delegación.
+- Licencias, seguros y expediente federativo.
+- Secretos de servicio reales.
+- Datos personales reales o consentimientos legalmente válidos.

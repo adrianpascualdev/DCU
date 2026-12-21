@@ -14,17 +14,23 @@ namespace G1.Identity.ContractTests
             string path,
             string method,
             HttpStatusCode expectedStatus,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool validateHeaders = false)
         {
             Assert.Equal(expectedStatus, response.StatusCode);
 
-            using var reader = new StreamReader(Path.Combine(AppContext.BaseDirectory, @"openapi.v1.yaml"));
+            using var reader = new StreamReader(Path.Combine(AppContext.BaseDirectory, @"openapi.v2.yaml"));
             var yaml = new YamlStream();
             yaml.Load(reader);
             var contract = (YamlMappingNode)yaml.Documents.Single().RootNode;
             var operation = Map(Map(Map(contract, @"paths"), path), method.ToLowerInvariant());
             var responses = Map(operation, @"responses");
             var definition = Resolve(contract, responses[((int)expectedStatus).ToString()]);
+
+            if (validateHeaders)
+            {
+                ValidateHeaders(contract, definition, response, method, path, expectedStatus);
+            }
 
             if (!TryGet(definition, @"content", out var content))
             {
@@ -46,15 +52,76 @@ namespace G1.Identity.ContractTests
             {
                 [@"$schema"] = @"https://json-schema.org/draft/2020-12/schema",
                 [@"$defs"] = definitions,
-                [@"$ref"] = RewriteReference(Scalar(Map(schema)[@"$ref"])),
             };
-            var validator = JsonSchema.FromText(root.ToJsonString());
-            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
-            var result = validator.Evaluate(body.RootElement);
-            Assert.True(result.IsValid, $@"{method} {path} ({(int)expectedStatus}) no cumple el esquema {Scalar(Map(schema)[@"$ref"])}.");
-            if (mediaType == @"application/problem+json")
+            var schemaReference = TryGet(schema, @"$ref", out var reference) ? Scalar(reference) : null;
+            if (schemaReference is not null)
             {
-                Assert.Equal((int)expectedStatus, body.RootElement.GetProperty(@"status").GetInt32());
+                root[@"$ref"] = RewriteReference(schemaReference);
+            }
+            else
+            {
+                foreach (var (key, value) in Map(schema))
+                {
+                    root[key] = Convert(value);
+                }
+            }
+            var validator = JsonSchema.FromText(root.ToJsonString());
+            if (mediaType is @"application/json" || mediaType.EndsWith(@"+json", StringComparison.OrdinalIgnoreCase))
+            {
+                using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+                var result = validator.Evaluate(body.RootElement);
+                Assert.True(result.IsValid, $@"{method} {path} ({(int)expectedStatus}) no cumple el esquema {schemaReference ?? mediaType}.");
+                if (mediaType == @"application/problem+json")
+                {
+                    Assert.Equal((int)expectedStatus, body.RootElement.GetProperty(@"status").GetInt32());
+                }
+            }
+            else
+            {
+                var rawBody = await response.Content.ReadAsStringAsync(cancellationToken);
+                using var body = JsonDocument.Parse(JsonSerializer.Serialize(rawBody));
+                var result = validator.Evaluate(body.RootElement);
+                Assert.True(result.IsValid, $@"{method} {path} ({(int)expectedStatus}) no cumple el esquema de {mediaType}.");
+            }
+        }
+
+        private static void ValidateHeaders(
+            YamlNode contract,
+            YamlNode definition,
+            HttpResponseMessage response,
+            string method,
+            string path,
+            HttpStatusCode expectedStatus)
+        {
+            if (!TryGet(definition, @"headers", out var headers))
+            {
+                return;
+            }
+
+            foreach (var (headerName, headerNode) in Map(headers))
+            {
+                var header = Resolve(contract, headerNode);
+                var schema = Map(header)[@"schema"];
+                var values = response.Headers.TryGetValues(headerName, out var responseValues)
+                    ? responseValues.ToArray()
+                    : response.Content.Headers.TryGetValues(headerName, out var contentValues)
+                        ? contentValues.ToArray()
+                        : [];
+                Assert.True(
+                    values.Length > 0,
+                    $@"{method} {path} ({(int)expectedStatus}) no incluye la cabecera contractual {headerName}.");
+                Assert.All(values, value => Assert.False(string.IsNullOrWhiteSpace(value)));
+
+                if (TryGet(schema, @"const", out var constant))
+                {
+                    Assert.Equal(Scalar(constant), Assert.Single(values));
+                }
+
+                var schemaType = TryGet(schema, @"type", out var type) ? Scalar(type) : null;
+                if (string.Equals(schemaType, @"integer", StringComparison.Ordinal))
+                {
+                    Assert.All(values, value => Assert.True(int.TryParse(value, out _)));
+                }
             }
         }
 

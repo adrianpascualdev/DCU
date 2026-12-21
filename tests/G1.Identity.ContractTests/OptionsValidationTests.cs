@@ -35,6 +35,59 @@ namespace G1.Identity.ContractTests
         }
 
         [Fact]
+        public void IdentityAuthorityOverridesIssuerAndProvidesItWhenIssuerIsMissing()
+        {
+            using var provider = CreateProvider(new Dictionary<string, string?>
+            {
+                [@"Identity:Issuer"] = null,
+                [@"Identity:Authority"] = @"https://authority.example.test",
+            });
+
+            var mock = provider.GetRequiredService<IOptions<MockOptions>>().Value;
+
+            Assert.Equal(new Uri("https://authority.example.test"), mock.Issuer);
+        }
+
+        [Fact]
+        public void OidcAuthorityOverridesIssuerWhenIdentityAuthorityIsAbsent()
+        {
+            using var provider = CreateProvider(new Dictionary<string, string?>
+            {
+                [@"OIDC_AUTHORITY"] = @"https://environment-authority.example.test",
+            });
+
+            var mock = provider.GetRequiredService<IOptions<MockOptions>>().Value;
+
+            Assert.Equal(new Uri("https://environment-authority.example.test"), mock.Issuer);
+        }
+
+        [Fact]
+        public void IdentityAuthorityTakesPrecedenceOverOidcAuthority()
+        {
+            using var provider = CreateProvider(new Dictionary<string, string?>
+            {
+                [@"Identity:Authority"] = @"https://identity-authority.example.test",
+                [@"OIDC_AUTHORITY"] = @"https://environment-authority.example.test",
+            });
+
+            var mock = provider.GetRequiredService<IOptions<MockOptions>>().Value;
+
+            Assert.Equal(new Uri("https://identity-authority.example.test"), mock.Issuer);
+        }
+
+        [Fact]
+        public void NonHttpsAuthorityFailsValidation()
+        {
+            using var provider = CreateProvider(new Dictionary<string, string?>
+            {
+                [@"Identity:Authority"] = @"http://localhost:5180",
+            });
+
+            var options = provider.GetRequiredService<IOptions<MockOptions>>();
+            Assert.Throws<OptionsValidationException>(() => _ = options.Value);
+        }
+
+        [Fact]
         public void ClockSkewAboveTwoMinutesFailsValidation()
         {
             using var provider = CreateProvider(new Dictionary<string, string?>

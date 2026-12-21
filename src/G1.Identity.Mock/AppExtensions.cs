@@ -1,9 +1,13 @@
 using System.IO;
+using G1.Identity.Mock.Fixtures;
 using G1.Identity.Mock.Middleware;
+using G1.Identity.Mock.Persistence;
 using G1.Identity.Mock.Settings;
 using Microsoft.AspNetCore.Http;
+using G1.Identity.Mock.Hosting;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
+using ForwardedHeadersOptions = G1.Identity.Mock.Settings.ForwardedHeadersOptions;
 
 namespace G1.Identity.Mock.Extensions
 {
@@ -13,22 +17,70 @@ namespace G1.Identity.Mock.Extensions
     public static class AppExtensions
     {
         /// <summary>
+        /// Inicializa una sola vez la persistencia, los fixtures y los clientes del host.
+        /// En Production no se siembran fixtures ni se registra el cliente mock; los clientes
+        /// intergrupales configurados sí se inicializan.
+        /// </summary>
+        /// <param name="app">Instancia de la aplicación web.</param>
+        /// <param name="cancellationToken">Token de cancelación de la inicialización.</param>
+        /// <returns>La aplicación inicializada para encadenamiento fluido.</returns>
+        /// <exception cref="ArgumentNullException">
+        /// Se produce cuando <paramref name="app"/> es nulo.
+        /// </exception>
+        public static async Task<WebApplication> InitializeIdentityHostAsync(
+            this WebApplication app,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(app);
+
+            await PersistenceExtensions.InitializePersistenceAsync(app.Services, cancellationToken);
+            await PersistenceExtensions.InitializeSeedDataAsync(app.Services, app.Environment, cancellationToken);
+            await MockClients.InitializeAsync(app.Services, app.Environment, cancellationToken);
+            await IntegrationClients.InitializeAsync(
+                app.Services,
+                app.Services.GetRequiredService<IntegrationClientsOptions>(),
+                app.Environment,
+                cancellationToken);
+
+            return app;
+        }
+
+        /// <summary>
         /// Registra el manejador de excepciones, la correlación, la seguridad, CORS,
         /// la protección antiforgery y la limitación de peticiones.
         /// </summary>
+        /// <remarks>
+        /// La inicialización del host —persistencia, seed, MockClients e IntegrationClients—
+        /// ya se ejecuta internamente mediante <see cref="InitializeIdentityHostAsync"/>.
+        /// Los llamadores no deben invocarla de nuevo ni repetir esas inicializaciones.
+        /// </remarks>
         /// <param name="app">Instancia de la aplicación web.</param>
+        /// <param name="cancellationToken">Token de cancelación de la inicialización.</param>
         /// <returns>La aplicación configurada para encadenamiento fluido.</returns>
         /// <exception cref="ArgumentNullException">
         /// Se produce cuando <paramref name="app"/> es nulo.
         /// </exception>
-        public static WebApplication UseMiddlewares(this WebApplication app)
+        public static async Task<WebApplication> UseMiddlewaresAsync(
+            this WebApplication app,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(app);
 
+            // Debe ejecutarse antes de autenticación, CORS y OpenIddict para que el esquema y
+            // el host efectivos reflejen únicamente al proxy inverso de confianza.
+            var forwardedHeaders = app.Services.GetRequiredService<IOptions<ForwardedHeadersOptions>>().Value;
+            if (forwardedHeaders.Enabled)
+            {
+                app.UseForwardedHeaders();
+            }
+
+            await app.InitializeIdentityHostAsync(cancellationToken);
             app.UseExceptionHandler();
             app.UseMiddleware<CorrelationIdMiddleware>();
             app.UseMiddleware<SecurityHeadersMiddleware>();
             app.UseCors(Constants.Policies.Cors);
+            app.UseTestAccess();
+            app.UseMiddleware<OAuthAuthorizationErrorMiddleware>();
 
             // T030: el build del selector solo se publica en Development/Testing y
             // se sirve desde una ruta interna distinta de /api/v1/identity.

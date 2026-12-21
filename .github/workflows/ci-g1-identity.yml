@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 env:
-  DOTNET_VERSION: 10.0.404
+  DOTNET_VERSION: 10.0.405
   CONTRACT: specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
 
 jobs:
@@ -85,11 +85,40 @@ jobs:
       - name: Ejecutar pruebas
         env:
           G1_RUN_SELECTOR_E2E: '1'
+          G1_RUN_SELECTOR_ERROR_A11Y: '1'
           G1_PLAYWRIGHT_BROWSER: 'chromium'
         run: dotnet test --solution G1.Identity.slnx --configuration Release --no-build
 
+      - name: Ejecutar OAuth con host local en Chromium
+        shell: pwsh
+        run: ./scripts/test-oauth-e2e.ps1 -Browser chromium
+
       - name: Validar el contrato con Redocly
         run: npx --yes @redocly/cli@2.83.0 lint "$CONTRACT"
+
+      - name: Validar el contrato 2.0.0 vigente
+        run: npx --yes @redocly/cli@2.83.0 lint "specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml"
+
+      # oasdiff se fija por versión y checksum para que el resultado sea reproducible.
+      - name: Instalar oasdiff 1.43.0 (versión fijada)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=1.43.0
+          sha256=bbea2c3c731e5f68fca65d459a239cc8cd55b2e9a0b67322c001c0c2d1ffb4c5
+          dir="${RUNNER_TEMP}/oasdiff-${version}"
+          mkdir -p "$dir"
+          curl -sSLo "$dir/oasdiff.tar.gz" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${version}/oasdiff_${version}_linux_amd64.tar.gz"
+          echo "${sha256}  $dir/oasdiff.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/oasdiff.tar.gz" -C "$dir" oasdiff
+          chmod +x "$dir/oasdiff"
+          echo "$dir" >> "$GITHUB_PATH"
+          "$dir/oasdiff" --version
+
+      # Cinco cambios intencionados y la corrección del 401 de UserInfo.
+      - name: Comprobar las seis diferencias conocidas de 1.0.0 a 2.0.0
+        run: bash scripts/check-openapi-2.0.sh
 
       - name: Comprobar la copia runtime del contrato
         run: bash scripts/export-openapi.sh check
@@ -100,7 +129,6 @@ jobs:
         run: |
           git fetch origin 001-g1-identidad-contrato-mock || true
           rama="origin/001-g1-identidad-contrato-mock"
-          # La acción de oasdiff corre en un contenedor que solo monta GITHUB_WORKSPACE.
           base="$GITHUB_WORKSPACE/.oasdiff-openapi-base.yaml"
           if git cat-file -e "$rama:$CONTRACT" 2>/dev/null; then
             git show "$rama:$CONTRACT" > "$base"
@@ -111,10 +139,7 @@ jobs:
 
       - name: Detectar cambios incompatibles del contrato
         if: steps.base.outputs.existe == 'true'
-        uses: oasdiff/oasdiff-action/breaking@v0
-        with:
-          base: .oasdiff-openapi-base.yaml
-          revision: ${{ env.CONTRACT }}
+        run: oasdiff breaking --fail-on ERR .oasdiff-openapi-base.yaml "$CONTRACT"
 
   browser-scheduled:
     name: Firefox programado + validación completa
@@ -178,11 +203,35 @@ jobs:
       - name: Ejecutar pruebas con Firefox
         env:
           G1_RUN_SELECTOR_E2E: '1'
+          G1_RUN_SELECTOR_ERROR_A11Y: '1'
           G1_PLAYWRIGHT_BROWSER: 'firefox'
         run: dotnet test --solution G1.Identity.slnx --configuration Release --no-build
 
+      - name: Ejecutar OAuth con host local en Firefox
+        shell: pwsh
+        run: ./scripts/test-oauth-e2e.ps1 -Browser firefox
+
       - name: Validar el contrato con Redocly
         run: npx --yes @redocly/cli@2.83.0 lint "$CONTRACT"
+
+      - name: Validar el contrato 2.0.0 vigente
+        run: npx --yes @redocly/cli@2.83.0 lint "specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml"
+
+      - name: Instalar oasdiff 1.43.0 (versión fijada)
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=1.43.0
+          sha256=bbea2c3c731e5f68fca65d459a239cc8cd55b2e9a0b67322c001c0c2d1ffb4c5
+          dir="${RUNNER_TEMP}/oasdiff-${version}"
+          mkdir -p "$dir"
+          curl -sSLo "$dir/oasdiff.tar.gz" \
+            "https://github.com/oasdiff/oasdiff/releases/download/v${version}/oasdiff_${version}_linux_amd64.tar.gz"
+          echo "${sha256}  $dir/oasdiff.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/oasdiff.tar.gz" -C "$dir" oasdiff
+          chmod +x "$dir/oasdiff"
+          echo "$dir" >> "$GITHUB_PATH"
+          "$dir/oasdiff" --version
 
       - name: Comprobar la copia runtime del contrato
         run: bash scripts/export-openapi.sh check
@@ -193,7 +242,6 @@ jobs:
         run: |
           git fetch origin 001-g1-identidad-contrato-mock || true
           rama="origin/001-g1-identidad-contrato-mock"
-          # La acción de oasdiff corre en un contenedor que solo monta GITHUB_WORKSPACE.
           base="$GITHUB_WORKSPACE/.oasdiff-openapi-base.yaml"
           if git cat-file -e "$rama:$CONTRACT" 2>/dev/null; then
             git show "$rama:$CONTRACT" > "$base"
@@ -204,7 +252,4 @@ jobs:
 
       - name: Detectar cambios incompatibles del contrato
         if: steps.base.outputs.existe == 'true'
-        uses: oasdiff/oasdiff-action/breaking@v0
-        with:
-          base: .oasdiff-openapi-base.yaml
-          revision: ${{ env.CONTRACT }}
+        run: oasdiff breaking --fail-on ERR .oasdiff-openapi-base.yaml "$CONTRACT"

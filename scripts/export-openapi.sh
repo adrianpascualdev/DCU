@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CONTRACT="$ROOT_DIR/specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml"
+CONTRACT="$ROOT_DIR/specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml"
+HISTORICAL_CONTRACT="$ROOT_DIR/specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml"
 RUNTIME_COPY="$ROOT_DIR/src/G1.Identity.Mock/OpenApi/ContractDocument.json"
 REDOCLLY_VERSION="2.83.0"
 PORT="${PORT:-5191}"
@@ -12,8 +13,9 @@ usage() {
     cat <<'USO'
 Uso: scripts/export-openapi.sh [generate|check|runtime|all]
 
-  generate  Regenera la copia JSON incrustada desde el contrato normativo.
-  check     Comprueba que la copia incrustada coincide con el contrato (por defecto).
+  generate  Regenera la copia JSON incrustada desde el contrato vigente 2.0.0.
+  check     Comprueba la copia incrustada contra el contrato 2.0.0 y valida el
+            contrato histórico 1.0.0 (por defecto).
   runtime   Arranca el mock en Testing y compara /openapi/v1.json con la copia incrustada.
   all       Ejecuta check y runtime.
 USO
@@ -32,23 +34,35 @@ require_tools() {
     done
 
     if [ ! -f "$CONTRACT" ]; then
-        echo "No se encontró el contrato normativo en $CONTRACT" >&2
+        echo "No se encontró el contrato vigente en $CONTRACT" >&2
+        exit 1
+    fi
+    if [ ! -f "$HISTORICAL_CONTRACT" ]; then
+        echo "No se encontró el contrato histórico en $HISTORICAL_CONTRACT" >&2
         exit 1
     fi
 }
 
 bundle_contract() {
-    local output="$1"
-    npx --yes "@redocly/cli@${REDOCLLY_VERSION}" bundle "$CONTRACT" --ext json --output "$output"
+    local contract="$1"
+    local output="$2"
+    npx --yes "@redocly/cli@${REDOCLLY_VERSION}" bundle "$contract" --ext json --output "$output"
 }
 
 validate_document() {
-    python3 - "$1" <<'PYTHON'
+    local path="$1"
+    local expected_version="$2"
+    local expected_paths="$3"
+    local expected_schemas="$4"
+    local expected_operations="$5"
+    local expected_tags="$6"
+    python3 - "$path" "$expected_version" "$expected_paths" "$expected_schemas" "$expected_operations" "$expected_tags" <<'PYTHON'
 import json
 import sys
 from pathlib import Path
 
 path = Path(sys.argv[1])
+expected_version, expected_paths, expected_schemas, expected_operations, expected_tags = sys.argv[2:7]
 document = json.loads(path.read_text(encoding="utf-8"))
 info = document.get("info", {})
 
@@ -57,14 +71,20 @@ def fail(message):
 
 if document.get("openapi") != "3.1.0":
     fail("la versión publicada debe ser 3.1.0")
-if info.get("version") != "1.0.0":
-    fail("info.version debe ser 1.0.0")
-if "x-reviewed-at" not in info or "x-persistence-exception" not in info:
-    fail("faltan las extensiones de gobernanza")
-if len(document.get("paths", {})) != 18:
-    fail("el contrato debe contener 18 rutas")
-if len(document.get("components", {}).get("schemas", {})) != 23:
-    fail("el contrato debe contener 23 esquemas")
+if info.get("version") != expected_version:
+    fail(f"info.version debe ser {expected_version}")
+if "x-reviewed-at" not in info:
+    fail("falta la extensión de gobernanza x-reviewed-at")
+if expected_version == "1.0.0" and "x-persistence-exception" not in info:
+    fail("falta la extensión histórica x-persistence-exception")
+if expected_version == "2.0.0" and ("x-agreement" not in info or "x-runtime-status" not in info):
+    fail("faltan las extensiones de gobernanza 2.0.0 x-agreement o x-runtime-status")
+if len(document.get("paths", {})) != int(expected_paths):
+    fail(f"el contrato debe contener {expected_paths} rutas")
+if len(document.get("components", {}).get("schemas", {})) != int(expected_schemas):
+    fail(f"el contrato debe contener {expected_schemas} esquemas")
+if len(document.get("tags", [])) != int(expected_tags):
+    fail(f"el contrato debe contener {expected_tags} etiquetas")
 
 methods = {"get", "post", "put", "delete", "patch"}
 operations = sum(
@@ -73,9 +93,17 @@ operations = sum(
     for method in item
     if method.lower() in methods
 )
-if operations != 19:
-    fail(f"el contrato debe contener 19 operaciones; se encontraron {operations}")
+if operations != int(expected_operations):
+    fail(f"el contrato debe contener {expected_operations} operaciones; se encontraron {operations}")
 PYTHON
+}
+
+validate_current_document() {
+    validate_document "$1" "2.0.0" 21 30 23 6
+}
+
+validate_historical_document() {
+    validate_document "$1" "1.0.0" 18 23 19 5
 }
 
 check_runtime_document() {
@@ -88,8 +116,9 @@ check_runtime_document() {
     local etag
     local status
 
-    if [ ! -f "$dll" ]; then
-        dotnet build "$ROOT_DIR/src/G1.Identity.Mock/G1.Identity.Mock.csproj" --configuration Release
+    if ! dotnet build "$ROOT_DIR/src/G1.Identity.Mock/G1.Identity.Mock.csproj" --configuration Release --nologo -v quiet >"$work_dir/build.log" 2>&1; then
+        cat "$work_dir/build.log" >&2
+        return 1
     fi
 
     (
@@ -123,7 +152,7 @@ check_runtime_document() {
         return 1
     fi
 
-    validate_document "$runtime_json"
+    validate_current_document "$runtime_json"
 
     python3 - "$RUNTIME_COPY" "$runtime_json" <<'PYTHON'
 import json
@@ -200,35 +229,40 @@ require_tools
 
 case "$MODE" in
     generate)
-        bundle_contract "$RUNTIME_COPY"
-        validate_document "$RUNTIME_COPY"
-        echo "OK: copia incrustada regenerada desde $CONTRACT"
+        bundle_contract "$CONTRACT" "$RUNTIME_COPY"
+        validate_current_document "$RUNTIME_COPY"
+        echo "OK: copia incrustada regenerada desde el contrato vigente 2.0.0"
         ;;
     check)
         work_dir="$(mktemp -d)"
         trap 'rm -rf "$work_dir"' EXIT
-        bundle_contract "$work_dir/contract.json"
-        validate_document "$work_dir/contract.json"
-        if ! diff -u "$RUNTIME_COPY" "$work_dir/contract.json"; then
-            echo "La copia incrustada no coincide con el contrato; ejecuta generate" >&2
+        bundle_contract "$CONTRACT" "$work_dir/contract.json"
+        validate_current_document "$work_dir/contract.json"
+        # Git puede usar CRLF en Windows; el contenido generado sigue siendo el mismo.
+        if ! diff -u --strip-trailing-cr "$RUNTIME_COPY" "$work_dir/contract.json"; then
+            echo "La copia incrustada no coincide con el contrato vigente 2.0.0; ejecuta generate" >&2
             exit 1
         fi
-        echo "OK: contrato normativo, copia incrustada y metadatos coinciden"
+        bundle_contract "$HISTORICAL_CONTRACT" "$work_dir/historical.json"
+        validate_historical_document "$work_dir/historical.json"
+        echo "OK: contrato 2.0.0, copia incrustada y contrato histórico 1.0.0 verificados"
         ;;
     runtime)
         work_dir="$(mktemp -d)"
         trap 'rm -rf "$work_dir"' EXIT
         check_runtime_document "$work_dir"
-        echo "OK: documento publicado, Swagger UI, ETag/304 y CSP verificados"
+        echo "OK: documento 2.0.0 publicado, Swagger UI, ETag/304 y CSP verificados"
         ;;
     all)
         work_dir="$(mktemp -d)"
         trap 'rm -rf "$work_dir"' EXIT
-        bundle_contract "$work_dir/contract.json"
-        validate_document "$work_dir/contract.json"
+        bundle_contract "$CONTRACT" "$work_dir/contract.json"
+        validate_current_document "$work_dir/contract.json"
         diff -u "$RUNTIME_COPY" "$work_dir/contract.json"
+        bundle_contract "$HISTORICAL_CONTRACT" "$work_dir/historical.json"
+        validate_historical_document "$work_dir/historical.json"
         check_runtime_document "$work_dir"
-        echo "OK: contrato, copia incrustada y documento publicado son equivalentes"
+        echo "OK: contrato 2.0.0, copia incrustada, documento publicado y v1 histórico verificados"
         ;;
     -h|--help|help)
         usage

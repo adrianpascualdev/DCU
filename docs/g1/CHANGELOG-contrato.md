@@ -1,5 +1,111 @@
 # Historial del contrato de identidad G1
 
+Contratos versionados en `specs/001-g1-identidad-contrato-mock/contracts/`:
+[`openapi.v1.yaml`][openapi] (`1.0.0`, histórico) y [`openapi.v2.yaml`][openapi2]
+(`2.0.0`, vigente en el mock). La versión del documento no es la versión de la ruta:
+G1.md fija las rutas en `/api/v1/identity`.
+
+## 2.0.0 — contrato vigente del mock
+
+Alinea el contrato con el acuerdo de integración [`G1.md`][g1] v1.1. Es
+incompatible con la 1.x: cambia clientes, audiencias, permisos, refresh tokens
+y códigos de error. Las rutas siguen en `/api/v1/identity` porque así lo fija el
+acuerdo. El mock integrado en la PR #41 sirve la 2.0.0 en `/openapi/v1.json`:
+21 rutas y 23 operaciones, frente a las 19 operaciones de la 1.0.0 histórica.
+Publicar el contrato no implica la aceptación formal de todas las tareas ni
+la validación con proveedores o consumidores externos.
+
+### Correcciones del mock
+
+- 2026-12-21: los tokens de persona incluyen `roles` como lista, según la sección
+  7 del contrato: siempre en el access token y, con el scope `profile`, en el ID
+  token. Antes solo se emitía `role` en el access token; se conserva por
+  compatibilidad. El contrato no cambia.
+
+### Nuevo
+
+- Clientes `g2-web`, `g3-web` y `g4-web` (públicos, Authorization Code + PKCE
+  S256, `token_endpoint_auth_method=none`, sin secreto ni refresh tokens) y
+  `g3-service` y `g4-service` (confidenciales, Client Credentials, nunca en
+  navegador).
+- Audiencias `identity-api`, `deportiva-api`, `socios-api` y `g4-api`, con sus
+  scopes. Cada access token tiene una sola audiencia; JWT RS256 con validación
+  de `iss`, `aud`, firma, `exp`, `nbf`, scopes y permisos.
+- `GET /api/v1/identity/users/{userId}/verification` (G3),
+  `GET /api/v1/identity/me/delegations/{subjectUserId}` (G2 y G3) y
+  `POST /api/v1/identity/contacts/lookup` (G4), con auditoría y minimización.
+- Permisos de servicio explícitos por audiencia:
+  `identity.users.verify`, `identity.contacts.read`,
+  `deportiva.scope.read`, `deportiva.integration.read`,
+  `socios.quota.status.read`, `socios.events.read` y
+  `socios.recipients.resolve`.
+- Metadatos `x-oauth-clients`, `x-audiences`, `x-service-permissions` y
+  `x-permission-model` en el contrato.
+- POST de `/connect/userinfo`, ya admitido por el host, documentado junto con
+  GET. Ambos usan `401` sin cuerpo con `WWW-Authenticate`; UserInfo no publica
+  `roles`. La corrección del `401` es la sexta diferencia de `oasdiff`, además
+  de los cinco cambios intencionados descritos en [`MIGRATION-v2.md`][migracion].
+- `GET /connect/logout` documenta su respuesta real `200 text/html` de
+  confirmación (con `Cache-Control: no-store`), sin revocar la sesión hasta el
+  POST protegido con antiforgery. Es un cambio aditivo que no altera las seis
+  diferencias estrictas de `oasdiff`.
+
+### Cambiado
+
+- Los roles ya no conceden permisos. `RolePermission` no se usa para rellenar
+  el claim `permissions` de los tokens intergrupales; los permisos son
+  concesiones explícitas.
+- Códigos de error: los endpoints existentes **conservan `identity.*`**; los
+  tres contratos intergrupales usan `INVALID_REQUEST`, `UNAUTHENTICATED`,
+  `FORBIDDEN`, `USER_NOT_FOUND`, `DELEGATION_NOT_FOUND` y `RATE_LIMITED`.
+  `INTERNAL_ERROR` no se publica porque G1.md no lo enumera. La equivalencia
+  está en [`MIGRATION-v2.md`][migracion].
+- La API distingue tokens de servicio (Client Credentials, sin `sid` ni roles
+  de persona) de tokens de usuario (PKCE, con `sid` y sesión validada).
+- Se retira `identity.admin` del catálogo; estaba reservado y no habilitaba
+  ningún endpoint. Se añaden `identity.users.verify` e
+  `identity.contacts.read`.
+- El catálogo de roles conserva `code`, `label`, `description` y `assignable`.
+  La distinción entre roles comunes y de módulo se documenta en prosa; no se
+  añaden `kind` ni `ownerModule` porque G1.md no los define.
+
+### Conservado deliberadamente
+
+- `cli_mock_spa` como fixture interno del mock, solo en `Development`/`Testing`.
+  **No es un cliente web intergrupal** y no debe usarse en G2, G3 o G4.
+- La autenticación por cookie para los endpoints de usuario existentes, junto
+  con Bearer. G1.md no elimina ese transporte y D-001 sigue abierta; no se
+  debilitan las validaciones de sesión.
+- `g2-web` mantiene exclusivamente `openid profile deportiva.api` y no puede
+  solicitar `identity.api` mientras D-019 siga pendiente (decisión DEV2 del
+  2026-12-20).
+- El contrato histórico `openapi.v1.yaml` se conserva sin cambios. En la
+  `2.0.0`, `cookieAuth` representa la cookie dedicada
+  `__Host-g1.api-session` y la cookie SSO `__Host-g1.session` se documenta
+  separada como `ssoCookie`. El cambio de nombre de cookie en `cookieAuth` es
+  incompatible respecto a `1.0.0` y queda registrado en `MIGRATION-v2.md`.
+
+### Eliminado
+
+- Refresh tokens y `offline_access` para los clientes intergrupales.
+- La audiencia provisional única para todos los access tokens.
+- El uso de la matriz rol-permiso como fuente del claim `permissions`.
+
+### Punto abierto
+
+La delegación exige el token del tutor con audiencia `identity-api`, pero el
+backend de G2 o G3 recibe un token de su propia audiencia. Falta acordar cómo
+obtiene ese token (por ejemplo, un segundo flujo interactivo con
+`identity.api`). Se registra como D-019 y no se resuelve por implementación.
+
+### Ámbito documentado, no implementado
+
+G1.md atribuye a G1 contactos consentidos, relación tutor-menor, licencias,
+seguros y expediente federativo oficial. La constitución atribuye parte de ese
+alcance a G2 y exige aprobación explícita para ampliarlo. Se documenta como
+propuesta (D-020 y D-021), sin implementar funcionalidades fuera de los tres
+endpoints acordados.
+
 ## 1.0.0
 
 Versión de `info.version` del [contrato normativo][openapi], OpenAPI `3.1.0`,
@@ -37,10 +143,10 @@ esta rama. Esta versión no incluye el servidor OAuth definitivo, registro o
 verificación reales, recuperación, 2FA, administración de usuarios,
 introspección ni contacto de terceros.
 
-> **Nota de coordinación:** los acuerdos de integración G1 v1.1 y el contrato
-> técnico `2.0.0` de la rama `g1/contrato-mock-nuget-frontend` están pendientes
-> de coordinación. No forman parte de la versión `1.0.0` ni se presupone su
-> adopción para la PR #11.
+> **Nota de coordinación:** los acuerdos de integración G1 v1.1 ya están
+> incorporados como contrato propuesto `2.0.0` en `openapi.v2.yaml` y en esta
+> entrada. No forman parte de la versión `1.0.0` ni se presupone su
+> implementación en runtime; la 1.0.0 se conserva como referencia histórica.
 
 ### Estado de las decisiones
 
@@ -73,10 +179,12 @@ adicionales ni navegación común.
    incompatibles. Actualiza el README del contrato, la [guía de consumo][guia],
    este historial y los ejemplos según el cambio.
 
-**Revisión pendiente:** DEV1 debe confirmar la exactitud contractual de la
-entrada `1.0.0` y de la política de versionado (T063/FR-050).
+**Revisión:** DEV1 confirmó el 2026-12-21 la exactitud contractual de la entrada `1.0.0`, la política de versionado, la entrada `2.0.0` y la documentación del logout GET/POST frente a `openapi.v2.yaml`, `MIGRATION-v2.md` y la guía de consumo. La revisión no modifica las decisiones abiertas ni declara conformidades externas.
 
 [openapi]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v1.yaml
+[openapi2]: ../../specs/001-g1-identidad-contrato-mock/contracts/openapi.v2.yaml
+[g1]: G1.md
+[migracion]: ../../specs/001-g1-identidad-contrato-mock/contracts/MIGRATION-v2.md
 [contrato]: ../../specs/001-g1-identidad-contrato-mock/contracts/README.md
 [cobertura]: ../../tests/G1.Identity.ContractTests/README.md
 [decisiones]: ../decisions/pending-decisions.md

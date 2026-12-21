@@ -54,7 +54,7 @@ namespace G1.Identity.CompatibilityTests
 
         /// <summary>
         /// Verifica que <see cref="G1IdentityDbContext"/> crea sin errores de mapeo ni de tipos
-        /// las 9 entidades de G1 y las 4 tablas de OpenIddict mediante <c>EnsureCreatedAsync</c> en SQLite.
+        /// las 12 entidades de G1 y las 4 tablas de OpenIddict mediante <c>EnsureCreatedAsync</c> en SQLite.
         /// </summary>
         [Fact]
         public async Task EnsureCreatedCreatesAllG1AndOpenIddictTablesInSqliteAsync()
@@ -69,6 +69,9 @@ namespace G1.Identity.CompatibilityTests
                 typeof(Permission),
                 typeof(RolePermission),
                 typeof(RoleAssignment),
+                typeof(UserPermissionAssignment),
+                typeof(ContactChannelConsent),
+                typeof(GuardianDelegation),
                 typeof(Session),
                 typeof(SessionToken),
                 typeof(AuditEvent),
@@ -94,12 +97,15 @@ namespace G1.Identity.CompatibilityTests
                     expectedTableNames.Add(tableName);
                 }
 
-                Assert.Equal(13, expectedTableNames.Count);
+                Assert.Equal(16, expectedTableNames.Count);
                 Assert.Equal(0, await dbContext.MockPersonas.CountAsync(cancellationToken));
                 Assert.Equal(0, await dbContext.Roles.CountAsync(cancellationToken));
                 Assert.Equal(0, await dbContext.Permissions.CountAsync(cancellationToken));
                 Assert.Equal(0, await dbContext.RolePermissions.CountAsync(cancellationToken));
                 Assert.Equal(0, await dbContext.RoleAssignments.CountAsync(cancellationToken));
+                Assert.Equal(0, await dbContext.UserPermissionAssignments.CountAsync(cancellationToken));
+                Assert.Equal(0, await dbContext.ContactChannelConsents.CountAsync(cancellationToken));
+                Assert.Equal(0, await dbContext.GuardianDelegations.CountAsync(cancellationToken));
                 Assert.Equal(0, await dbContext.Sessions.CountAsync(cancellationToken));
                 Assert.Equal(0, await dbContext.SessionTokens.CountAsync(cancellationToken));
                 Assert.Equal(0, await dbContext.AuditEvents.CountAsync(cancellationToken));
@@ -182,11 +188,26 @@ namespace G1.Identity.CompatibilityTests
                     .AsNoTracking()
                     .ToListAsync(cancellationToken);
 
+                var userPermissionAssignments = await dbContext.UserPermissionAssignments
+                    .AsNoTracking()
+                    .ToListAsync(cancellationToken);
+
+                var contactChannels = await dbContext.ContactChannelConsents
+                    .AsNoTracking()
+                    .ToListAsync(cancellationToken);
+
+                var delegations = await dbContext.GuardianDelegations
+                    .AsNoTracking()
+                    .ToListAsync(cancellationToken);
+
                 Assert.Equal(15, personas.Count);
                 Assert.Equal(10, roles.Count);
                 Assert.Equal(3, permissions.Count);
                 Assert.Equal(6, rolePermissions.Count);
                 Assert.Equal(14, roleAssignments.Count);
+                Assert.Equal(6, userPermissionAssignments.Count);
+                Assert.Equal(18, contactChannels.Count);
+                Assert.Single(delegations);
 
                 var personaKeys = personas.Select(persona => persona.Key).ToHashSet(StringComparer.Ordinal);
                 foreach (var expectedKey in ExpectedPersonaKeys)
@@ -216,6 +237,160 @@ namespace G1.Identity.CompatibilityTests
                 Assert.Equal(1, rolePermissions.Count(entry => entry.RoleCode == @"communications_staff"));
                 Assert.All(roleAssignments, assignment => Assert.True(assignment.IsActive()));
                 Assert.DoesNotContain(roleAssignments, assignment => assignment.UserId == @"usr_no_role");
+
+                Assert.All(userPermissionAssignments, assignment => Assert.True(assignment.IsActive()));
+                Assert.Equal(3, userPermissionAssignments.Count(assignment => assignment.UserId == @"usr_admin_club"));
+                Assert.Equal(2, userPermissionAssignments.Count(assignment => assignment.UserId == @"usr_sports_manager"));
+                Assert.Equal(1, userPermissionAssignments.Count(assignment => assignment.UserId == @"usr_comms_staff"));
+
+                var delegation = Assert.Single(delegations);
+                Assert.Equal(@"usr_tutor_familiar", delegation.GuardianUserId);
+                Assert.Equal(@"usr_player_minor", delegation.SubjectUserId);
+                Assert.Equal(@"active", delegation.Status);
+                Assert.Equal(new[] { @"deportiva", @"socios" }, delegation.Modules);
+            }
+        }
+
+        /// <summary>
+        /// Verifica en SQLite que <see cref="UserPermissionAssignment"/> aplica la restricción de unicidad
+        /// filtrada por (<c>UserId</c>, <c>PermissionCode</c>) cuando <c>RevokedAtUtc</c> es nulo,
+        /// permite volver a conceder tras revocar y registra auditoría sin datos sensibles mediante
+        /// <see cref="IUserPermissionAssignmentService"/>.
+        /// </summary>
+        [Fact]
+        public async Task UserPermissionAssignmentEnforcesActiveUniquenessAllowsRegrantAfterRevokeAndAuditsInSqliteAsync()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            await using var harness = await SqliteTestHarness.CreateAsync(cancellationToken);
+
+            await using (var seedScope = harness.CreateScope())
+            {
+                var dbContext = seedScope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
+                await SeedData.EnsureSeedDataAsync(dbContext, cancellationToken);
+            }
+
+            // 1. Verificar restricción de unicidad filtrada directamente a nivel de SQLite.
+            await using (var duplicateScope = harness.CreateScope())
+            {
+                var dbContext = duplicateScope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
+                dbContext.UserPermissionAssignments.Add(new UserPermissionAssignment
+                {
+                    Id = @"asg_sqlite_duplicate_active_check",
+                    UserId = @"usr_admin_club",
+                    PermissionCode = @"identity.users.lookup",
+                    AssignedAtUtc = DateTimeOffset.UtcNow,
+                    RevokedAtUtc = null,
+                });
+
+                var exception = await Assert.ThrowsAsync<DbUpdateException>(
+                    () => dbContext.SaveChangesAsync(cancellationToken));
+
+                Assert.IsType<SqliteException>(exception.InnerException);
+            }
+
+            // 2. Verificar concesión, bloqueo de duplicados, revocación y reconcesión mediante el servicio compartido.
+            await using (var serviceScope = harness.CreateScope())
+            {
+                var service = serviceScope.ServiceProvider.GetRequiredService<IUserPermissionAssignmentService>();
+
+                var initialPermissions = await service.GetActivePermissionsAsync(@"usr_coach_ana", cancellationToken);
+                Assert.Empty(initialPermissions);
+
+                var grantResult = await service.GrantAsync(
+                    @"usr_coach_ana",
+                    @"identity.users.lookup",
+                    @"usr_admin_club",
+                    @"corr-sqlite-perm-grant",
+                    cancellationToken);
+
+                Assert.True(grantResult.Succeeded);
+                Assert.Equal(UserPermissionMutationStatus.Granted, grantResult.Status);
+                Assert.NotNull(grantResult.Assignment);
+                Assert.True(grantResult.Assignment.IsActive());
+                Assert.NotNull(grantResult.AuditEvent);
+                Assert.Equal(AuditEventType.PermissionGranted, grantResult.AuditEvent.Type);
+                Assert.Equal(AuditEventResult.Success, grantResult.AuditEvent.Result);
+
+                var duplicateResult = await service.GrantAsync(
+                    @"usr_coach_ana",
+                    @"identity.users.lookup",
+                    @"usr_admin_club",
+                    @"corr-sqlite-perm-dup",
+                    cancellationToken);
+
+                Assert.False(duplicateResult.Succeeded);
+                Assert.Equal(UserPermissionMutationStatus.AlreadyActive, duplicateResult.Status);
+                Assert.NotNull(duplicateResult.AuditEvent);
+                Assert.Equal(AuditEventResult.Denied, duplicateResult.AuditEvent.Result);
+
+                Assert.Equal(
+                    new[] { @"identity.users.lookup" },
+                    await service.GetActivePermissionsAsync(@"usr_coach_ana", cancellationToken));
+
+                var revokeResult = await service.RevokeAsync(
+                    @"usr_coach_ana",
+                    @"identity.users.lookup",
+                    @"usr_admin_club",
+                    @"corr-sqlite-perm-revoke",
+                    cancellationToken);
+
+                Assert.True(revokeResult.Succeeded);
+                Assert.Equal(UserPermissionMutationStatus.Revoked, revokeResult.Status);
+                Assert.NotNull(revokeResult.Assignment);
+                Assert.False(revokeResult.Assignment.IsActive());
+                Assert.NotNull(revokeResult.Assignment.RevokedAtUtc);
+                Assert.NotNull(revokeResult.AuditEvent);
+                Assert.Equal(AuditEventType.PermissionRevoked, revokeResult.AuditEvent.Type);
+                Assert.Equal(AuditEventResult.Success, revokeResult.AuditEvent.Result);
+
+                Assert.Empty(await service.GetActivePermissionsAsync(@"usr_coach_ana", cancellationToken));
+
+                // Re-concesión permitida en SQLite porque el índice único está filtrado a RevokedAtUtc IS NULL.
+                var regrantResult = await service.GrantAsync(
+                    @"usr_coach_ana",
+                    @"identity.users.lookup",
+                    @"usr_admin_club",
+                    @"corr-sqlite-perm-regrant",
+                    cancellationToken);
+
+                Assert.True(regrantResult.Succeeded);
+                Assert.Equal(UserPermissionMutationStatus.Granted, regrantResult.Status);
+                Assert.NotNull(regrantResult.Assignment);
+                Assert.NotEqual(grantResult.Assignment.Id, regrantResult.Assignment.Id);
+                Assert.Equal(
+                    new[] { @"identity.users.lookup" },
+                    await service.GetActivePermissionsAsync(@"usr_coach_ana", cancellationToken));
+            }
+
+            // 3. Verificar historial persistido y eventos de auditoría en una nueva sesión SQLite.
+            await using (var verifyScope = harness.CreateScope())
+            {
+                var dbContext = verifyScope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
+
+                var coachAssignments = await dbContext.UserPermissionAssignments
+                    .AsNoTracking()
+                    .Where(assignment => assignment.UserId == @"usr_coach_ana" && assignment.PermissionCode == @"identity.users.lookup")
+                    .ToListAsync(cancellationToken);
+
+                Assert.Equal(2, coachAssignments.Count);
+                Assert.Equal(1, coachAssignments.Count(assignment => assignment.IsActive()));
+                Assert.Equal(1, coachAssignments.Count(assignment => !assignment.IsActive()));
+
+                var auditEvents = await dbContext.AuditEvents
+                    .AsNoTracking()
+                    .OrderBy(item => item.EventId)
+                    .ToListAsync(cancellationToken);
+
+                Assert.Equal(4, auditEvents.Count);
+                Assert.Equal(3, auditEvents.Count(item => item.Type == AuditEventType.PermissionGranted));
+                Assert.Equal(1, auditEvents.Count(item => item.Type == AuditEventType.PermissionRevoked));
+                Assert.All(auditEvents, auditEvent =>
+                {
+                    Assert.StartsWith(@"evt_", auditEvent.EventId, StringComparison.Ordinal);
+                    Assert.Equal(@"usr_admin_club", auditEvent.ActorId);
+                    Assert.Equal(@"usr_coach_ana", auditEvent.TargetId);
+                    Assert.False(String.IsNullOrWhiteSpace(auditEvent.CorrelationId));
+                });
             }
         }
 
@@ -442,6 +617,16 @@ namespace G1.Identity.CompatibilityTests
                     RevokedAt = nowUtc.AddHours(-1),
                 });
 
+                // Añadir una asignación directa de permiso revocada para verificar su exclusión.
+                dbContext.UserPermissionAssignments.Add(new UserPermissionAssignment
+                {
+                    Id = @"asg_perm_usr_sports_manager_revoked_admin",
+                    UserId = @"usr_sports_manager",
+                    PermissionCode = @"identity.admin",
+                    AssignedAtUtc = nowUtc.AddHours(-2),
+                    RevokedAtUtc = nowUtc.AddHours(-1),
+                });
+
                 // Añadir estado transitorio para verificar el borrado sin operaciones masivas.
                 dbContext.Sessions.Add(new Session
                 {
@@ -565,10 +750,10 @@ namespace G1.Identity.CompatibilityTests
 
                 Assert.Equal(new[] { @"sports_manager" }, activeRoles);
 
-                var effectivePermissions = await dbContext.RolePermissions
+                var effectivePermissions = await dbContext.UserPermissionAssignments
                     .AsNoTracking()
-                    .Where(rolePermission => rolePermission.Granted && activeRoles.Contains(rolePermission.RoleCode))
-                    .Select(rolePermission => rolePermission.PermissionCode)
+                    .Where(assignment => assignment.UserId == sportsManager.UserId && assignment.RevokedAtUtc == null)
+                    .Select(assignment => assignment.PermissionCode)
                     .Distinct()
                     .OrderBy(permissionCode => permissionCode)
                     .ToListAsync(cancellationToken);
@@ -629,21 +814,16 @@ namespace G1.Identity.CompatibilityTests
                     .Where(assignment => pageUserIds.Contains(assignment.UserId) && assignment.RevokedAt == null)
                     .ToListAsync(cancellationToken);
 
-                var pageRoleCodes = pageActiveAssignments
-                    .Select(assignment => assignment.RoleCode)
-                    .Distinct(StringComparer.Ordinal)
-                    .ToList();
-
-                var pageGrantedPermissions = await dbContext.RolePermissions
+                var pageDirectPermissions = await dbContext.UserPermissionAssignments
                     .AsNoTracking()
-                    .Where(rolePermission => rolePermission.Granted && pageRoleCodes.Contains(rolePermission.RoleCode))
+                    .Where(assignment => pageUserIds.Contains(assignment.UserId) && assignment.RevokedAtUtc == null)
                     .ToListAsync(cancellationToken);
 
                 Assert.Equal(15, total);
                 Assert.Equal(ExpectedFixtureVersion, fixtureVersion);
                 Assert.Equal(5, secondPagePersonas.Count);
                 Assert.NotEmpty(pageActiveAssignments);
-                Assert.NotNull(pageGrantedPermissions);
+                Assert.NotNull(pageDirectPermissions);
             }
 
             // Borrado completo de estado sin operaciones masivas equivalente a POST /api/v1/identity/mock/reset.
@@ -656,6 +836,9 @@ namespace G1.Identity.CompatibilityTests
                 var auditEvents = await dbContext.AuditEvents.ToListAsync(cancellationToken);
                 var openIddictTokens = await dbContext.Set<OpenIddictEntityFrameworkCoreToken>().ToListAsync(cancellationToken);
                 var openIddictAuthorizations = await dbContext.Set<OpenIddictEntityFrameworkCoreAuthorization>().ToListAsync(cancellationToken);
+                var guardianDelegations = await dbContext.GuardianDelegations.ToListAsync(cancellationToken);
+                var contactChannelConsents = await dbContext.ContactChannelConsents.ToListAsync(cancellationToken);
+                var userPermissionAssignments = await dbContext.UserPermissionAssignments.ToListAsync(cancellationToken);
                 var roleAssignments = await dbContext.RoleAssignments.ToListAsync(cancellationToken);
                 var rolePermissions = await dbContext.RolePermissions.ToListAsync(cancellationToken);
                 var personas = await dbContext.MockPersonas.ToListAsync(cancellationToken);
@@ -668,6 +851,9 @@ namespace G1.Identity.CompatibilityTests
                 dbContext.AuditEvents.RemoveRange(auditEvents);
                 dbContext.Set<OpenIddictEntityFrameworkCoreToken>().RemoveRange(openIddictTokens);
                 dbContext.Set<OpenIddictEntityFrameworkCoreAuthorization>().RemoveRange(openIddictAuthorizations);
+                dbContext.GuardianDelegations.RemoveRange(guardianDelegations);
+                dbContext.ContactChannelConsents.RemoveRange(contactChannelConsents);
+                dbContext.UserPermissionAssignments.RemoveRange(userPermissionAssignments);
                 dbContext.RoleAssignments.RemoveRange(roleAssignments);
                 dbContext.RolePermissions.RemoveRange(rolePermissions);
                 dbContext.MockPersonas.RemoveRange(personas);
@@ -696,6 +882,9 @@ namespace G1.Identity.CompatibilityTests
                 Assert.Equal(3, await dbContext.Permissions.CountAsync(cancellationToken));
                 Assert.Equal(6, await dbContext.RolePermissions.CountAsync(cancellationToken));
                 Assert.Equal(14, await dbContext.RoleAssignments.CountAsync(cancellationToken));
+                Assert.Equal(6, await dbContext.UserPermissionAssignments.CountAsync(cancellationToken));
+                Assert.Equal(18, await dbContext.ContactChannelConsents.CountAsync(cancellationToken));
+                Assert.Equal(1, await dbContext.GuardianDelegations.CountAsync(cancellationToken));
             }
         }
 
@@ -886,6 +1075,7 @@ namespace G1.Identity.CompatibilityTests
                     options.UseSqlite(connection);
                     options.UseOpenIddict();
                 });
+                services.AddUserPermissionAssignments();
 
                 services.AddOpenIddict()
                     .AddCore(options =>

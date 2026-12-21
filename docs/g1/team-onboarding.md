@@ -11,7 +11,7 @@
 | Herramienta | Versión / comprobación | Para qué |
 | --- | --- | --- |
 | Git | `git --version` | Ramas, PR y sincronización |
-| .NET SDK | `10.0.404` (`dotnet --version`) | API Minimal y pruebas xUnit v3 |
+| .NET SDK | `10.0.405` (`dotnet --version`) | API Minimal y pruebas xUnit v3 |
 | Node.js y npm | LTS (`node --version`, `npm --version`) | Build del selector React |
 | Python y `uv`/`uvx` | Según instalación de Spec Kit | Comandos `/speckit.*` |
 | OpenCode | V2 | Comandos Spec Kit y carga de skills del repositorio |
@@ -35,11 +35,14 @@ Si la rama de integración ya existe en remoto:
 
 ```bash
 git switch -c dev1/infra-contract origin/001-g1-identidad-contrato-mock   # DEV1
-git switch -c dev2/oauth-oidc origin/001-g1-identidad-contrato-mock       # DEV2
+git switch -c dev2/authentication origin/001-g1-identidad-contrato-mock       # DEV2
 git switch -c dev3/users-persistence origin/001-g1-identidad-contrato-mock # DEV3
 git switch -c dev4/authz-audit origin/001-g1-identidad-contrato-mock      # DEV4
-git switch -c dev5/ui-e2e origin/001-g1-identidad-contrato-mock           # DEV5
+git switch -c dev5/ui-e2e origin/001-g1-identidad-contrato-mock           # DEV5 fase A
 ```
+
+Para la actualización contractual 2.0.0, DEV5 trabaja en `dev5/contrato-2.0.0` (base `8355577`). No es una rama nueva de DEV1: la mantiene DEV5.
+
 
 Si todavía no existe en remoto, DEV1 la crea una vez desde `main`:
 
@@ -53,7 +56,7 @@ El resto crea su rama desde esa rama de integración. **No trabajes directamente
 ## 3. Verificar el entorno
 
 ```bash
-dotnet --version                 # 10.0.404
+dotnet --version                 # 10.0.405
 dotnet restore G1.Identity.slnx
 dotnet build G1.Identity.slnx
 cd src/G1.Identity.Mock.Ui && npm ci && npm run build && cd ../../..

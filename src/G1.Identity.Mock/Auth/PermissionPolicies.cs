@@ -23,6 +23,11 @@ namespace G1.Identity.Mock.Auth
             Constants.Permissions.IdentityAdmin,
         };
 
+        private const string IdentityAudience = "identity-api";
+        private const string IdentityScope = "identity.api";
+        private const string G3ServiceClient = "g3-service";
+        private const string G4ServiceClient = "g4-service";
+
         /// <summary>
         /// Registra una política por cada permiso propiedad de G1.
         /// </summary>
@@ -39,6 +44,29 @@ namespace G1.Identity.Mock.Auth
                         .RequireAuthenticatedUser()
                         .RequireAssertion(context => IsGranted(context.User, permission)));
             }
+
+            foreach (var permission in new[] { Constants.Permissions.UserVerify, Constants.Permissions.ContactsRead })
+            {
+                options.AddPolicy(
+                    permission,
+                    policy => policy
+                        .RequireAuthenticatedUser()
+                        .RequireAssertion(context => IsServiceGranted(context.User, permission)));
+            }
+
+            options.AddPolicy(Constants.Policies.MeUser,
+                policy => policy.RequireAuthenticatedUser()
+                    .RequireAssertion(context => context.Resource is HttpContext httpContext
+                        && CanAccessMe(context.User, httpContext)));
+        }
+
+        internal static bool CanAccessMe(ClaimsPrincipal principal, HttpContext context)
+        {
+            ArgumentNullException.ThrowIfNull(principal);
+            ArgumentNullException.ThrowIfNull(context);
+
+            return !IsServicePrincipal(principal)
+                && (!IsBearerRequest(context) || HasIdentityAudience(principal));
         }
 
         /// <summary>
@@ -58,9 +86,80 @@ namespace G1.Identity.Mock.Auth
                 return false;
             }
 
+            // Un servicio no puede acceder a endpoints de usuario aunque lleve un permiso heredado.
+            if (IsServicePrincipal(principal))
+            {
+                return false;
+            }
+
             return principal.FindAll(Constants.Claims.Permissions)
                 .SelectMany(GetClaimValues)
                 .Contains(requiredPermission, StringComparer.Ordinal);
+        }
+
+        /// <summary>
+        /// Comprueba los permisos de los clientes de servicio de G1 sin inferirlos de roles.
+        /// La autenticación del Bearer valida previamente firma, issuer y vigencia.
+        /// </summary>
+        internal static bool IsServiceGranted(ClaimsPrincipal principal, string requiredPermission)
+        {
+            ArgumentNullException.ThrowIfNull(principal);
+
+            var clientId = principal.FindFirst(Constants.Claims.ClientId)?.Value;
+            var expectedClient = requiredPermission switch
+            {
+                Constants.Permissions.UserVerify => G3ServiceClient,
+                Constants.Permissions.ContactsRead => G4ServiceClient,
+                _ => null,
+            };
+
+            if (expectedClient is null
+                || !string.Equals(clientId, expectedClient, StringComparison.Ordinal)
+                || !string.Equals(principal.FindFirst(Constants.Claims.Subject)?.Value, clientId, StringComparison.Ordinal)
+                || principal.HasClaim(claim => claim.Type == Constants.Claims.SessionId
+                    || claim.Type == Constants.Claims.Roles
+                    || claim.Type == ClaimTypes.Role || claim.Type == "role"))
+            {
+                return false;
+            }
+
+            var audiences = principal.FindAll(Constants.Claims.Audience).SelectMany(GetClaimValues).ToArray();
+            if (audiences.Length != 1 || !string.Equals(audiences[0], IdentityAudience, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            var scopes = principal.FindAll(Constants.Claims.Scope)
+                .SelectMany(claim => claim.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+
+            var permissions = principal.FindAll(Constants.Claims.Permissions)
+                .SelectMany(GetClaimValues)
+                .ToArray();
+
+            return scopes.SequenceEqual([IdentityScope], StringComparer.Ordinal)
+                && permissions.SequenceEqual([requiredPermission], StringComparer.Ordinal);
+        }
+
+        private static bool IsKnownServiceClient(string? clientId) =>
+            string.Equals(clientId, G3ServiceClient, StringComparison.Ordinal)
+            || string.Equals(clientId, G4ServiceClient, StringComparison.Ordinal);
+
+        private static bool IsServicePrincipal(ClaimsPrincipal principal)
+        {
+            var clientId = principal.FindFirst(Constants.Claims.ClientId)?.Value;
+            return IsKnownServiceClient(clientId)
+                || (!string.IsNullOrEmpty(clientId)
+                    && string.Equals(principal.FindFirst(Constants.Claims.Subject)?.Value, clientId, StringComparison.Ordinal)
+                    && !principal.HasClaim(claim => claim.Type == Constants.Claims.SessionId));
+        }
+
+        private static bool IsBearerRequest(HttpContext context) =>
+            context.Request.Headers.Authorization.ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);
+
+        private static bool HasIdentityAudience(ClaimsPrincipal principal)
+        {
+            var audiences = principal.FindAll(Constants.Claims.Audience).SelectMany(GetClaimValues).ToArray();
+            return audiences.Length == 1 && string.Equals(audiences[0], IdentityAudience, StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -129,8 +228,48 @@ namespace G1.Identity.Mock.Auth
                         : Constants.ErrorCodes.SessionRequired;
 
                 context.Response.Headers[Constants.Headers.CacheControl] = Constants.Headers.NoStore;
+                if (IsIntegrationEndpoint(context.GetEndpoint()))
+                {
+                    if (authorizeResult.Forbidden
+                        && (!IsServicePrincipal(context.User) || HasIdentityAudience(context.User)))
+                    {
+                        return ProblemResponseWriter.WriteAsync(context, StatusCodes.Status403Forbidden,
+                            Constants.ErrorCodes.IntegrationForbidden, context.RequestAborted);
+                    }
+
+                    context.Response.Headers.WWWAuthenticate = "Bearer error=\"invalid_token\"";
+                    return ProblemResponseWriter.WriteAsync(context, StatusCodes.Status401Unauthorized,
+                        Constants.ErrorCodes.IntegrationUnauthenticated, context.RequestAborted);
+                }
+
+                if (IsMeEndpoint(context.GetEndpoint()) && authorizeResult.Forbidden)
+                {
+                    if (IsBearerRequest(context) && !HasIdentityAudience(context.User))
+                    {
+                        context.Response.Headers.WWWAuthenticate = "Bearer error=\"invalid_token\"";
+                        return ErrorMapping.WriteProblemAsync(context, Constants.ErrorCodes.SessionInvalid,
+                            context.RequestAborted);
+                    }
+
+                    return ErrorMapping.WriteProblemAsync(context, Constants.ErrorCodes.PermissionDenied,
+                        context.RequestAborted);
+                }
+
                 return ErrorMapping.WriteProblemAsync(context, errorCode, context.RequestAborted);
             }
+
+            private static bool IsIntegrationEndpoint(Endpoint? endpoint)
+            {
+                var route = (endpoint as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/');
+                return route is not null && (
+                    route.Equals("api/v1/identity/users/{userId}/verification", StringComparison.OrdinalIgnoreCase)
+                    || route.Equals("api/v1/identity/me/delegations/{subjectUserId}", StringComparison.OrdinalIgnoreCase)
+                    || route.Equals("api/v1/identity/contacts/lookup", StringComparison.OrdinalIgnoreCase));
+            }
+
+            private static bool IsMeEndpoint(Endpoint? endpoint) =>
+                string.Equals((endpoint as RouteEndpoint)?.RoutePattern.RawText?.TrimStart('/'),
+                    "api/v1/identity/me", StringComparison.OrdinalIgnoreCase);
         }
 
         private static IEnumerable<string> GetClaimValues(Claim claim)

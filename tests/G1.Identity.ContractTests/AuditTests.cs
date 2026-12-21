@@ -33,5 +33,43 @@ namespace G1.Identity.ContractTests
             Assert.DoesNotContain(@"email", serialized, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(@"phone", serialized, StringComparison.OrdinalIgnoreCase);
         }
+
+        [Fact]
+        public void IntegrationAuditKeepsOpaqueTargetsAndNeverRecordsContactAddresses()
+        {
+            var service = new AuditService(TimeProvider.System);
+            service.RecordVerification("g3-service", "usr_1", "active", "corr_1");
+            service.RecordDelegation("usr_guardian", "usr_minor", "not_found", "corr_2");
+            service.RecordContactsLookup("g4-service", 2, "success", "corr_3");
+
+            var events = service.List();
+            Assert.Equal(3, events.Count);
+            Assert.Collection(events,
+                entry =>
+                {
+                    Assert.Equal(Constants.AuditEvents.IdentityVerification, entry.EventType);
+                    Assert.Equal("g3-service", entry.ActorUserId);
+                    Assert.Equal("usr_1", entry.TargetId);
+                },
+                entry =>
+                {
+                    Assert.Equal(Constants.AuditEvents.GuardianDelegation, entry.EventType);
+                    Assert.Equal("usr_guardian", entry.ActorUserId);
+                    Assert.Equal("usr_minor", entry.TargetId);
+                },
+                entry =>
+                {
+                    Assert.Equal(Constants.AuditEvents.ContactsLookup, entry.EventType);
+                    Assert.Equal("g4-service", entry.ActorUserId);
+                    Assert.Equal("batch:2", entry.TargetId);
+                });
+            Assert.All(events, entry => Assert.NotEqual(default, entry.OccurredAt));
+
+            service.RecordVerification("secret@example.org", "secret@example.org", "token-value", "corr_4");
+            var invalid = service.List()[3];
+            Assert.Equal("unknown", invalid.ActorUserId);
+            Assert.Equal("invalid", invalid.TargetId);
+            Assert.Equal("error", invalid.Result);
+        }
     }
 }
