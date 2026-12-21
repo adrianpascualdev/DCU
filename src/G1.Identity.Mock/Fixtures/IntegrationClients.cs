@@ -114,7 +114,8 @@ namespace G1.Identity.Mock.Fixtures
             {
                 [G2WebClientId] = [DeportivaApiScope],
                 [G3WebClientId] = [SociosApiScope, IdentityApiScope],
-                [G4WebClientId] = [G4ApiScope, IdentityApiScope],
+                // La aplicación conjunta de G4 usa también las API de G2 y G3, con un token por API.
+                [G4WebClientId] = [G4ApiScope, IdentityApiScope, DeportivaApiScope, SociosApiScope],
             };
 
         private static readonly IReadOnlyDictionary<string, string[]> ServiceClientScopes =

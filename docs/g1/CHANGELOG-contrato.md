@@ -22,6 +22,12 @@ la validación con proveedores o consumidores externos.
   token. Antes solo se emitía `role` en el access token; se conserva por
   compatibilidad. El contrato no cambia.
 
+### Ampliaciones compatibles
+
+- 2026-12-21: `g4-web` puede solicitar `deportiva.api` y `socios.api`, en tokens
+  separados, para la aplicación conjunta de G4. No cambian rutas, esquemas ni el
+  resto de clientes, y la configuración anterior de `g4-web` sigue siendo válida.
+
 ### Nuevo
 
 - Clientes `g2-web`, `g3-web` y `g4-web` (públicos, Authorization Code + PKCE

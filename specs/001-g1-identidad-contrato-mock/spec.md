@@ -459,7 +459,7 @@ En la **1.0.0** no se publica ningún endpoint de contacto de terceros: `/connec
 | `g3-service` | Confidencial | Client Credentials | `identity-api` | `identity.api` | No |
 | `g4-service` | Confidencial | Client Credentials | `identity-api`, `deportiva-api`, `socios-api` | `identity.api`, `deportiva.api`, `socios.api` | No |
 
-Cada access token tiene una sola audiencia. `g2-web` mantiene exclusivamente `openid profile deportiva.api` y no puede solicitar `identity.api` mientras D-019 siga pendiente. `g3-web` y `g4-web` pueden solicitar `identity.api` en un flujo separado cuando necesiten un endpoint de identidad de G1, pero ningún cliente web puede combinar dos scopes de recurso en el mismo token. `cli_mock_spa` es un fixture interno y no forma parte de esta tabla.
+Cada access token tiene una sola audiencia. `g2-web` mantiene exclusivamente `openid profile deportiva.api` y no puede solicitar `identity.api` mientras D-019 siga pendiente. `g3-web` y `g4-web` pueden solicitar `identity.api` en un flujo separado cuando necesiten un endpoint de identidad de G1. Desde el 2026-12-21, `g4-web` puede solicitar también `deportiva.api` y `socios.api` para la aplicación conjunta; `g4.api` sigue siendo su scope propio. Ningún cliente web puede combinar dos scopes de recurso en el mismo token. `cli_mock_spa` es un fixture interno y no forma parte de esta tabla.
 
 **Permisos de servicio exactos**:
 
