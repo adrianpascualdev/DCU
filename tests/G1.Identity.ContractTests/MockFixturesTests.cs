@@ -30,6 +30,11 @@ namespace G1.Identity.ContractTests
             @"coach.ana",
             @"player.minor",
             @"player.adult",
+            @"member.senior",
+            @"member.adult",
+            @"member.young",
+            @"tutor.member",
+            @"sponsor.member",
             @"member.active",
             @"member.phone-unverified",
             @"tutor.familiar",
@@ -53,14 +58,14 @@ namespace G1.Identity.ContractTests
 
         /// <summary>
         /// Verifica que <c>GET /api/v1/identity/mock/personas</c> cumple el esquema de <c>openapi.v1.yaml</c>,
-        /// publica las 16 personas sembradas con sus roles, permisos efectivos, estados y etiquetas,
+        /// publica las 21 personas sembradas con sus roles, permisos efectivos, estados y etiquetas,
         /// mantiene un <c>fixtureVersion</c> estable y no cuenta los 4 escenarios <c>token.*</c> como personas.
         /// </summary>
         /// <param name="environment">Entorno permitido donde se publican los fixtures del mock.</param>
         [Theory]
         [InlineData(@"Development")]
         [InlineData(@"Testing")]
-        public async Task GetMockPersonasReturnsContractSchemaAndAll16SeededPersonasWithoutTokenCases(string environment)
+        public async Task GetMockPersonasReturnsContractSchemaAndAll21SeededPersonasWithoutTokenCases(string environment)
         {
             var cancellationToken = TestContext.Current.CancellationToken;
             await using var host = await CreateHostAsync(environment, cancellationToken);
@@ -81,10 +86,14 @@ namespace G1.Identity.ContractTests
             Assert.False(String.IsNullOrWhiteSpace(fixtureVersion));
             Assert.Equal(1, root.GetProperty(@"page").GetInt32());
             Assert.Equal(20, root.GetProperty(@"pageSize").GetInt32());
-            Assert.Equal(16, root.GetProperty(@"total").GetInt32());
+            Assert.Equal(21, root.GetProperty(@"total").GetInt32());
+            Assert.Equal(20, root.GetProperty(@"items").GetArrayLength());
 
-            var items = root.GetProperty(@"items").EnumerateArray().ToList();
-            Assert.Equal(16, items.Count);
+            // La primera página por defecto trae 20; el resto de comprobaciones usa la lista completa.
+            using var fullResponse = await host.Client.GetAsync($@"{MockPersonasPath}?page=1&pageSize=100", cancellationToken);
+            using var fullDocument = JsonDocument.Parse(await fullResponse.Content.ReadAsStringAsync(cancellationToken));
+            var items = fullDocument.RootElement.GetProperty(@"items").EnumerateArray().ToList();
+            Assert.Equal(21, items.Count);
 
             var itemsByKey = items.ToDictionary(
                 item => item.GetProperty(@"key").GetString() ?? String.Empty,
@@ -168,6 +177,39 @@ namespace G1.Identity.ContractTests
                 expectedRoles: new[] { Constants.Roles.Player },
                 expectedPermissions: Array.Empty<string>(),
                 expectedLabels: new[] { @"minor" });
+
+            AssertPersona(
+                itemsByKey[@"tutor.member"],
+                expectedUserId: @"usr_tutor_member",
+                expectedStatus: @"active",
+                expectedEmailVerified: true,
+                expectedPhoneVerified: true,
+                expectedIsMinor: false,
+                expectedRoles: new[] { Constants.Roles.Member, Constants.Roles.Tutor },
+                expectedPermissions: Array.Empty<string>(),
+                expectedLabels: Array.Empty<string>());
+
+            AssertPersona(
+                itemsByKey[@"sponsor.member"],
+                expectedUserId: @"usr_sponsor_member",
+                expectedStatus: @"active",
+                expectedEmailVerified: true,
+                expectedPhoneVerified: true,
+                expectedIsMinor: false,
+                expectedRoles: new[] { Constants.Roles.Member, Constants.Roles.Sponsor },
+                expectedPermissions: Array.Empty<string>(),
+                expectedLabels: Array.Empty<string>());
+
+            AssertPersona(
+                itemsByKey[@"member.senior"],
+                expectedUserId: @"usr_member_senior",
+                expectedStatus: @"active",
+                expectedEmailVerified: true,
+                expectedPhoneVerified: true,
+                expectedIsMinor: false,
+                expectedRoles: new[] { Constants.Roles.Member },
+                expectedPermissions: Array.Empty<string>(),
+                expectedLabels: Array.Empty<string>());
 
             AssertPersona(
                 itemsByKey[@"player.adult"],
@@ -289,11 +331,11 @@ namespace G1.Identity.ContractTests
             var expectedFixtureVersion = maxPageDoc.RootElement.GetProperty(@"fixtureVersion").GetString();
             Assert.Equal(1, maxPageDoc.RootElement.GetProperty(@"page").GetInt32());
             Assert.Equal(100, maxPageDoc.RootElement.GetProperty(@"pageSize").GetInt32());
-            Assert.Equal(16, maxPageDoc.RootElement.GetProperty(@"total").GetInt32());
-            Assert.Equal(16, maxPageDoc.RootElement.GetProperty(@"items").GetArrayLength());
+            Assert.Equal(21, maxPageDoc.RootElement.GetProperty(@"total").GetInt32());
+            Assert.Equal(21, maxPageDoc.RootElement.GetProperty(@"items").GetArrayLength());
 
             var collectedKeys = new HashSet<string>(StringComparer.Ordinal);
-            for (var page = 1; page <= 4; page++)
+            for (var page = 1; page <= 5; page++)
             {
                 using var pageResponse = await host.Client.GetAsync($@"{MockPersonasPath}?page={page}&pageSize=5", cancellationToken);
                 await ContractResponseAssertions.MatchesAsync(
@@ -307,10 +349,10 @@ namespace G1.Identity.ContractTests
                 Assert.Equal(expectedFixtureVersion, pageDoc.RootElement.GetProperty(@"fixtureVersion").GetString());
                 Assert.Equal(page, pageDoc.RootElement.GetProperty(@"page").GetInt32());
                 Assert.Equal(5, pageDoc.RootElement.GetProperty(@"pageSize").GetInt32());
-                Assert.Equal(16, pageDoc.RootElement.GetProperty(@"total").GetInt32());
+                Assert.Equal(21, pageDoc.RootElement.GetProperty(@"total").GetInt32());
 
                 var pageItems = pageDoc.RootElement.GetProperty(@"items").EnumerateArray().ToList();
-                var expectedPageCount = page < 4 ? 5 : 1;
+                var expectedPageCount = page < 5 ? 5 : 1;
                 Assert.Equal(expectedPageCount, pageItems.Count);
                 foreach (var item in pageItems)
                 {
@@ -319,9 +361,9 @@ namespace G1.Identity.ContractTests
                 }
             }
 
-            Assert.Equal(16, collectedKeys.Count);
+            Assert.Equal(21, collectedKeys.Count);
 
-            using var beyondLastPage = await host.Client.GetAsync($@"{MockPersonasPath}?page=5&pageSize=5", cancellationToken);
+            using var beyondLastPage = await host.Client.GetAsync($@"{MockPersonasPath}?page=6&pageSize=5", cancellationToken);
             await ContractResponseAssertions.MatchesAsync(
                 beyondLastPage,
                 MockPersonasPath,
@@ -331,9 +373,9 @@ namespace G1.Identity.ContractTests
 
             using var beyondDoc = JsonDocument.Parse(await beyondLastPage.Content.ReadAsStringAsync(cancellationToken));
             Assert.Equal(expectedFixtureVersion, beyondDoc.RootElement.GetProperty(@"fixtureVersion").GetString());
-            Assert.Equal(5, beyondDoc.RootElement.GetProperty(@"page").GetInt32());
+            Assert.Equal(6, beyondDoc.RootElement.GetProperty(@"page").GetInt32());
             Assert.Equal(5, beyondDoc.RootElement.GetProperty(@"pageSize").GetInt32());
-            Assert.Equal(16, beyondDoc.RootElement.GetProperty(@"total").GetInt32());
+            Assert.Equal(21, beyondDoc.RootElement.GetProperty(@"total").GetInt32());
             Assert.Equal(0, beyondDoc.RootElement.GetProperty(@"items").GetArrayLength());
         }
 
@@ -508,7 +550,7 @@ namespace G1.Identity.ContractTests
 
         /// <summary>
         /// Verifica la coherencia determinista de <c>verificationStatus</c>, <c>channels</c>
-        /// (consentidos, no consentidos y no verificados) y <c>delegations</c> en las 16 personas
+        /// (consentidos, no consentidos y no verificados) y <c>delegations</c> en las 21 personas
         /// sembradas y su conservación exacta tras <c>POST /api/v1/identity/mock/reset</c> (T087, SC-016).
         /// </summary>
         [Fact]
@@ -520,13 +562,13 @@ namespace G1.Identity.ContractTests
             var initialJson = await ReadPersonasJsonAsync(host.Client, cancellationToken);
             using var initialDoc = JsonDocument.Parse(initialJson);
             var items = initialDoc.RootElement.GetProperty(@"items").EnumerateArray().ToList();
-            Assert.Equal(16, items.Count);
+            Assert.Equal(21, items.Count);
 
             var itemsByKey = items.ToDictionary(
                 item => item.GetProperty(@"key").GetString() ?? String.Empty,
                 StringComparer.Ordinal);
 
-            // 1. Coherencia de verificationStatus frente a status en las 16 personas sembradas.
+            // 1. Coherencia de verificationStatus frente a status en las 21 personas sembradas.
             var activeVerificationCount = 0;
             var inactiveVerificationCount = 0;
             foreach (var persona in items)
@@ -548,7 +590,7 @@ namespace G1.Identity.ContractTests
                 }
             }
 
-            Assert.Equal(14, activeVerificationCount);
+            Assert.Equal(19, activeVerificationCount);
             Assert.Equal(2, inactiveVerificationCount);
             Assert.Equal(@"inactive", itemsByKey[@"user.inactive"].GetProperty(@"verificationStatus").GetString());
             Assert.Equal(@"inactive", itemsByKey[@"user.locked"].GetProperty(@"verificationStatus").GetString());
@@ -588,7 +630,7 @@ namespace G1.Identity.ContractTests
             AssertChannel(unconsentedNoRoleChannel, @"email", @"no.role@mock.g1.com", expectedVerified: true, expectedConsented: false);
 
             var totalExposedChannels = items.Sum(item => item.GetProperty(@"channels").GetArrayLength());
-            Assert.Equal(19, totalExposedChannels);
+            Assert.Equal(24, totalExposedChannels);
 
             // 3. Coherencia determinista de delegations: únicamente tutor.familiar tiene delegación activa sobre player.minor.
             foreach (var entry in itemsByKey)
@@ -697,7 +739,7 @@ namespace G1.Identity.ContractTests
 
         private static async Task<string> ReadPersonasJsonAsync(HttpClient client, CancellationToken cancellationToken)
         {
-            using var response = await client.GetAsync(MockPersonasPath, cancellationToken);
+            using var response = await client.GetAsync($@"{MockPersonasPath}?page=1&pageSize=100", cancellationToken);
             await ContractResponseAssertions.MatchesAsync(
                 response,
                 MockPersonasPath,
@@ -719,13 +761,13 @@ namespace G1.Identity.ContractTests
             Assert.Equal(0, await dbContext.SessionTokens.CountAsync(cancellationToken));
             Assert.Equal(0, await dbContext.AuditEvents.CountAsync(cancellationToken));
 
-            Assert.Equal(16, await dbContext.MockPersonas.CountAsync(cancellationToken));
+            Assert.Equal(21, await dbContext.MockPersonas.CountAsync(cancellationToken));
             Assert.Equal(10, await dbContext.Roles.CountAsync(cancellationToken));
             Assert.Equal(3, await dbContext.Permissions.CountAsync(cancellationToken));
             Assert.Equal(6, await dbContext.RolePermissions.CountAsync(cancellationToken));
-            Assert.Equal(15, await dbContext.RoleAssignments.CountAsync(cancellationToken));
+            Assert.Equal(22, await dbContext.RoleAssignments.CountAsync(cancellationToken));
             Assert.Equal(6, await dbContext.UserPermissionAssignments.CountAsync(cancellationToken));
-            Assert.Equal(19, await dbContext.ContactChannelConsents.CountAsync(cancellationToken));
+            Assert.Equal(24, await dbContext.ContactChannelConsents.CountAsync(cancellationToken));
             Assert.Equal(1, await dbContext.GuardianDelegations.CountAsync(cancellationToken));
 
             var adminPersona = await dbContext.MockPersonas
