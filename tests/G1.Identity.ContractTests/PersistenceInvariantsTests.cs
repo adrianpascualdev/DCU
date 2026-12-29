@@ -407,7 +407,7 @@ namespace G1.Identity.ContractTests
         }
 
         /// <summary>
-        /// Verifica que se siembran exactamente las 16 personas ficticias.
+        /// Verifica que se siembran exactamente las 21 personas ficticias.
         /// </summary>
         [Fact]
         public async Task SeedData_ShouldHaveExactly16Personas()
@@ -424,10 +424,10 @@ namespace G1.Identity.ContractTests
             var personas = await context.MockPersonas.ToListAsync(TestContext.Current.CancellationToken);
 
             // Assert
-            Assert.Equal(16, personas.Count);
+            Assert.Equal(21, personas.Count);
             var expectedKeys = new[] 
             { 
-                @"admin.club", @"sports.manager", @"coach.ana", @"player.minor", @"player.adult", @"member.active",
+                @"admin.club", @"sports.manager", @"coach.ana", @"player.minor", @"player.adult", @"member.active", @"member.senior", @"member.adult", @"member.young", @"tutor.member", @"sponsor.member",
                 @"member.phone-unverified", @"tutor.familiar", @"sponsor.acme", @"supporter.fan",
                 @"kit.staff", @"comms.staff", @"user.no-role", @"user.unverified", @"user.inactive", @"user.locked"
             };

@@ -155,6 +155,11 @@ namespace G1.Identity.Mock.Fixtures
                 (new MockPersona { Key = @"player.adult", UserId = @"usr_player_adult", DisplayName = @"Jugador Adulto", Email = @"adult@mock.g1.com", EmailVerified = true, PhoneVerified = true, IsMinor = false, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.Player),
                 (new MockPersona { Key = @"member.active", UserId = @"usr_member_active", DisplayName = @"Socio Activo", Email = @"member@mock.g1.com", EmailVerified = true, Phone = @"+34600000201", PhoneVerified = true, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.Member),
                 (new MockPersona { Key = @"member.phone-unverified", UserId = @"usr_member_unverified_phone", DisplayName = @"Socio Teléfono Pendiente", Email = @"unverified.phone@mock.g1.com", EmailVerified = true, PhoneVerified = false, Phone = @"+34600000001", FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" }, Labels = { @"unverified" } }, Constants.Roles.Member),
+                (new MockPersona { Key = @"member.senior", UserId = @"usr_member_senior", DisplayName = @"Socio Mayor", Email = @"senior@mock.g1.com", EmailVerified = true, PhoneVerified = true, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.Member),
+                (new MockPersona { Key = @"member.adult", UserId = @"usr_member_adult", DisplayName = @"Socio Adulto", Email = @"member.adult@mock.g1.com", EmailVerified = true, PhoneVerified = true, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.Member),
+                (new MockPersona { Key = @"member.young", UserId = @"usr_member_young", DisplayName = @"Socio Joven", Email = @"young@mock.g1.com", EmailVerified = true, PhoneVerified = true, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.Member),
+                (new MockPersona { Key = @"tutor.member", UserId = @"usr_tutor_member", DisplayName = @"Tutor Socio", Email = @"tutor.member@mock.g1.com", EmailVerified = true, PhoneVerified = true, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.Tutor),
+                (new MockPersona { Key = @"sponsor.member", UserId = @"usr_sponsor_member", DisplayName = @"Patrocinador Socio", Email = @"sponsor.member@mock.g1.com", EmailVerified = true, PhoneVerified = true, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.Sponsor),
                 (new MockPersona { Key = @"tutor.familiar", UserId = @"usr_tutor_familiar", DisplayName = @"Tutor Familiar", Email = @"tutor@mock.g1.com", EmailVerified = true, Phone = @"+34600000202", PhoneVerified = true, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.Tutor),
                 (new MockPersona { Key = @"sponsor.acme", UserId = @"usr_sponsor_acme", DisplayName = @"Patrocinios ACME", Email = @"sponsor@mock.g1.com", EmailVerified = true, PhoneVerified = true, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.Sponsor),
                 (new MockPersona { Key = @"supporter.fan", UserId = @"usr_supporter_fan", DisplayName = @"Simpatizante Fan", Email = @"fan@mock.g1.com", EmailVerified = true, PhoneVerified = true, FixtureVersion = FixtureVersion, AuthenticationMethods = { @"pwd", @"mock_persona" } }, Constants.Roles.Supporter),
@@ -183,6 +188,28 @@ namespace G1.Identity.Mock.Fixtures
                     };
                     await context.RoleAssignments.AddAsync(assignment, cancellationToken);
                 }
+            }
+
+            // Personas con un segundo rol: el tutor y el patrocinador que también son socios (escenarios de G3).
+            var additionalRoles = new List<(string UserId, string RoleCode)>
+            {
+                (@"usr_tutor_member", Constants.Roles.Member),
+                (@"usr_sponsor_member", Constants.Roles.Member),
+            };
+
+            foreach (var (userId, roleCode) in additionalRoles)
+            {
+                await context.RoleAssignments.AddAsync(
+                    new RoleAssignment
+                    {
+                        AssignmentId = $@"asg_{userId}_{roleCode}",
+                        UserId = userId,
+                        RoleCode = roleCode,
+                        GrantedBy = @"system",
+                        GrantedAt = DefaultSeedTimestampUtc,
+                        Reason = @"Seeding inicial del mock",
+                    },
+                    cancellationToken);
             }
         }
 
@@ -320,6 +347,61 @@ namespace G1.Identity.Mock.Fixtures
                     UserId = @"usr_player_adult",
                     Type = EmailChannelType,
                     Address = @"adult@mock.g1.com",
+                    Verified = true,
+                    Purpose = ClubNotificationPurpose,
+                    ConsentedAtUtc = DefaultSeedTimestampUtc,
+                    RevokedAtUtc = null,
+                },
+                new ContactChannelConsent
+                {
+                    Id = @"asg_chn_usr_member_senior_email",
+                    UserId = @"usr_member_senior",
+                    Type = EmailChannelType,
+                    Address = @"senior@mock.g1.com",
+                    Verified = true,
+                    Purpose = ClubNotificationPurpose,
+                    ConsentedAtUtc = DefaultSeedTimestampUtc,
+                    RevokedAtUtc = null,
+                },
+                new ContactChannelConsent
+                {
+                    Id = @"asg_chn_usr_member_adult_email",
+                    UserId = @"usr_member_adult",
+                    Type = EmailChannelType,
+                    Address = @"member.adult@mock.g1.com",
+                    Verified = true,
+                    Purpose = ClubNotificationPurpose,
+                    ConsentedAtUtc = DefaultSeedTimestampUtc,
+                    RevokedAtUtc = null,
+                },
+                new ContactChannelConsent
+                {
+                    Id = @"asg_chn_usr_member_young_email",
+                    UserId = @"usr_member_young",
+                    Type = EmailChannelType,
+                    Address = @"young@mock.g1.com",
+                    Verified = true,
+                    Purpose = ClubNotificationPurpose,
+                    ConsentedAtUtc = DefaultSeedTimestampUtc,
+                    RevokedAtUtc = null,
+                },
+                new ContactChannelConsent
+                {
+                    Id = @"asg_chn_usr_tutor_member_email",
+                    UserId = @"usr_tutor_member",
+                    Type = EmailChannelType,
+                    Address = @"tutor.member@mock.g1.com",
+                    Verified = true,
+                    Purpose = ClubNotificationPurpose,
+                    ConsentedAtUtc = DefaultSeedTimestampUtc,
+                    RevokedAtUtc = null,
+                },
+                new ContactChannelConsent
+                {
+                    Id = @"asg_chn_usr_sponsor_member_email",
+                    UserId = @"usr_sponsor_member",
+                    Type = EmailChannelType,
+                    Address = @"sponsor.member@mock.g1.com",
                     Verified = true,
                     Purpose = ClubNotificationPurpose,
                     ConsentedAtUtc = DefaultSeedTimestampUtc,

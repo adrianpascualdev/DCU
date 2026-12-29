@@ -32,6 +32,11 @@ namespace G1.Identity.CompatibilityTests
             @"coach.ana",
             @"player.minor",
             @"player.adult",
+            @"member.senior",
+            @"member.adult",
+            @"member.young",
+            @"tutor.member",
+            @"sponsor.member",
             @"member.active",
             @"member.phone-unverified",
             @"tutor.familiar",
@@ -201,13 +206,13 @@ namespace G1.Identity.CompatibilityTests
                     .AsNoTracking()
                     .ToListAsync(cancellationToken);
 
-                Assert.Equal(16, personas.Count);
+                Assert.Equal(21, personas.Count);
                 Assert.Equal(10, roles.Count);
                 Assert.Equal(3, permissions.Count);
                 Assert.Equal(6, rolePermissions.Count);
-                Assert.Equal(15, roleAssignments.Count);
+                Assert.Equal(22, roleAssignments.Count);
                 Assert.Equal(6, userPermissionAssignments.Count);
-                Assert.Equal(19, contactChannels.Count);
+                Assert.Equal(24, contactChannels.Count);
                 Assert.Single(delegations);
 
                 var personaKeys = personas.Select(persona => persona.Key).ToHashSet(StringComparer.Ordinal);
@@ -456,7 +461,7 @@ namespace G1.Identity.CompatibilityTests
             await using (var verifyScope = harness.CreateScope())
             {
                 var dbContext = verifyScope.ServiceProvider.GetRequiredService<G1IdentityDbContext>();
-                Assert.Equal(16, await dbContext.MockPersonas.CountAsync(cancellationToken));
+                Assert.Equal(21, await dbContext.MockPersonas.CountAsync(cancellationToken));
             }
         }
 
@@ -820,7 +825,7 @@ namespace G1.Identity.CompatibilityTests
                     .Where(assignment => pageUserIds.Contains(assignment.UserId) && assignment.RevokedAtUtc == null)
                     .ToListAsync(cancellationToken);
 
-                Assert.Equal(16, total);
+                Assert.Equal(21, total);
                 Assert.Equal(ExpectedFixtureVersion, fixtureVersion);
                 Assert.Equal(5, secondPagePersonas.Count);
                 Assert.NotEmpty(pageActiveAssignments);
@@ -878,13 +883,13 @@ namespace G1.Identity.CompatibilityTests
                 Assert.Equal(0, await dbContext.CatalogSnapshots.CountAsync(cancellationToken));
                 Assert.Equal(0, await dbContext.Set<OpenIddictEntityFrameworkCoreToken>().CountAsync(cancellationToken));
                 Assert.Equal(0, await dbContext.Set<OpenIddictEntityFrameworkCoreAuthorization>().CountAsync(cancellationToken));
-                Assert.Equal(16, await dbContext.MockPersonas.CountAsync(cancellationToken));
+                Assert.Equal(21, await dbContext.MockPersonas.CountAsync(cancellationToken));
                 Assert.Equal(10, await dbContext.Roles.CountAsync(cancellationToken));
                 Assert.Equal(3, await dbContext.Permissions.CountAsync(cancellationToken));
                 Assert.Equal(6, await dbContext.RolePermissions.CountAsync(cancellationToken));
-                Assert.Equal(15, await dbContext.RoleAssignments.CountAsync(cancellationToken));
+                Assert.Equal(22, await dbContext.RoleAssignments.CountAsync(cancellationToken));
                 Assert.Equal(6, await dbContext.UserPermissionAssignments.CountAsync(cancellationToken));
-                Assert.Equal(19, await dbContext.ContactChannelConsents.CountAsync(cancellationToken));
+                Assert.Equal(24, await dbContext.ContactChannelConsents.CountAsync(cancellationToken));
                 Assert.Equal(1, await dbContext.GuardianDelegations.CountAsync(cancellationToken));
             }
         }

@@ -27,6 +27,12 @@ la validación con proveedores o consumidores externos.
 
 ### Ampliaciones compatibles
 
+- 2026-12-27: cinco personas ficticias de socio para los escenarios de cuotas de
+  G3: `member.senior`, `member.adult`, `member.young`, `tutor.member` (tutor y
+  socio) y `sponsor.member` (patrocinador y socio). Todas activas, mayores de
+  edad y con correo verificado y consentido. El mock pasa de 16 a 21 personas;
+  la primera página por defecto (`pageSize=20`) ya no las trae todas, así que
+  para listarlas hay que pedir `pageSize=100`. No cambian rutas ni esquemas.
 - 2026-12-21: `g4-web` puede solicitar `deportiva.api` y `socios.api`, en tokens
   separados, para la aplicación conjunta de G4. No cambian rutas, esquemas ni el
   resto de clientes, y la configuración anterior de `g4-web` sigue siendo válida.
